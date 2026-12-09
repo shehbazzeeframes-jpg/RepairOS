@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { auditEvents, signInContext, sql } from './support/stack';
+import { customerJsonFromExport } from './support/sprint3';
 import {
   call,
   checkIn,
@@ -146,10 +147,11 @@ test('PC-05 passcode never in export, timeline or audit; changing it is audited 
   expect(all).not.toContain('Hunter2-secret');
   expect(all).not.toContain('9911');
   const exp = await s.owner.ctx.get(`/api/customers/${t.customer.id}/export`);
-  const text = await exp.text();
+  // Sprint 3 (PH6): the export is a ZIP; inspect its customer.json.
+  const text = customerJsonFromExport(await exp.body());
   expect(text).not.toContain('9911');
   expect(text).not.toContain('Hunter2');
-  expect(text).toContain('"passcodeOnFile":true');
+  expect(text).toMatch(/"passcodeOnFile": ?true/);
   const tl = await ok(fd.ctx, 'GET', `/api/tickets/${t.id}/timeline?filter=all`);
   expect(JSON.stringify(tl)).not.toContain('9911');
   // Technicians can't set passcodes (customers.manage).

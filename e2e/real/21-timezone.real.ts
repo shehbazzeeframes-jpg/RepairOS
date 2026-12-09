@@ -34,11 +34,17 @@ test('TZ-01 PK default due = 2 open days at closing time (19:00 Karachi, Sunday 
       description: `now ${new Date().toISOString()} → default due ${t.dueAt} (${p.weekday} ${p.day}/${p.month} ${p.hour}:${p.minute} Karachi)`,
     });
   // Explicit Sunday (closed) → 23:59 local.
-  const sunday = await checkIn(s.owner.ctx, { dueDate: '2026-12-06' });
-  expect(sunday.dueAt).toBe('2026-12-06T18:59:00.000Z');
+  // (Sprint 3 QA: the dates were hard-coded to Dec 6/7 2026 and are now in the past; use the next Sunday/Monday.)
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7 || 7));
+  const sun = d.toISOString().slice(0, 10);
+  d.setUTCDate(d.getUTCDate() + 1);
+  const mon = d.toISOString().slice(0, 10);
+  const sunday = await checkIn(s.owner.ctx, { dueDate: sun });
+  expect(sunday.dueAt).toBe(`${sun}T18:59:00.000Z`);
   // Explicit Monday with a time.
-  const timed = await checkIn(s.owner.ctx, { dueDate: '2026-12-07', dueTime: '11:30' });
-  expect(timed.dueAt).toBe('2026-12-07T06:30:00.000Z');
+  const timed = await checkIn(s.owner.ctx, { dueDate: mon, dueTime: '11:30' });
+  expect(timed.dueAt).toBe(`${mon}T06:30:00.000Z`);
   expect(timed.dueHasTime).toBe(true);
   // Past date refused.
   const past = await ok(s.owner.ctx, 'GET', '/api/tickets/check-in-context');

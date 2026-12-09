@@ -262,7 +262,8 @@ describe('quote revisions and decisions (QA1, QA3, QA4)', () => {
     const st = await statuses(us.owner.agent);
     const t = await checkInNew(us.frontDesk.agent);
     const r = await addItem(us.frontDesk.agent, t.id, { item: { kind: 'SERVICE', serviceId: svc.id } });
-    const sent = SendQuoteResponse.parse((await us.frontDesk.agent.post(`/api/tickets/${t.id}/quote/send`).send({ itemsVersion: r.itemsVersion, channel: 'SMS' }).expect(201)).body);
+    const sent = SendQuoteResponse.parse((await us.frontDesk.agent.post(`/api/tickets/${t.id}/quote/send`).send({ itemsVersion: r.itemsVersion }).expect(201)).body);
+    // (Merge with phase B: an explicit channel must be usable now; this shop has no SMS number, so no channel is named.)
     expect(sent.revision).toMatchObject({ number: 1, label: 'Q1', state: 'PENDING', sentVia: null });
     expect(sent.revision.totals.totalMinor).toBe(r.totals.totalMinor);
     expect(sent.movedToStatusId).toBe(st['Awaiting approval']!.id);
@@ -271,9 +272,9 @@ describe('quote revisions and decisions (QA1, QA3, QA4)', () => {
     const moved = tl.items.find((i) => i.type === 'status_changed')!;
     expect(moved.actor).toBeNull();
     const req = tl.items.find((i) => i.type === 'approval_requested')!;
-    expect(req.data).toMatchObject({ revisionId: sent.revision.id, revisionNumber: 1, channel: 'SMS', total: usd(r.totals.totalMinor) });
+    expect(req.data).toMatchObject({ revisionId: sent.revision.id, revisionNumber: 1, channel: null, total: usd(r.totals.totalMinor) });
     const ev = await adminDb.ticketEvent.findFirstOrThrow({ where: { ticketId: t.id, type: 'approval_requested' } });
-    expect(ev.data).toMatchObject({ revisionId: sent.revision.id, channel: 'SMS', copyOnly: false, sendAt: 'quiet_end' });
+    expect(ev.data).toMatchObject({ revisionId: sent.revision.id, channel: null, copyOnly: false, sendAt: 'quiet_end' });
 
     // QA4: out of date after a change; work is not blocked
     const changed = (await us.frontDesk.agent.patch(`/api/tickets/${t.id}/items/${r.items[0]!.id}`).send({ itemsVersion: sent.items.itemsVersion, quantity: 2 }).expect(200)).body as TicketItemsResponse;

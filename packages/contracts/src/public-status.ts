@@ -73,16 +73,44 @@ export function publicLinkState(
 export const PUBLIC_LINK_VIA_PARAM = 'v';
 export const PUBLIC_LINK_VIA_CODES = { s: 'SMS', w: 'WHATSAPP', e: 'EMAIL', p: 'PRINT', c: 'COPIED' } as const;
 
-/** `{appUrl}/s/{token}` (+ `?v=` channel hint, + `#quote` for the approval link). */
-export function publicStatusUrl(appUrl: string, token: string, opts: { via?: keyof typeof PUBLIC_LINK_VIA_CODES; quote?: boolean } = {}): string {
+/** `?q=` on quote links: the revision NUMBER the message announced (R8: detect an old link). Not PII. */
+export const PUBLIC_LINK_REVISION_PARAM = 'q';
+
+/** `{appUrl}/s/{token}` (+ `?v=` channel hint, `?q=` revision number, + `#quote` for the approval link). */
+export function publicStatusUrl(
+  appUrl: string,
+  token: string,
+  opts: { via?: keyof typeof PUBLIC_LINK_VIA_CODES; quote?: boolean; revisionNumber?: number } = {},
+): string {
   const base = `${appUrl.replace(/\/+$/, '')}/s/${token}`;
-  return `${base}${opts.via ? `?${PUBLIC_LINK_VIA_PARAM}=${opts.via}` : ''}${opts.quote ? '#quote' : ''}`;
+  const params = [
+    opts.via ? `${PUBLIC_LINK_VIA_PARAM}=${opts.via}` : null,
+    opts.revisionNumber ? `${PUBLIC_LINK_REVISION_PARAM}=${opts.revisionNumber}` : null,
+  ].filter(Boolean);
+  return `${base}${params.length ? `?${params.join('&')}` : ''}${opts.quote ? '#quote' : ''}`;
+}
+
+/** Query of the public page (both optional; bad values are ignored, never an error). */
+export const PublicStatusQuery = z.object({
+  v: z.enum(['s', 'w', 'e', 'p', 'c']).optional().catch(undefined),
+  q: z.coerce.number().int().min(1).optional().catch(undefined),
+});
+export type PublicStatusQuery = z.infer<typeof PublicStatusQuery>;
+
+/** R8: true when the link announced an older revision than the latest one. */
+export function linkedRevisionSuperseded(linkedNumber: number | undefined, latestNumber: number | null): boolean {
+  return linkedNumber !== undefined && latestNumber !== null && linkedNumber < latestNumber;
 }
 
 /** Simple progress line (PS1.2): Received → In progress → Ready → Collected (or Cancelled). */
 export const PublicProgressStep = z.enum(['RECEIVED', 'IN_PROGRESS', 'READY', 'COLLECTED', 'CANCELLED']);
 export type PublicProgressStep = z.infer<typeof PublicProgressStep>;
 export const PUBLIC_PROGRESS_STEPS: readonly PublicProgressStep[] = ['RECEIVED', 'IN_PROGRESS', 'READY', 'COLLECTED'];
+
+/** 0–3 position on the progress line; CANCELLED ends the line at 3. */
+export function publicProgressIndex(step: PublicProgressStep): number {
+  return step === 'CANCELLED' ? 3 : PUBLIC_PROGRESS_STEPS.indexOf(step);
+}
 
 export function publicProgressStep(category: StatusCategory, systemRole: StatusSystemRole | null): PublicProgressStep {
   switch (category) {
@@ -101,7 +129,7 @@ export function publicProgressStep(category: StatusCategory, systemRole: StatusS
 export const PublicQuote = z.object({
   revisionId: z.string(),
   label: z.string(),
-  /** PENDING → Approve/Decline; SUPERSEDED/EXPIRED → state message; decided → the decision. */
+  /** Always the LATEST revision (R8). PENDING → Approve/Decline; EXPIRED → state message; decided → the decision. */
   state: QuoteRevisionState,
   lines: z.array(
     QuoteLineSnapshot.pick({ description: true, quantity: true, unitPriceMinor: true, discountMinor: true, discountPercentBp: true, totalMinor: true, warrantyDays: true, chargeMode: true }),
@@ -110,13 +138,16 @@ export const PublicQuote = z.object({
   expiresAt: IsoDateTime,
   terms: z.object({ number: z.number().int(), body: z.string() }).nullable(),
   decision: z.object({ decision: QuoteDecisionValue, decidedAt: IsoDateTime }).nullable(),
-  /** "This quote was updated – see the latest below": the newer revision is in `PublicStatusPage.quote`. */
-  isLatest: z.boolean(),
+  /**
+   * R8: the link announced an older revision (`?q=` < latest number): banner "{shop} updated your quote" / "This is
+   * quote 2, the latest. The earlier one can no longer be approved." The latest stays approvable.
+   */
+  linkedRevisionSuperseded: z.boolean(),
 });
 export type PublicQuote = z.infer<typeof PublicQuote>;
 
 /**
- * GET /api/public/s/:token · no auth (token) → 200 `PublicStatusPage` (also server-rendered at `/s/[token]`, readable
+ * GET /api/public/s/:token?v&q (`PublicStatusQuery`) · no auth (token) → 200 `PublicStatusPage` (also server-rendered at `/s/[token]`, readable
  * without JS). Increments `viewCount`/`lastViewedAt`. Rate limits `PUBLIC_RATE_LIMITS`.
  * Errors: 404 PUBLIC_LINK_NOT_FOUND (invalid, revoked, expired — identical), 429 RATE_LIMITED.
  */
@@ -144,7 +175,14 @@ export const PublicStatusPage = z.object({
     numberLabel: z.string(),
     /** "Apple iPhone 13" */
     deviceLabel: z.string(),
-    status: z.object({ name: z.string(), colour: StatusColour, changedAt: IsoDateTime, step: PublicProgressStep }),
+    /** `progressIndex` 0–3 = `publicProgressIndex(step)` (Cancelled sits at 3, labelled "Cancelled"). */
+    status: z.object({
+      name: z.string(),
+      colour: StatusColour,
+      changedAt: IsoDateTime,
+      step: PublicProgressStep,
+      progressIndex: z.number().int().min(0).max(3),
+    }),
     /** OPEN/WAITING only. */
     due: z.object({ dueAt: IsoDateTime, dueHasTime: z.boolean() }).nullable(),
     /** "Collected on {date}" / "Cancelled". */
@@ -170,7 +208,8 @@ export type PublicStatusPage = z.infer<typeof PublicStatusPage>;
  * time, IP, user agent (≤ 300), channel LINK, `via` from `?v=` when known, typed name (≤ 80), reason (≤ 500).
  * Applies `quoteStatusTarget`; timeline `approval_decided` (actor null). Rate limit 5/min per token.
  * Errors: 400 VALIDATION_FAILED (approve without `accept: true`), 403 FORBIDDEN (cross-origin), 404
- * PUBLIC_LINK_NOT_FOUND, 409 QUOTE_NOT_PENDING (superseded / expired / ticket closed — the page reloads), 429.
+ * PUBLIC_LINK_NOT_FOUND, 409 QUOTE_REVISION_SUPERSEDED (`revisionId` is not the latest revision, R8 — the page
+ * reloads to the latest), 409 QUOTE_NOT_PENDING (latest revision decided meanwhile / expired / ticket closed), 429.
  */
 export const PublicDecisionInput = z
   .object({

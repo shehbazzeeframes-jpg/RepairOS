@@ -181,14 +181,15 @@ export function printSettingsSchema(country: CountryCode) {
 }
 
 /**
- * POST /api/shop/logo · body `{ uploadId }` (upload purpose LOGO: PNG/JPEG/WebP ≤ 2 MB; never SVG) · permission
- * `settings.manage` → 200 `PrintSettings`. Re-encoded to PNG ≤ 1024 px with PH4 rules (metadata stripped); replaces
- * the previous logo (its files deleted after commit). Audits `shop.logo_updated`.
+ * POST /api/shop/logo · `multipart/form-data` with one `file` (PNG/JPEG/WebP ≤ 2 MB; never SVG; R3: through the API,
+ * no presign) · permission `settings.manage` → 200 `PrintSettings`. `processImage` re-encodes to PNG ≤ 1024 px with
+ * PH4 rules (metadata stripped); replaces the previous logo (its files deleted after commit). Audits
+ * `shop.logo_updated`.
  * DELETE /api/shop/logo · permission `settings.manage` → 200 `PrintSettings` (no logo; shop name only on prints).
- * Errors: 403, 404 (upload), 410 UPLOAD_EXPIRED, 413, 415, 422 IMAGE_UNREADABLE, 503 STORAGE_UNAVAILABLE.
+ * Errors: 403, 413 FILE_TOO_LARGE, 415 UNSUPPORTED_FILE_TYPE / HEIC_UNSUPPORTED, 422 IMAGE_UNREADABLE,
+ * 503 STORAGE_UNAVAILABLE.
  */
-export const SetLogoInput = z.object({ uploadId: IdParam }).strict();
-export type SetLogoInput = z.infer<typeof SetLogoInput>;
+export const LOGO_UPLOAD_PATH = '/api/shop/logo';
 
 // ---------- Terms & conditions (immutable versions) ----------
 

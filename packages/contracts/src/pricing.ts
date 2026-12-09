@@ -171,7 +171,8 @@ export type UpdateProductInput = z.input<typeof UpdateProductInput>;
 /**
  * GET /api/products?q&deviceId&archived&cursor&limit · permission `inventory.view` → 200 `ProductListResponse`.
  * `q` matches name/SKU/brand/model words (`matchesAllWords`); `deviceId` ranks compatible parts first (same groups as
- * services, `serviceRankGroup`). `archived=true` → archived only; absent/false → active only.
+ * services, `serviceRankGroup`; rows carry `rankGroup` + `isSuggested` like services). `archived=true` → archived only;
+ * absent/false → active only. Response `ProductListResponse` (defined below the ranking groups).
  * GET /api/products/:id · permission `inventory.view` → 200 `Product`. 404 NOT_FOUND.
  */
 export const ProductListQuery = z.object({
@@ -183,8 +184,6 @@ export const ProductListQuery = z.object({
 });
 export type ProductListQuery = z.infer<typeof ProductListQuery>;
 
-export const ProductListResponse = z.object({ items: z.array(Product), nextCursor: z.string().nullable() });
-export type ProductListResponse = z.infer<typeof ProductListResponse>;
 
 // ---------- Services ----------
 
@@ -324,19 +323,23 @@ export const UpdateServiceInput = z
 export type UpdateServiceInput = z.input<typeof UpdateServiceInput>;
 
 /**
- * Ranking groups for the service/part picker (PL2.2, B10), best first. `OTHER_MODELS` (another model, brand or type)
+ * Ranking groups for the service/part picker (PL2.2, B10), best first. `OTHER_MODEL` (another model, brand or type)
  * is only returned when the query names that model explicitly (`queryNamesModel`), under "Other models".
- * `SUGGESTED` = linked to one of the ticket's issue codes (PL2.3), shown before typing.
+ * Linked to one of the ticket's issue codes (PL2.3, "Suggested for this device") is the separate flag `isSuggested`.
+ * Same fields on services and parts (screen spec §15.2).
  */
-export const ServiceMatchGroup = z.enum(['SUGGESTED', 'EXACT_MODEL', 'SAME_BRAND', 'SAME_TYPE', 'ANY_TYPE', 'OTHER_MODELS']);
+export const ServiceMatchGroup = z.enum(['EXACT_MODEL', 'BRAND', 'TYPE', 'ANY', 'OTHER_MODEL']);
 export type ServiceMatchGroup = z.infer<typeof ServiceMatchGroup>;
+/** Alias with the screen spec's name. */
+export const RankGroup = ServiceMatchGroup;
+export type RankGroup = ServiceMatchGroup;
+export const SUGGESTED_GROUP_LABEL = 'Suggested for this device';
 export const SERVICE_MATCH_GROUP_LABELS: Record<ServiceMatchGroup, string> = {
-  SUGGESTED: 'Suggested for this device',
   EXACT_MODEL: 'This model',
-  SAME_BRAND: 'Same brand',
-  SAME_TYPE: 'Same type',
-  ANY_TYPE: 'Any device',
-  OTHER_MODELS: 'Other models',
+  BRAND: 'Same brand',
+  TYPE: 'Same type',
+  ANY: 'Any device',
+  OTHER_MODEL: 'Other models',
 };
 
 interface AppliesTo {
@@ -347,22 +350,22 @@ interface AppliesTo {
 }
 
 /**
- * Pure group of a service (or part) for a known device (PL2.2). Without a device every match is `ANY_TYPE` except
- * model/brand/type-specific ones, which rank by specificity (exact model first).
+ * Pure group of a service (or part) for a known device (PL2.2). Without a device, groups rank by specificity only
+ * (model-specific first, then brand, type, any).
  */
-export function serviceRankGroup(service: AppliesTo, device: { type: string; brand: string; model: string } | null): Exclude<ServiceMatchGroup, 'SUGGESTED'> {
+export function serviceRankGroup(service: AppliesTo, device: { type: string; brand: string; model: string } | null): ServiceMatchGroup {
   if (!device) {
     if (service.modelKey) return 'EXACT_MODEL';
-    if (service.brand) return 'SAME_BRAND';
-    if (service.deviceType) return 'SAME_TYPE';
-    return 'ANY_TYPE';
+    if (service.brand) return 'BRAND';
+    if (service.deviceType) return 'TYPE';
+    return 'ANY';
   }
-  if (!service.deviceType) return 'ANY_TYPE';
-  if (service.deviceType !== device.type) return 'OTHER_MODELS';
-  if (!service.brand) return 'SAME_TYPE';
-  if (normaliseSearchText(service.brand) !== normaliseSearchText(device.brand)) return 'OTHER_MODELS';
-  if (!service.modelKey) return 'SAME_BRAND';
-  return service.modelKey === normaliseModelKey(device.model) ? 'EXACT_MODEL' : 'OTHER_MODELS';
+  if (!service.deviceType) return 'ANY';
+  if (service.deviceType !== device.type) return 'OTHER_MODEL';
+  if (!service.brand) return 'TYPE';
+  if (normaliseSearchText(service.brand) !== normaliseSearchText(device.brand)) return 'OTHER_MODEL';
+  if (!service.modelKey) return 'BRAND';
+  return service.modelKey === normaliseModelKey(device.model) ? 'EXACT_MODEL' : 'OTHER_MODEL';
 }
 
 /** True when the search text names this model ("iphone 12 screen" names "iphone12"), so OTHER_MODELS may show. */
@@ -390,11 +393,19 @@ export const ServiceSearchResult = Service.pick({
   warrantyDays: true,
   archivedAt: true,
 }).extend({
-  group: ServiceMatchGroup,
+  rankGroup: ServiceMatchGroup,
+  /** Linked to one of the ticket's issues (PL2.3); suggestions come first, before typing. */
+  isSuggested: z.boolean(),
   appliesToLabel: z.string(),
   partCount: z.number().int().min(0),
 });
 export type ServiceSearchResult = z.infer<typeof ServiceSearchResult>;
+
+/** A part row in lists and the picker, with the same ranking fields as services (screen spec §15.2). */
+export const ProductSearchResult = Product.extend({ rankGroup: ServiceMatchGroup, isSuggested: z.boolean() });
+export type ProductSearchResult = z.infer<typeof ProductSearchResult>;
+export const ProductListResponse = z.object({ items: z.array(ProductSearchResult), nextCursor: z.string().nullable() });
+export type ProductListResponse = z.infer<typeof ProductListResponse>;
 
 /** "active" (default, pickers), "archived", "all" (settings list with the Archived filter). */
 export const ArchivedFilter = z.enum(['active', 'archived', 'all']);
@@ -405,7 +416,7 @@ export type ArchivedFilter = z.infer<typeof ArchivedFilter>;
  * → 200 `ServiceListResponse`.
  * - `q` (1–100): all words must match name/code/brand/model (`matchesAllWords`), case- and accent-insensitive
  *   (trigram on `searchText`, B10). The web debounces 150 ms and sends ≥ 2 chars. p95 < 150 ms at 5,000 services.
- * - `deviceId`: rank by `serviceRankGroup` for that device, then name match first, then name; `OTHER_MODELS` rows
+ * - `deviceId`: rank by `serviceRankGroup` for that device, then name match first, then name; `OTHER_MODEL` rows
  *   only when `queryNamesModel(q, modelKey)`. Without `deviceId`: settings order (name, then applies-to).
  * - Filters `deviceType`/`brand`/`model`/`issueCode` are exact (model by `modelKey`); `archived` default `active`.
  * - Pickers never show archived services. Errors: 400 VALIDATION_FAILED, 404 NOT_FOUND (deviceId of another shop).
@@ -428,8 +439,8 @@ export type ServiceListResponse = z.infer<typeof ServiceListResponse>;
 
 /**
  * GET /api/services/suggestions?deviceId&issueCode=SCREEN_CRACKED,BATTERY · permission `tickets.view`
- * → 200 `ServiceListResponse` (group SUGGESTED, max 10, no cursor). Active services whose `issueCode` is one of the
- * issues and that apply to the device (`serviceRankGroup` ≠ OTHER_MODELS), best group first (PL2.3). Used in check-in
+ * → 200 `ServiceListResponse` (`isSuggested: true`, max 10, no cursor). Active services whose `issueCode` is one of the
+ * issues and that apply to the device (`serviceRankGroup` ≠ OTHER_MODEL), best group first (PL2.3). Used in check-in
  * (no ticket yet) and the Quote panel. Errors: 400, 404 (deviceId).
  *
  * GET /api/services/:id · permission `tickets.view` → 200 `Service` (incl. linked parts). 404 NOT_FOUND.

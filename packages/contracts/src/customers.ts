@@ -671,6 +671,8 @@ export const CUSTOMER_ACTION_PATHS = {
  * customer record with its notes, consent history, devices with their notes, and per ticket every note (internal
  * and customer-visible, labelled by `visibility`), condition notes, "other" accessories and the cancel note.
  * Devices never include passcodes (not even encrypted). Additive change: `customerVisibleNotes` is kept.
+ * Sprint 3 (B17): the response becomes a ZIP whose `customer.json` is `CustomerExportJson` (this schema extended) —
+ * see customer-export.ts for the layout and manifest.
  * Errors: 404 NOT_FOUND (incl. erased).
  */
 export const CustomerExport = z.object({

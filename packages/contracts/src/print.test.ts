@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CreateUploadInput,
+  PHOTOS_PER_TICKET,
+  PHOTO_ACCEPT,
+  PhotoUploadFields,
+  StagedUploadFields,
   DeleteAttachmentInput,
   PrintLogInput,
   PublishTermsInput,
@@ -39,12 +42,10 @@ describe('print helpers (B18–B20)', () => {
     expect(defaultPaperSize('GB')).toBe('A4');
     expect(defaultPaperSize('PK')).toBe('A4');
   });
-  it('scanner: any 0–5 letter prefix resolves with anyPrefix (B18)', () => {
-    expect(parseTicketNumberQuery('R-1042', 'T-')).toBeNull();
-    expect(parseTicketNumberQuery('R-1042', 'T-', { anyPrefix: true })).toBe(1042);
-    expect(parseTicketNumberQuery('ABCDE-7', 'T-', { anyPrefix: true })).toBe(7);
-    expect(parseTicketNumberQuery('ABCDEF-7', 'T-', { anyPrefix: true })).toBeNull();
-    expect(parseTicketNumberQuery('1042', '', { anyPrefix: true })).toBe(1042);
+  it('scanner: a label printed with an old prefix still resolves (B18, R11)', () => {
+    expect(parseTicketNumberQuery('R-1042', 'T-')).toBe(1042);
+    expect(parseTicketNumberQuery('r1042', 'T-')).toBe(1042);
+    expect(parseTicketNumberQuery('1042', 'T-')).toBe(1042);
   });
   it('print log: copies 1–5, format must fit the document', () => {
     expect(PrintLogInput.parse({ document: 'device_label', format: 'LABEL_57x32' }).copies).toBe(1);
@@ -82,14 +83,27 @@ describe('tax IDs (PR4.1)', () => {
 
 describe('uploads and attachments (B14–B17, B36)', () => {
   it('declared type and size per purpose; never SVG', () => {
-    expect(uploadDeclarationProblem('TICKET_PHOTO', 'image/heic', 1000)).toBeNull();
+    expect(uploadDeclarationProblem('TICKET_PHOTO', 'image/webp', 1000)).toBeNull();
+    expect(uploadDeclarationProblem('TICKET_PHOTO', 'image/heic', 1000)).toBe('HEIC_UNSUPPORTED');
+    expect(uploadDeclarationProblem('TICKET_PHOTO', 'IMAGE/JPEG', 1000)).toBeNull();
+    expect(PHOTO_ACCEPT).toBe('image/jpeg,image/png,image/webp');
+    expect(PHOTOS_PER_TICKET).toBe(20);
     expect(uploadDeclarationProblem('TICKET_PHOTO', 'image/svg+xml', 1000)).toBe('UNSUPPORTED_FILE_TYPE');
     expect(uploadDeclarationProblem('LOGO', 'image/svg+xml', 1000)).toBe('UNSUPPORTED_FILE_TYPE');
     expect(uploadDeclarationProblem('TICKET_PHOTO', 'image/jpeg', 15 * 1024 * 1024 + 1)).toBe('FILE_TOO_LARGE');
     expect(uploadDeclarationProblem('SIGNATURE', 'image/jpeg', 10)).toBe('UNSUPPORTED_FILE_TYPE');
     expect(uploadDeclarationProblem('SIGNATURE', 'image/png', 200 * 1024 + 1)).toBe('FILE_TOO_LARGE');
-    expect(CreateUploadInput.safeParse({ purpose: 'LOGO', ticketId: 't', contentType: 'image/png', byteSize: 10 }).success).toBe(false);
-    expect(CreateUploadInput.parse({ purpose: 'TICKET_PHOTO', contentType: 'IMAGE/JPEG', byteSize: 10 }).contentType).toBe('image/jpeg');
+  });
+  it('multipart fields arrive as strings (R3)', () => {
+    expect(PhotoUploadFields.parse({})).toEqual({ visibility: 'INTERNAL', caption: null, containsPersonalData: false });
+    expect(PhotoUploadFields.parse({ visibility: 'CUSTOMER', caption: ' Back glass ', containsPersonalData: 'true' })).toEqual({
+      visibility: 'CUSTOMER',
+      caption: 'Back glass',
+      containsPersonalData: true,
+    });
+    expect(PhotoUploadFields.safeParse({ containsPersonalData: 'yes' }).success).toBe(false);
+    expect(StagedUploadFields.safeParse({ purpose: 'LOGO' }).success).toBe(false);
+    expect(StagedUploadFields.parse({ purpose: 'SIGNATURE' }).purpose).toBe('SIGNATURE');
   });
   it('delete rules: own ≤ 10 min, O/M any time with reason, signatures never', () => {
     const created = new Date('2026-12-09T10:00:00Z');

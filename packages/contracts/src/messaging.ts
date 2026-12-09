@@ -4,6 +4,8 @@ import { CursorQuery, EmailAddress, IdParam, IsoDateTime, LocalDate, RecordVersi
 import { type ConsentChannel, type ConsentPurpose, type ConsentSource, type PhoneLabel, type PreferredChannel, whatsappLink } from './customers';
 import { addCalendarDays, zonedParts, zonedTimeToUtc } from './due-dates';
 import { CountryCode } from './markets';
+import { QuoteTotals } from './tax-engine';
+import { QuoteLineSnapshot, QuoteSource } from './ticket-items';
 
 /**
  * Customer notifications (Sprint 3 story §6; decisions B21–B29, B33; tech lead: Twilio SMS/WhatsApp behind
@@ -222,6 +224,8 @@ export interface UsableChannel {
   useApprovedTemplate: boolean;
   /** Manual SMS over the monthly allowance (uses the overflow): show "Over this month's … extra used". */
   overQuota: boolean;
+  /** The customer's preferred channel (dialog shows "Preferred"). */
+  isPreferred: boolean;
 }
 
 export interface ChannelPick {
@@ -252,7 +256,7 @@ export function pickChannels(customer: ChannelCustomer, shop: ChannelShop, ctx: 
   for (const channel of order) {
     const r = evaluateChannel(channel, customer, shop, ctx);
     if ('reason' in r) excluded.push({ channel, reason: r.reason });
-    else usable.push(r);
+    else usable.push({ ...r, isPreferred: pref[0] === channel });
   }
   return { usable, excluded, prefersCall };
 }
@@ -270,6 +274,7 @@ function evaluateChannel(channel: MessageChannel, c: ChannelCustomer, shop: Chan
     delivery: 'AUTOMATIC',
     useApprovedTemplate: false,
     overQuota: false,
+    isPreferred: false,
     ...extra,
   });
   switch (channel) {
@@ -656,18 +661,22 @@ export type TemplatePreviewInput = z.infer<typeof TemplatePreviewInput>;
 export const SmsEncoding = z.enum(['GSM7', 'UCS2']);
 export type SmsEncoding = z.infer<typeof SmsEncoding>;
 
-/** SMS counter fields (§6.5.5); also on Send update / Send quote previews. Null fields for non-SMS channels. */
+/**
+ * SMS counts of the RENDERED text (§6.5.5, R10), computed by the API with `countSmsSegments` from
+ * `@repairos/messaging`; the props of the web's `SmsSegmentIndicator`. Also on Send update / Send quote previews.
+ * `segments`, `encoding`, `characters` are always present; the rest when the counter provides them.
+ */
 export const SmsCount = z.object({
-  characters: z.number().int().min(0),
-  encoding: SmsEncoding,
   segments: z.number().int().min(0),
+  encoding: SmsEncoding,
+  characters: z.number().int().min(0),
   /** 160/153 (GSM-7) or 70/67 (UCS-2) per part. */
-  perSegment: z.number().int(),
+  perSegment: z.number().int().optional(),
   /** Characters forcing UCS-2 (index in the rendered text); `replacement` for Latin look-alikes ("’" → "'"). */
-  unicodeChars: z.array(z.object({ char: z.string(), index: z.number().int(), replacement: z.string().nullable() })),
-  /** > 2 segments: warning; > 4: can't save. */
-  overWarning: z.boolean(),
-  overMax: z.boolean(),
+  unicodeCharacters: z.array(z.object({ char: z.string(), index: z.number().int(), replacement: z.string().nullable() })).optional(),
+  /** > 2 segments: warning; > 4: can't save (`SMS_SEGMENT_WARNING`, `SMS_MAX_SEGMENTS`). */
+  overWarning: z.boolean().optional(),
+  overMax: z.boolean().optional(),
 });
 export type SmsCount = z.infer<typeof SmsCount>;
 
@@ -780,16 +789,20 @@ export type ComposeQuery = z.infer<typeof ComposeQuery>;
 
 export const ComposeContext = z.object({
   templates: z.array(z.object({ key: z.string(), name: z.string() })),
+  /** `pickChannels` result for the dialog (screen spec §15.5): usable channels in order… */
   channels: z.array(
     z.object({
       channel: MessageChannel,
-      usable: z.boolean(),
-      reason: ChannelExclusionReason.nullable(),
-      reasonLabel: z.string().nullable(),
-      delivery: z.enum(['AUTOMATIC', 'MANUAL']).nullable(),
-      toDisplay: z.string().nullable(),
+      /** Masked ("0300 •••4567", "a•••@gmail.com"). */
+      address: z.string(),
+      isPreferred: z.boolean(),
+      delivery: z.enum(['AUTOMATIC', 'MANUAL']),
+      useApprovedTemplate: z.boolean(),
+      overQuota: z.boolean(),
     }),
   ),
+  /** …and the disabled ones with why (`CHANNEL_EXCLUSION_LABELS`). */
+  excluded: z.array(z.object({ channel: MessageChannel, reasonCode: ChannelExclusionReason, reasonText: z.string() })),
   defaultChannel: MessageChannel.nullable(),
   preview: TemplatePreview.nullable(),
   quietHours: z.object({ active: z.boolean(), endsAt: IsoDateTime.nullable() }),
@@ -974,6 +987,24 @@ export const SmsUsageResponse = z.object({
   resetsAt: IsoDateTime,
 });
 export type SmsUsageResponse = z.infer<typeof SmsUsageResponse>;
+
+/**
+ * GET /api/tickets/:id/quote/send-preview?channel= · permission `tickets.edit` → 200 `QuoteSendPreview` (QA1.1 Send
+ * quote dialog): current lines and totals, validity date, channels and the rendered "Quote ready" message for the
+ * chosen/default channel. `canSend` false with `blockedBy` QUOTE_EMPTY (offer "Turn estimate into a line" when
+ * `source = estimate`). Errors: 404, 409 TICKET_CLOSED.
+ */
+export const QuoteSendPreview = z.object({
+  itemsVersion: RecordVersion,
+  source: QuoteSource,
+  lines: z.array(QuoteLineSnapshot),
+  totals: QuoteTotals,
+  validUntil: IsoDateTime,
+  compose: ComposeContext,
+  canSend: z.boolean(),
+  blockedBy: z.enum(['QUOTE_EMPTY']).nullable(),
+});
+export type QuoteSendPreview = z.infer<typeof QuoteSendPreview>;
 
 /**
  * GET /api/customers/:id/update-channel · permission `tickets.create` → 200 `CustomerUpdateChannel` (NT3 check-in

@@ -47,12 +47,12 @@ describe('serviceRankGroup (PL2.2)', () => {
   const svc = (deviceType: string | null, brand: string | null, model: string | null) => ({ deviceType, brand, modelKey: normaliseModelKey(model) });
   it('exact model → same brand → same type → any type; others hidden', () => {
     expect(serviceRankGroup(svc('PHONE', 'apple', 'iphone13'), device)).toBe('EXACT_MODEL');
-    expect(serviceRankGroup(svc('PHONE', 'Apple', null), device)).toBe('SAME_BRAND');
-    expect(serviceRankGroup(svc('PHONE', null, null), device)).toBe('SAME_TYPE');
-    expect(serviceRankGroup(svc(null, null, null), device)).toBe('ANY_TYPE');
-    expect(serviceRankGroup(svc('PHONE', 'Apple', 'iPhone 12'), device)).toBe('OTHER_MODELS');
-    expect(serviceRankGroup(svc('PHONE', 'Samsung', null), device)).toBe('OTHER_MODELS');
-    expect(serviceRankGroup(svc('TABLET', null, null), device)).toBe('OTHER_MODELS');
+    expect(serviceRankGroup(svc('PHONE', 'Apple', null), device)).toBe('BRAND');
+    expect(serviceRankGroup(svc('PHONE', null, null), device)).toBe('TYPE');
+    expect(serviceRankGroup(svc(null, null, null), device)).toBe('ANY');
+    expect(serviceRankGroup(svc('PHONE', 'Apple', 'iPhone 12'), device)).toBe('OTHER_MODEL');
+    expect(serviceRankGroup(svc('PHONE', 'Samsung', null), device)).toBe('OTHER_MODEL');
+    expect(serviceRankGroup(svc('TABLET', null, null), device)).toBe('OTHER_MODEL');
   });
   it('other models only when the query names the model', () => {
     expect(queryNamesModel('iphone 12 screen', 'iphone12')).toBe(true);

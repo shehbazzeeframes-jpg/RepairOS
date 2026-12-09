@@ -126,8 +126,8 @@ describe('quote revisions (QA1–QA4)', () => {
     const ok = { revisionId: 'r', decision: 'APPROVED', channel: 'PHONE', note: 'Said yes' } as const;
     expect(RecordQuoteDecisionInput.safeParse(ok).success).toBe(true);
     expect(RecordQuoteDecisionInput.safeParse({ ...ok, note: 'ok' }).success).toBe(false);
-    expect(RecordQuoteDecisionInput.safeParse({ ...ok, signature: { uploadId: 'u', signerName: 'Ali' } }).success).toBe(false);
-    expect(RecordQuoteDecisionInput.safeParse({ ...ok, channel: 'IN_PERSON', signature: { uploadId: 'u', signerName: 'Ali' } }).success).toBe(true);
+    expect(RecordQuoteDecisionInput.safeParse({ ...ok, signature: { stagedId: 'u', signerName: 'Ali' } }).success).toBe(false);
+    expect(RecordQuoteDecisionInput.safeParse({ ...ok, channel: 'IN_PERSON', signature: { stagedId: 'u', signerName: 'Ali' } }).success).toBe(true);
     expect(RecordQuoteDecisionInput.safeParse({ decision: 'DECLINED', channel: 'PHONE', note: 'Too much' }).success).toBe(false);
     expect(RecordQuoteDecisionInput.safeParse({ decision: 'DECLINED', channel: 'PHONE', note: 'Too much', itemsVersion: 4 }).success).toBe(true);
   });

@@ -14,7 +14,10 @@ import {
   TicketTimelineItem,
   customerExportFilePath,
   customerExportZipFilename,
+  PublicStatusQuery,
+  linkedRevisionSuperseded,
   publicLinkState,
+  publicProgressIndex,
   publicProgressStep,
   publicStatusUrl,
   redactPublicTokens,
@@ -109,7 +112,7 @@ describe('timeline (Sprint 3 kinds)', () => {
 
 describe('ticket inputs extended for Sprint 3', () => {
   it('check-in accepts an intake signature and mute; Collect a pickup signature', () => {
-    const sig = { uploadId: 'u1', termsVersionId: 't3', signerName: 'Ali Khan' };
+    const sig = { stagedId: 'u1', termsVersionId: 't3', signerName: 'Ali Khan' };
     const r = CreateTicketInput.safeParse({ customerId: 'c', deviceId: 'd', issues: [{ code: 'BATTERY' }], intakeSignature: sig, notificationsMuted: true });
     expect(r.success).toBe(true);
     expect(CreateTicketInput.safeParse({ customerId: 'c', deviceId: 'd', issues: [{ code: 'BATTERY' }], intakeSignature: { ...sig, signerName: '' } }).success).toBe(false);
@@ -138,5 +141,34 @@ describe('customer export ZIP (B17)', () => {
     };
     expect(CustomerExportManifest.safeParse(m).success).toBe(true);
     expect(CustomerExportManifest.safeParse({ ...m, formatVersion: 1 }).success).toBe(false);
+  });
+});
+
+describe('design review asks (R3, R8, §15)', () => {
+  it('R8: quote links carry the revision number; an older link is flagged, the latest stays approvable', () => {
+    expect(publicStatusUrl('https://a.co', 'tok', { via: 's', revisionNumber: 2, quote: true })).toBe('https://a.co/s/tok?v=s&q=2#quote');
+    expect(linkedRevisionSuperseded(1, 2)).toBe(true);
+    expect(linkedRevisionSuperseded(2, 2)).toBe(false);
+    expect(linkedRevisionSuperseded(undefined, 2)).toBe(false);
+    expect(linkedRevisionSuperseded(1, null)).toBe(false);
+    expect(PublicStatusQuery.parse({ q: '2', v: 'w' })).toEqual({ q: 2, v: 'w' });
+    expect(PublicStatusQuery.parse({ q: 'abc', v: 'zz' })).toEqual({ q: undefined, v: undefined });
+    expect(API_ERROR_STATUS.QUOTE_REVISION_SUPERSEDED).toBe(409);
+  });
+  it('progress index 0–3', () => {
+    expect((['RECEIVED', 'IN_PROGRESS', 'READY', 'COLLECTED', 'CANCELLED'] as const).map(publicProgressIndex)).toEqual([0, 1, 2, 3, 3]);
+  });
+  it('R3: check-in claims staged photos (max 20, unique) and list-price lines; no estimate with lines', () => {
+    const base = { customerId: 'c', deviceId: 'd', issues: [{ code: 'BATTERY' as const }] };
+    expect(CreateTicketInput.safeParse({ ...base, stagedAttachmentIds: ['s1', 's2'] }).success).toBe(true);
+    expect(CreateTicketInput.safeParse({ ...base, stagedAttachmentIds: ['s1', 's1'] }).success).toBe(false);
+    expect(CreateTicketInput.safeParse({ ...base, stagedAttachmentIds: Array.from({ length: 21 }, (_, i) => `s${i}`) }).success).toBe(false);
+    const items = [
+      { item: { kind: 'SERVICE', serviceId: 'svc' } },
+      { item: { kind: 'CUSTOM', description: 'Clean', unitPrice: { amountMinor: 500, currency: 'USD' } }, quantity: 2 },
+    ];
+    expect(CreateTicketInput.safeParse({ ...base, items }).success).toBe(true);
+    expect(CreateTicketInput.safeParse({ ...base, items, estimate: { amountMinor: 100, currency: 'USD' } }).success).toBe(false);
+    expect(CreateTicketInput.safeParse({ ...base, items: [{ item: { kind: 'SERVICE', serviceId: 'svc' }, priceOverride: {} }] }).success).toBe(false);
   });
 });

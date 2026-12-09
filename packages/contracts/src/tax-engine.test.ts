@@ -146,6 +146,28 @@ describe('computeLine – PK whole rupees (GST 18% goods + 16% services)', () =>
     expect(discountFromPercent(499_900, 1000, 'PKR')).toBe(50_000); // 499.90 → Rs 500
     expect(discountFromPercent(499_900, 10_000, 'PKR')).toBe(499_900);
   });
+  it('R16: a percentage discount computed by the engine is whole rupees, and so is everything derived', () => {
+    // Rs 4,999 − 7.5% = 374.925 → Rs 375 discount; net Rs 4,624; 16% = 739.84 → Rs 740
+    expect(computeLine(line(499_900, 16_000, { discountPercentBp: 750 }), PK)).toEqual({
+      grossMinor: 499_900, discountMinor: 37_500, netMinor: 462_400, taxMinor: 74_000, totalMinor: 536_400, rateMilliPct: 16_000,
+    });
+    // inclusive PK: Rs 1,999 × 3 − 12.5% = 749.625 → Rs 750; after Rs 5,247; net 5247/1.18 = 4446.6 → Rs 4,447
+    expect(computeLine(line(199_900, 18_000, { quantity: 3, discountPercentBp: 1250, taxClass: 'GOODS' }), PK_INCL)).toEqual({
+      grossMinor: 599_700, discountMinor: 75_000, netMinor: 444_700, taxMinor: 80_000, totalMinor: 524_700, rateMilliPct: 18_000,
+    });
+    for (let bp = 1; bp <= 10_000; bp += 37) {
+      for (const opts of [PK, PK_INCL]) {
+        const a = computeLine(line(123_400, 16_000, { quantity: 7, discountPercentBp: bp }), opts);
+        for (const v of [a.discountMinor, a.netMinor, a.taxMinor, a.totalMinor]) expect(v % 100).toBe(0);
+      }
+    }
+  });
+  it('percent vs amount: an explicit amount wins; USD percent rounds to the cent; bad percent rejected', () => {
+    expect(computeLine(line(12_999, 8875, { discountPercentBp: 1000 }), US).discountMinor).toBe(1300);
+    expect(computeLine(line(12_999, 8875, { discountPercentBp: 1000, discountMinor: 500 }), US).discountMinor).toBe(500);
+    expect(lineInputProblem(line(100, 0, { discountPercentBp: 10_001 }), US)).toBe('Use a discount from 0.01% to 100%');
+    expect(computeLine(line(12_999, 20_000, { discountPercentBp: 10_000 }), UK)).toMatchObject({ discountMinor: 12_999, totalMinor: 0 });
+  });
   it('rejects paisa amounts in PKR', () => {
     expect(lineInputProblem(line(499_950, 16_000), PK)).toBe('Use a whole amount');
     expect(lineInputProblem(line(499_900, 16_000, { discountMinor: 50 }), PK)).toBe('Use a whole amount');

@@ -161,6 +161,18 @@ export function linePermissionProblems(
 
 // ---------- Writes ----------
 
+/** What a line is made from (service, part or custom), shared by the Quote panel and check-in. */
+export const TicketItemSource = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('SERVICE'), serviceId: IdParam }).strict(),
+  z.object({ kind: z.literal('PART'), productId: IdParam }).strict(),
+  z.object({ kind: z.literal('CUSTOM'), description: Description, unitPrice: PriceInput, taxClass: TaxClass.default('SERVICES') }).strict(),
+]);
+export type TicketItemSource = z.input<typeof TicketItemSource>;
+
+/** A line added during check-in (`CreateTicketInput.items`): list price only, no override/discount. */
+export const CheckInItemInput = z.object({ item: TicketItemSource, quantity: Quantity.default(1) }).strict();
+export type CheckInItemInput = z.input<typeof CheckInItemInput>;
+
 /**
  * POST /api/tickets/:id/items · permission `tickets.edit` (+ `pos.discount` for `priceOverride`/`discount` on
  * service/part lines, `linePermissionProblems`) → 201 `TicketItemsResponse`.
@@ -177,11 +189,7 @@ export function linePermissionProblems(
 export const AddTicketItemInput = z
   .object({
     itemsVersion: RecordVersion,
-    item: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('SERVICE'), serviceId: IdParam }).strict(),
-      z.object({ kind: z.literal('PART'), productId: IdParam }).strict(),
-      z.object({ kind: z.literal('CUSTOM'), description: Description, unitPrice: PriceInput, taxClass: TaxClass.default('SERVICES') }).strict(),
-    ]),
+    item: TicketItemSource,
     quantity: Quantity.default(1),
     /** Service/part lines only (`pos.discount`). */
     priceOverride: PriceOverrideInput.optional(),
@@ -341,6 +349,8 @@ export const QuoteRevision = z.object({
   totals: QuoteTotals,
   termsVersion: z.object({ id: z.string(), number: z.number().int() }).nullable(),
   sentVia: QuoteSentVia.nullable(),
+  /** When the message was handed over / the link copied; null for revisions recorded at the counter (NONE). */
+  sentAt: IsoDateTime.nullable(),
   messageId: z.string().nullable(),
   expiresAt: IsoDateTime,
   decision: QuoteDecision.nullable(),
@@ -354,19 +364,28 @@ export function quoteRevisionLabel(n: number): string {
 }
 
 /**
- * Quote panel state (QA4): latest revision + whether the current lines differ from it.
- * `outOfDate` = "Changed since Q2 was {sent|approved} ({old total} → {new total})".
+ * Quote panel state (`TicketDetail.quote`, screen spec §15.1): the lines and totals AS STORED BY THE API (the web
+ * renders these; it never recomputes them), the latest revision, and QA4 "out of date" computed server-side
+ * (`quoteLinesFingerprint`): "Changed since Q2 was {sent|approved} ({outOfDateFromTotalMinor} → {total})".
+ * Tax rows use `taxMinor` (the screen spec's `amountMinor`).
  */
 export const QuoteSummary = z.object({
   source: QuoteSource,
+  itemsVersion: RecordVersion,
+  items: z.array(TicketItem),
+  /** null when there are no lines. */
+  totals: QuoteTotals.nullable(),
   /** Line total, estimate or null (`quoteTotalMinor`), in the ticket currency. */
   total: Money.nullable(),
   /** "Original estimate $120" once lines exist; read-only then. */
   estimate: Money.nullable(),
+  /** `{ id, number, label, state, sentVia, sentAt, totals, expiresAt, decision, … }`. */
   latestRevision: QuoteRevision.omit({ lines: true }).nullable(),
-  outOfDate: z
-    .object({ since: z.enum(['sent', 'approved']), revisionNumber: z.number().int(), oldTotalMinor: z.number().int(), newTotalMinor: z.number().int() })
-    .nullable(),
+  isOutOfDate: z.boolean(),
+  /** Whether the out-of-date revision had been sent or approved; null when up to date. */
+  outOfDateSince: z.enum(['sent', 'approved']).nullable(),
+  /** The out-of-date revision's total; null when up to date. */
+  outOfDateFromTotalMinor: z.number().int().nullable(),
   /** "Quote declined" badge (cleared by a newer revision). */
   declinedAt: IsoDateTime.nullable(),
 });
@@ -435,7 +454,7 @@ export const SendQuoteResponse = z.object({
   revision: QuoteRevision,
   /** The planned message (messaging.ts `TicketMessage`), null for copy-only. Typed loosely to avoid a module cycle. */
   messageId: z.string().nullable(),
-  /** Public link with `#quote`, for Copy link. */
+  /** `publicStatusUrl(app, token, { quote: true, revisionNumber })` → `/s/{token}?q={n}#quote` (R8), for Copy link. */
   approvalUrl: z.string().url(),
   /** Status the ticket moved to, null if unchanged. */
   movedToStatusId: z.string().nullable(),
@@ -446,8 +465,8 @@ export type SendQuoteResponse = z.infer<typeof SendQuoteResponse>;
 /**
  * POST /api/tickets/:id/quote/decision · permission `tickets.edit` → 201 `RecordDecisionResponse` (QA3).
  * Records a phone / in-person decision for `revisionId`, or — when omitted — first creates a revision from the current
- * lines (`sentVia = NONE`, no message). Note 3–200 required. `signature` (IN_PERSON only) = an uploaded signature
- * (`UploadPurpose` SIGNATURE) stored with context QUOTE and the revision's terms version. Applies the status rule
+ * lines (`sentVia = NONE`, no message). Note 3–200 required. `signature` (IN_PERSON only) = a staged signature upload
+ * (`POST /api/attachments/staged`, purpose SIGNATURE) stored with context QUOTE and the revision's terms version. Applies the status rule
  * (`quoteStatusTarget`), timeline `approval_decided`, audit `quote.decision_recorded`. No IP/UA stored.
  * Errors: 400, 403, 404, 409 QUOTE_NOT_PENDING (decided, superseded, expired, ticket closed), 409 QUOTE_EMPTY,
  * 409 STALE_RECORD (`itemsVersion`, only when creating a revision), 410 UPLOAD_EXPIRED.
@@ -459,7 +478,7 @@ export const RecordQuoteDecisionInput = z
     decision: QuoteDecisionValue,
     channel: z.enum(['PHONE', 'IN_PERSON']),
     note: z.string().trim().min(3, 'Use at least 3 characters').max(200, 'Use 200 characters or fewer'),
-    signature: z.object({ uploadId: IdParam, signerName: z.string().trim().min(1).max(80) }).strict().optional(),
+    signature: z.object({ stagedId: IdParam, signerName: z.string().trim().min(1).max(80) }).strict().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {

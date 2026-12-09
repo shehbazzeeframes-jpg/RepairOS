@@ -12,13 +12,22 @@ import {
   UserRef,
   queryList,
 } from './common';
-import { AttachmentDeleteReason, AttachmentKind, AttachmentVisibility, SignatureCaptureInput, SignatureContext, SignedFileUrl } from './attachments';
+import {
+  AttachmentDeleteReason,
+  AttachmentKind,
+  AttachmentVisibility,
+  MAX_PHOTOS_PER_TICKET,
+  SignatureCaptureInput,
+  SignatureContext,
+  SignedFileUrl,
+} from './attachments';
 import { CreateCustomerInput, CustomerKind, CustomerPhone, PreferredChannel, createCustomerSchema } from './customers';
 import { CreateDeviceInput, Device, DeviceType, PasscodeInput } from './devices';
 import { CountryCode } from './markets';
 import { MessageChannel, TicketMessage } from './messaging';
 import { EstimateInput, Money } from './money';
 import { PrintDocument, PrintFormat } from './print';
+import { MAX_TICKET_LINES } from './tax-engine';
 import { Role } from './roles';
 import {
   AccessoryCode,
@@ -38,6 +47,7 @@ import {
   QuoteDecisionValue,
   QuoteDecisionVia,
   QuoteSentVia,
+  CheckInItemInput,
   QuoteSummary,
   TicketItemKind,
 } from './ticket-items';
@@ -127,12 +137,29 @@ export const CreateTicketInput = z
     assigneeUserId: IdParam.nullish().transform((v) => v ?? null),
     warrantyOfTicketId: IdParam.optional(),
     /**
-     * Sprint 3 (SG1.3): the intake signature captured on the customer view (upload purpose SIGNATURE), committed with
-     * the ticket in the same transaction (attachment kind SIGNATURE, context INTAKE, linked to the terms version
-     * shown). Required when Settings → Tickets `intakeSignature = REQUIRED` (400 SIGNATURE_REQUIRED).
-     * Errors added: 404 (upload/terms version), 410 UPLOAD_EXPIRED.
+     * Sprint 3 (SG1.3): the intake signature captured on the customer view (staged upload, purpose SIGNATURE), claimed
+     * in the create transaction (attachment kind SIGNATURE, context INTAKE, linked to the terms version shown).
+     * Required when Settings → Tickets `intakeSignature = REQUIRED` (400 SIGNATURE_REQUIRED).
+     * Errors added: 404 (staged id / terms version), 410 UPLOAD_EXPIRED.
      */
     intakeSignature: SignatureCaptureInput.optional(),
+    /**
+     * Sprint 3 (R3, PH1.3): photos staged during check-in (`POST /api/attachments/staged`, purpose TICKET_PHOTO, owned
+     * by this user, not expired), claimed in the create transaction (max 20). Photos still uploading when Create is
+     * pressed are attached afterwards with `POST /api/tickets/:id/attachments`. Errors: 404, 410 UPLOAD_EXPIRED.
+     */
+    stagedAttachmentIds: z
+      .array(IdParam)
+      .max(MAX_PHOTOS_PER_TICKET, `Up to ${MAX_PHOTOS_PER_TICKET} photos per ticket`)
+      .refine((ids) => new Set(ids).size === ids.length, 'Each photo once')
+      .optional(),
+    /**
+     * Sprint 3 (§2.1 check-in Quote section, screen spec §15.3): lines added at check-in, AT LIST PRICE (no override or
+     * discount here; those need the Quote panel and `pos.discount`). Same rules as `AddTicketItemInput.item`
+     * (services add their linked parts). When given, `estimate` must be null (the rough estimate is hidden once a line
+     * is added). Errors as `POST /api/tickets/:id/items`.
+     */
+    items: z.array(CheckInItemInput).max(MAX_TICKET_LINES, `Up to ${MAX_TICKET_LINES} lines`).optional(),
     /** Sprint 3 (NT3): "Don't send updates" in check-in mutes the new ticket. */
     notificationsMuted: z.boolean().optional(),
   })
@@ -146,6 +173,7 @@ export const CreateTicketInput = z
     if (v.issues.length === 0 && !v.description) issue(['issues'], 'Choose an issue or describe the problem');
     if (v.newDevice) for (const k of checklistKeyProblems(v.newDevice.type, v.checklist)) issue(['checklist', k], 'Not on this device’s checklist');
     if (v.dueTime && !v.dueDate) issue(['dueDate'], 'Choose a due date');
+    if (v.items?.length && v.estimate) issue(['estimate'], 'Remove the rough estimate when you add lines');
     accessoriesRule(v, ctx);
   });
 export type CreateTicketInput = z.input<typeof CreateTicketInput>;

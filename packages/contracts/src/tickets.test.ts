@@ -40,9 +40,12 @@ describe('ticket numbers (TK4, A4)', () => {
   ])('parses %s', (q, n) => {
     expect(parseTicketNumberQuery(q, 'T-')).toBe(n);
   });
-  it('rejects other prefixes, phones, words and zero', () => {
-    expect(parseTicketNumberQuery('X-1042', 'T-')).toBeNull();
-    expect(parseTicketNumberQuery('X-1042')).toBe(1042); // no prefix given: any letters
+  it('accepts any 0–5 letter prefix (old labels after a prefix change, R11); rejects phones, words and zero', () => {
+    expect(parseTicketNumberQuery('X-1042', 'T-')).toBe(1042);
+    expect(parseTicketNumberQuery('X-1042')).toBe(1042);
+    expect(parseTicketNumberQuery('ABCDE-7', 'T-')).toBe(7);
+    expect(parseTicketNumberQuery('ABCDEF-7', 'T-')).toBeNull();
+    expect(parseTicketNumberQuery('1042', '')).toBe(1042);
     expect(parseTicketNumberQuery('0300 1234567', 'T-')).toBeNull();
     expect(parseTicketNumberQuery('+923001234567', 'T-')).toBeNull();
     expect(parseTicketNumberQuery('ali', 'T-')).toBeNull();

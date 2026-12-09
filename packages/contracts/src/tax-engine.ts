@@ -67,8 +67,13 @@ export function discountFromPercent(grossMinor: number, percentBp: number, curre
 export interface LineInput {
   quantity: number;
   unitPriceMinor: number;
-  /** Discount amount in minor units (≥ 0, ≤ gross). */
+  /** Discount amount in minor units (≥ 0, ≤ gross). Wins over `discountPercentBp` when both are given. */
   discountMinor?: number;
+  /**
+   * Percentage discount in basis points (1–10,000), converted with `discountFromPercent`: half-up to the currency's
+   * rounding unit, so PKR discounts are whole rupees (R16, B6). The API stores the resulting amount.
+   */
+  discountPercentBp?: number;
   taxClass: TaxClass;
   /** Snapshotted rate; ignored (0) for EXEMPT. */
   rateMilliPct: number;
@@ -95,7 +100,11 @@ export interface EngineOptions {
 /** Why a line input can't be computed (programming/validation error; the API maps these to 400 VALIDATION_FAILED). */
 export function lineInputProblem(line: LineInput, opts: EngineOptions): string | null {
   const unit = roundingUnitMinor(opts.currency);
-  const discount = line.discountMinor ?? 0;
+  const pct = line.discountPercentBp;
+  if (line.discountMinor === undefined && pct !== undefined && (!Number.isInteger(pct) || pct < 0 || pct > MAX_DISCOUNT_PERCENT_BP)) {
+    return 'Use a discount from 0.01% to 100%';
+  }
+  const discount = effectiveDiscountMinor(line, opts.currency);
   if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > MAX_LINE_QUANTITY) return 'Use a quantity from 1 to 999';
   if (!Number.isInteger(line.unitPriceMinor) || line.unitPriceMinor < 0 || line.unitPriceMinor > MAX_UNIT_PRICE_MINOR) return 'Enter a price from 0 to 1,000,000';
   if (line.unitPriceMinor % unit !== 0) return 'Use a whole amount';
@@ -106,9 +115,22 @@ export function lineInputProblem(line: LineInput, opts: EngineOptions): string |
   return null;
 }
 
+/** The discount amount a line gets: `discountMinor`, else `discountPercentBp` of the gross (unit-rounded), else 0. */
+export function effectiveDiscountMinor(line: Pick<LineInput, 'quantity' | 'unitPriceMinor' | 'discountMinor' | 'discountPercentBp'>, currency: CurrencyCode): number {
+  if (line.discountMinor !== undefined) return line.discountMinor;
+  const pct = line.discountPercentBp;
+  if (pct === undefined || !Number.isInteger(pct) || pct < 0 || pct > MAX_DISCOUNT_PERCENT_BP) return 0;
+  const gross = line.unitPriceMinor * line.quantity;
+  return Number.isSafeInteger(gross) && gross >= 0 ? discountFromPercent(gross, pct, currency) : 0;
+}
+
 /**
  * Computes one line (LI3.3–LI3.5). Throws RangeError on invalid input (check `lineInputProblem` first).
  * Line-total limits are checked separately (`lineLimitProblem`) so the API can return a field error.
+ *
+ * Who calls it (R1): the API, to compute and STORE every line (authoritative); the web ONLY for the live preview in the
+ * Edit line dialog while a manager types a price or discount. Saved lines and all totals the web displays come from
+ * the API (`TicketItemsResponse`, `TicketDetail.quote`), never from a client-side recomputation.
  */
 export function computeLine(line: LineInput, opts: EngineOptions): LineAmounts {
   const problem = lineInputProblem(line, opts);
@@ -116,7 +138,7 @@ export function computeLine(line: LineInput, opts: EngineOptions): LineAmounts {
   const unit = roundingUnitMinor(opts.currency);
   const rate = line.taxClass === 'EXEMPT' ? 0 : line.rateMilliPct;
   const gross = line.unitPriceMinor * line.quantity;
-  const discount = line.discountMinor ?? 0;
+  const discount = effectiveDiscountMinor(line, opts.currency);
   const afterDiscount = gross - discount;
   if (opts.pricesIncludeTax) {
     const net = rate === 0 ? afterDiscount : roundHalfUpDiv(BigInt(afterDiscount) * 100_000n, BigInt(100_000 + rate), unit);

@@ -194,10 +194,10 @@ async function main() {
       `INSERT INTO services (id, "shopId", code, name, "deviceType", brand, model, "modelKey", "issueCode", "priceMinor", "taxClass", "updatedAt", "searchText")
        SELECT 'perf_svc_' || g, '${PERF_SHOP_ID}', 'S' || g,
               (ARRAY['Screen replacement','Battery replacement','Charging port repair','Back glass replacement','Camera repair'])[1 + g % 5],
-              'PHONE', (ARRAY['Apple','Samsung','Google','Motorola'])[1 + g % 4], 'Model ' || (g % 250), 'model' || (g % 250),
+              'PHONE', (ARRAY['Apple','Samsung','Google','Motorola'])[1 + g % 4], 'Model ' || g, 'model' || g,
               (ARRAY['SCREEN_CRACKED','BATTERY','CHARGING_PORT','BACK_GLASS','CAMERA'])[1 + g % 5], 4900 + (g % 300) * 100, 'SERVICES', now(),
               lower((ARRAY['Screen replacement','Battery replacement','Charging port repair','Back glass replacement','Camera repair'])[1 + g % 5]
-                    || ' s' || g || ' ' || (ARRAY['apple','samsung','google','motorola'])[1 + g % 4] || ' model ' || (g % 250))
+                    || ' s' || g || ' ' || (ARRAY['apple','samsung','google','motorola'])[1 + g % 4] || ' model ' || g)
        FROM generate_series(1, 5000) g`,
     );
     await step(

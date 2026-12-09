@@ -276,7 +276,10 @@ customer → ticket → ticket items / quote / attachments → device → counte
 Grants: `quote_revisions` has no DELETE; `quote_decisions` is append-only except `UPDATE ("ip", "userAgent")` (erase);
 `terms_versions` is SELECT/INSERT only. `tickets.pricesIncludeTax` is set by a BEFORE INSERT trigger from the shop (B7).
 Functions: `app_ensure_quote_defaults(shopId)`, `app_due_storage_cleanup(limit)` / `app_finish_storage_cleanup(ids)`
-(DEFINER, worker).
+(DEFINER, worker). Both compare `TIMESTAMP(3)` columns with one UTC clock truncated to milliseconds
+(`20261210100000_storage_cleanup_same_clock`): a value written from `CURRENT_TIMESTAMP` into a `TIMESTAMP(3)` column is
+*rounded* and can be up to 0.5 ms later than `CURRENT_TIMESTAMP`, so never compare it with the raw `CURRENT_TIMESTAMP`
+in the same transaction.
 
 ### Rules built into the schema
 

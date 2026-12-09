@@ -1,0 +1,1025 @@
+import {
+  automaticSendSkipReason,
+  blockedReasonText,
+  type ChannelExclusionReason,
+  type ChannelPick,
+  chargeSmsSegments,
+  FAILED_MESSAGE_STATUSES,
+  GRACE_DELAY_SECONDS,
+  HELP_REPLY_TEMPLATE,
+  MAX_AUTO_MESSAGES_PER_SHOP_PER_HOUR,
+  type MessageChannel,
+  type MessageSkipReason,
+  type MessageStatus,
+  type MessageTrigger,
+  optOutEffects,
+  type OptOutEvent,
+  pickChannels,
+  publicStatusUrl,
+  sendTiming,
+  statusTemplateKey,
+  TEMPORARY_RETRY_DELAYS_SECONDS,
+  US_FIRST_SMS_STOP_NOTICE,
+  formatPhone,
+  usageMonth,
+  type UsableChannel,
+} from '@repairos/contracts';
+import { escapeHtml } from '@repairos/email';
+import { type PrismaClient, Prisma, type ScopedTx, tenantDb } from '@repairos/db';
+import { MessagingSendError, type InboundMessageEvent, type MessagingProvider, type StatusUpdateEvent, type WhatsAppTemplateRef } from '@repairos/messaging';
+import type { NotifyConfig } from './config';
+import {
+  channelContext,
+  channelShop,
+  type CustomerCtx,
+  ensureMessagingDefaults,
+  loadCustomerCtx,
+  loadQuota,
+  loadShopCtx,
+  loadTemplate,
+  loadTicketCtx,
+  quietOf,
+  type ShopCtx,
+  type TicketCtx,
+  ticketValues,
+  whatsappTemplateState,
+} from './context';
+import { ensureOptOutLink, ensureStatusLink } from './links';
+import type { ProviderRegistry } from './providers';
+import { renderText, smsCount, type TemplateValues } from './render';
+
+/**
+ * Customer notification engine shared by the API (manual sends, previews, webhooks) and the worker (outbox
+ * consumer, scheduler, sending). Every database step runs in a `tenantDb(shop).tx`; provider calls never run inside
+ * a transaction (at-most-once: a message is claimed — `sendStartedAt` — and committed before the provider call).
+ *
+ * Lock order (packages/db/README.md): customers (3) → tickets (4) → … → public_ticket_links (7) → messages (8) →
+ * ticket_notification_states (9) → sms_usage_months (10). notification_outbox rows are taken FOR UPDATE SKIP LOCKED
+ * (never waits) before anything else.
+ */
+
+export interface EngineLogger {
+  info(obj: object, msg?: string): void;
+  warn(obj: object, msg?: string): void;
+  error(obj: object, msg?: string): void;
+}
+
+export interface EngineDeps {
+  prisma: PrismaClient;
+  config: NotifyConfig;
+  providers: ProviderRegistry;
+  logger?: EngineLogger;
+}
+
+/** Outbound statuses that count as "sent" for the per-ticket/per-shop automatic limits and the US first-SMS rule. */
+const HANDED_OVER: MessageStatus[] = ['QUEUED', 'SENT', 'DELIVERED', 'READ', 'UNDELIVERED', 'TO_SEND', 'SENT_MANUALLY'];
+const STATUS_RANK: Partial<Record<MessageStatus, number>> = { QUEUED: 1, SENT: 2, DELIVERED: 3, READ: 4, UNDELIVERED: 5, FAILED: 5 };
+/** Provider error code → plain words for the timeline (§6.6.2). */
+const ERROR_WORDS: Record<string, string> = {
+  INVALID_RECIPIENT: "Number can't receive this message",
+  RECIPIENT_OPTED_OUT: 'The customer opted out (replied STOP)',
+  OUTSIDE_SESSION_WINDOW: 'Outside the WhatsApp 24-hour window',
+  TEMPLATE_ERROR: 'WhatsApp template not accepted',
+  AUTH: 'Messaging account not working',
+  RATE_LIMITED: 'Provider busy',
+  PROVIDER_UNAVAILABLE: 'Provider unavailable',
+  BAD_REQUEST: 'Message rejected',
+  UNKNOWN: 'Sending failed',
+  INTERRUPTED: 'Sending was interrupted; check before retrying',
+};
+
+export interface PlanResult {
+  /** Messages ready to be handed to the provider now (QUEUED). */
+  toSend: string[];
+  created: string[];
+}
+
+export type MessageRow = Prisma.MessageGetPayload<object>;
+
+export class ApiLikeError extends Error {
+  constructor(
+    readonly code:
+      | 'CHANNEL_NOT_AVAILABLE'
+      | 'CUSTOMER_OPTED_OUT'
+      | 'NO_CONTACT_ADDRESS'
+      | 'OUTSIDE_WHATSAPP_WINDOW'
+      | 'SMS_QUOTA_EXCEEDED'
+      | 'MESSAGE_TOO_LONG'
+      | 'MESSAGE_NOT_ACTIONABLE'
+      | 'NOT_FOUND'
+      | 'TEMPLATE_INVALID',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiLikeError';
+  }
+}
+
+const EXCLUSION_ERROR: Record<ChannelExclusionReason, ApiLikeError['code']> = {
+  CUSTOMER_ERASED: 'NOT_FOUND',
+  CHANNEL_OFF: 'CHANNEL_NOT_AVAILABLE',
+  CHANNEL_PENDING: 'CHANNEL_NOT_AVAILABLE',
+  SMS_NOT_OFFERED: 'CHANNEL_NOT_AVAILABLE',
+  OPTED_OUT: 'CUSTOMER_OPTED_OUT',
+  NO_MOBILE: 'NO_CONTACT_ADDRESS',
+  INTERNATIONAL_NUMBER: 'NO_CONTACT_ADDRESS',
+  NO_WHATSAPP_NUMBER: 'NO_CONTACT_ADDRESS',
+  NO_EMAIL: 'NO_CONTACT_ADDRESS',
+  EMAIL_BOUNCED: 'NO_CONTACT_ADDRESS',
+  QUOTA_USED_UP: 'SMS_QUOTA_EXCEEDED',
+  OUTSIDE_WHATSAPP_WINDOW: 'OUTSIDE_WHATSAPP_WINDOW',
+  TEMPLATE_NOT_APPROVED: 'CHANNEL_NOT_AVAILABLE',
+};
+
+export function exclusionError(channel: MessageChannel, reason: ChannelExclusionReason): ApiLikeError {
+  const words: Partial<Record<ChannelExclusionReason, string>> = {
+    OPTED_OUT: `The customer opted out of ${channel === 'WHATSAPP' ? 'WhatsApp' : channel === 'SMS' ? 'SMS' : 'email'} updates`,
+    QUOTA_USED_UP: "This month's SMS allowance and extra SMS are used up",
+    OUTSIDE_WHATSAPP_WINDOW: "Outside WhatsApp's 24-hour window: send with the 'General update' template",
+  };
+  return new ApiLikeError(EXCLUSION_ERROR[reason], words[reason] ?? `This channel can't be used: ${reason.toLowerCase().replace(/_/g, ' ')}`);
+}
+
+interface Rendered {
+  body: string;
+  subject: string | null;
+  segments: number | null;
+  encoding: 'GSM7' | 'UCS2' | null;
+  stopNoticeAppended: boolean;
+  /** WhatsApp API outside the window: the approved library template. */
+  template: WhatsAppTemplateRef | null;
+  html: string | null;
+  unsubscribeToken: string | null;
+}
+
+export class NotificationEngine {
+  constructor(private readonly deps: EngineDeps) {}
+
+  get config(): NotifyConfig {
+    return this.deps.config;
+  }
+
+  db(shopId: string, userId: string | null = null) {
+    return tenantDb(this.deps.prisma, { shopId, userId });
+  }
+
+  // ======================================================================================== outbox consumer
+
+  /**
+   * Consumes one notification_outbox row exactly once: under `FOR UPDATE SKIP LOCKED` (a second worker skips it), it
+   * plans at most one message per event (`messages.sourceEventId` unique) and sets `processedAt` in the same commit.
+   * A crash before the commit leaves the row pending; a crash after it leaves nothing to redo.
+   */
+  async processOutboxRow(shopId: string, outboxId: string, now = new Date()): Promise<PlanResult> {
+    try {
+      return await this.db(shopId).tx(async (tx) => {
+        const rows = await tx.$queryRaw<{ id: string; type: string; data: Prisma.JsonValue; ticketId: string; ticketEventId: string; createdAt: Date }[]>`
+          SELECT "id", "type", "data", "ticketId", "ticketEventId", "createdAt" FROM "notification_outbox"
+          WHERE "id" = ${outboxId} AND "processedAt" IS NULL FOR UPDATE SKIP LOCKED`;
+        const row = rows[0];
+        if (!row) return { toSend: [], created: [] };
+        const result = await this.planFromEvent(tx, row, now);
+        await tx.notificationOutbox.update({ where: { id: row.id }, data: { processedAt: now, attempts: { increment: 1 } } });
+        return result;
+      });
+    } catch (err) {
+      await this.db(shopId)
+        .client.notificationOutbox.update({ where: { id: outboxId }, data: { attempts: { increment: 1 }, lastError: String(err instanceof Error ? err.message : err).slice(0, 300) } })
+        .catch(() => undefined);
+      throw err;
+    }
+  }
+
+  private async planFromEvent(
+    tx: ScopedTx,
+    row: { id: string; type: string; data: Prisma.JsonValue; ticketId: string; createdAt: Date },
+    now: Date,
+  ): Promise<PlanResult> {
+    const d = (row.data ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+    const shop = await loadShopCtx(tx, this.config);
+    const ticket = await loadTicketCtx(tx, shop, row.ticketId);
+    if (!ticket) return { toSend: [], created: [] };
+
+    if (row.type === 'approval_requested') return this.planQuoteMessage(tx, shop, ticket, row, d, now);
+
+    const statusId = row.type === 'status_changed' || row.type === 'reopened' ? str(d.toStatusId) : str(d.statusId);
+    if (!statusId) return { toSend: [], created: [] };
+    if (row.type === 'status_changed' && d.notifyPending === false) return { toSend: [], created: [] };
+    const status = await tx.ticketStatus.findFirst({ where: { id: statusId }, select: { id: true, notifyCustomer: true } });
+    // NT1.1: muted tickets and shops with automatic updates off plan nothing.
+    if (!status?.notifyCustomer || ticket.muted || !shop.settings.autoUpdatesEnabled) return { toSend: [], created: [] };
+    const customer = await loadCustomerCtx(tx, ticket.customerId);
+    if (!customer) return { toSend: [], created: [] };
+
+    // NT1.6: a quote message for this ticket in the same minute wins; the status message is skipped (superseded).
+    const quoteRecent = await tx.message.findFirst({
+      where: { ticketId: ticket.id, trigger: 'QUOTE', createdAt: { gte: new Date(row.createdAt.getTime() - GRACE_DELAY_SECONDS * 1000) } },
+      select: { id: true },
+    });
+    const key = statusTemplateKey(statusId);
+    const pick = await this.pick(tx, shop, customer, { purpose: 'automatic', content: 'template', key, now });
+    const first = pick.usable[0];
+    const base = {
+      ticketId: ticket.id,
+      customerId: customer.id,
+      direction: 'OUTBOUND',
+      trigger: 'STATUS' as MessageTrigger,
+      templateKey: key,
+      statusId,
+      sourceEventId: row.id,
+      createdAt: row.createdAt,
+    };
+    if (quoteRecent) {
+      const id = await this.insertMessage(tx, shop, { ...base, channel: first?.channel ?? 'SMS', status: 'SKIPPED', skipReason: 'SUPERSEDED' });
+      return { toSend: [], created: [id] };
+    }
+    if (!first) {
+      const id = await this.insertMessage(tx, shop, { ...base, channel: pick.excluded[0]?.channel ?? 'SMS', status: 'BLOCKED', blockedReasons: pick.excluded });
+      await this.refreshTicketFlags(tx, ticket.id);
+      return { toSend: [], created: [id] };
+    }
+    // B27: 60-second grace delay from the status change; re-checked when due.
+    const id = await this.insertMessage(tx, shop, {
+      ...base,
+      channel: first.channel,
+      delivery: first.delivery,
+      to: first.to,
+      status: 'PLANNED',
+      scheduledFor: new Date(row.createdAt.getTime() + GRACE_DELAY_SECONDS * 1000),
+    });
+    return { toSend: [], created: [id] };
+  }
+
+  /**
+   * `approval_requested` (written by the quote send, phase A): plans the "Quote ready" message through the requested
+   * channel (`data.channel`, else the first usable one). COPIED / NONE (copy link only, counter) plan nothing.
+   * Status messages of this ticket still in their grace delay are skipped as superseded (NT1.6).
+   */
+  private async planQuoteMessage(tx: ScopedTx, shop: ShopCtx, ticket: TicketCtx, row: { id: string; createdAt: Date }, d: Record<string, unknown>, now: Date): Promise<PlanResult> {
+    const sentVia = typeof d.sentVia === 'string' ? d.sentVia : null;
+    const requested = (typeof d.channel === 'string' ? d.channel : Array.isArray(d.channels) && typeof d.channels[0] === 'string' ? d.channels[0] : null) as MessageChannel | null;
+    if (sentVia === 'COPIED' || sentVia === 'NONE' || (!requested && sentVia === null && d.copyOnly === true)) return { toSend: [], created: [] };
+    const customer = await loadCustomerCtx(tx, ticket.customerId);
+    if (!customer) return { toSend: [], created: [] };
+    await tx.message.updateMany({
+      where: { ticketId: ticket.id, trigger: 'STATUS', status: 'PLANNED', createdAt: { gte: new Date(row.createdAt.getTime() - GRACE_DELAY_SECONDS * 1000) } },
+      data: { status: 'SKIPPED', skipReason: 'SUPERSEDED', scheduledFor: null },
+    });
+    const pick = await this.pick(tx, shop, customer, { purpose: 'manual', content: 'template', key: 'quote_ready', now });
+    const chosen = (requested && pick.usable.find((u) => u.channel === requested)) || pick.usable[0];
+    const totalMinor = numberOf(d.totalMinor) ?? numberOf((d.total as { amountMinor?: unknown } | undefined)?.amountMinor);
+    const base = {
+      ticketId: ticket.id,
+      customerId: customer.id,
+      direction: 'OUTBOUND',
+      trigger: 'QUOTE' as MessageTrigger,
+      templateKey: 'quote_ready',
+      sourceEventId: row.id,
+      quoteRevisionId: typeof d.revisionId === 'string' ? d.revisionId : null,
+      quoteRevisionNumber: numberOf(d.revisionNumber),
+      quoteTotalMinor: totalMinor,
+      sendAt: d.sendAt === 'now' ? 'now' : 'quiet_end',
+      createdAt: row.createdAt,
+    };
+    if (!chosen) {
+      const id = await this.insertMessage(tx, shop, { ...base, channel: requested ?? pick.excluded[0]?.channel ?? 'EMAIL', status: 'BLOCKED', blockedReasons: pick.excluded });
+      await this.refreshTicketFlags(tx, ticket.id);
+      return { toSend: [], created: [id] };
+    }
+    const id = await this.insertMessage(tx, shop, { ...base, channel: chosen.channel, delivery: chosen.delivery, to: chosen.to, status: 'PLANNED', scheduledFor: row.createdAt });
+    const r = await this.advanceInTx(tx, id, now);
+    return { toSend: r === 'send' ? [id] : [], created: [id] };
+  }
+
+  // ======================================================================================== scheduler
+
+  /**
+   * Work the scheduler found due for a message: 'due' (grace delay / quiet hours over → re-check and queue), 'send'
+   * (QUEUED, waiting for an attempt), 'stale' (claimed > 10 min without a provider id → FAILED, never resent
+   * automatically), 'expire' (click-to-chat task not opened in 24 h → SKIPPED NOT_SENT).
+   */
+  async advance(shopId: string, messageId: string, kind: 'due' | 'send' | 'stale' | 'expire', now = new Date()): Promise<'send' | 'done'> {
+    if (kind === 'send') return 'send';
+    return this.db(shopId).tx(async (tx) => {
+      if (kind === 'stale') {
+        const n = await tx.message.updateMany({
+          where: { id: messageId, status: 'QUEUED', providerMessageId: null, sendStartedAt: { lt: new Date(now.getTime() - 10 * 60_000) } },
+          data: { status: 'FAILED', failedAt: now, errorCode: 'INTERRUPTED', errorMessage: ERROR_WORDS.INTERRUPTED },
+        });
+        if (n.count) await this.refreshFlagsForMessage(tx, messageId);
+        return 'done';
+      }
+      if (kind === 'expire') {
+        await tx.message.updateMany({
+          where: { id: messageId, status: 'TO_SEND', createdAt: { lt: new Date(now.getTime() - 24 * 3_600_000) } },
+          data: { status: 'SKIPPED', skipReason: 'NOT_SENT' },
+        });
+        return 'done';
+      }
+      return this.advanceInTx(tx, messageId, now);
+    });
+  }
+
+  /**
+   * PLANNED/SCHEDULED message reached its time: §6.2.3 re-check, channel re-selection, quiet hours, quota charge,
+   * render with the CURRENT template, then QUEUED (provider) or TO_SEND (click-to-chat).
+   */
+  private async advanceInTx(tx: ScopedTx, messageId: string, now: Date): Promise<'send' | 'done'> {
+    const [m] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${messageId} FOR UPDATE`;
+    if (!m || (m.status !== 'PLANNED' && m.status !== 'SCHEDULED')) return 'done';
+    if (m.scheduledFor && m.scheduledFor.getTime() > now.getTime()) return 'done';
+    const shop = await loadShopCtx(tx, this.config);
+    const ticket = m.ticketId ? await loadTicketCtx(tx, shop, m.ticketId) : null;
+    const customer = m.customerId ? await loadCustomerCtx(tx, m.customerId) : null;
+    const skip = async (reason: MessageSkipReason) => {
+      await tx.message.update({ where: { id: m.id }, data: { status: 'SKIPPED', skipReason: reason, scheduledFor: null } });
+      return 'done' as const;
+    };
+    if (!customer || customer.erased) return skip('CUSTOMER_ERASED');
+
+    if (m.trigger === 'STATUS' && ticket) {
+      const status = m.statusId ? await tx.ticketStatus.findFirst({ where: { id: m.statusId }, select: { category: true } }) : null;
+      const dayAgo = new Date(now.getTime() - 24 * 3_600_000);
+      const hourAgo = new Date(now.getTime() - 3_600_000);
+      const [sentToday, sentHour] = await Promise.all([
+        tx.message.count({ where: { ticketId: ticket.id, trigger: 'STATUS', status: { in: HANDED_OVER }, sentAt: { gte: dayAgo } } }),
+        tx.message.count({ where: { trigger: { in: ['STATUS', 'QUOTE'] }, status: { in: HANDED_OVER }, sentAt: { gte: hourAgo } } }),
+      ]);
+      const reason = automaticSendSkipReason({
+        messageStatusId: m.statusId,
+        messageStatusIsClosed: status?.category === 'CLOSED',
+        ticket: { statusId: ticket.statusId, closed: ticket.statusCategory === 'CLOSED', muted: ticket.muted },
+        customerErased: customer.erased,
+        autoUpdatesEnabled: shop.settings.autoUpdatesEnabled,
+        sentTodayForTicket: sentToday,
+        sentThisHourForShop: Math.min(sentHour, MAX_AUTO_MESSAGES_PER_SHOP_PER_HOUR),
+      });
+      if (reason) return skip(reason);
+    }
+
+    const purpose = m.trigger === 'STATUS' ? 'automatic' : 'manual';
+    const content = m.customBody ? 'custom' : 'template';
+    const key = m.templateKey ?? 'general_update';
+    let pick = await this.pick(tx, shop, customer, { purpose, content, key, now });
+    // Manual sends keep the channel staff chose while it is still usable; automatic ones take the first usable.
+    let chosen = (m.trigger !== 'STATUS' ? pick.usable.find((u) => u.channel === m.channel) : undefined) ?? pick.usable[0];
+    if (!chosen) return this.block(tx, m, pick.excluded);
+
+    const timing = sendTiming({
+      now,
+      timeZone: shop.timezone,
+      quiet: quietOf(shop),
+      channel: chosen.channel,
+      delivery: chosen.delivery,
+      trigger: (m.trigger ?? 'MANUAL') as MessageTrigger,
+      sendAt: (m.sendAt as 'now' | 'quiet_end' | null) ?? undefined,
+      plannedAt: m.trigger === 'STATUS' && m.scheduledFor ? new Date(m.scheduledFor.getTime() - GRACE_DELAY_SECONDS * 1000) : undefined,
+    });
+    if (timing.action === 'wait') {
+      await tx.message.update({ where: { id: m.id }, data: { status: timing.status, scheduledFor: timing.until, channel: chosen.channel, delivery: chosen.delivery } });
+      return 'done';
+    }
+
+    let rendered = await this.render(tx, shop, ticket, customer, m, chosen, now, { createLinks: true });
+    if (chosen.channel === 'SMS' && chosen.delivery === 'AUTOMATIC') {
+      const charge = await this.chargeSms(tx, shop, m, rendered.segments ?? 0, now);
+      if (!charge.ok) {
+        // §6.9.4: at 100 % automatic SMS falls back to the next channel ("SMS allowance used up").
+        pick = { ...pick, usable: pick.usable.filter((u) => u.channel !== 'SMS'), excluded: [...pick.excluded, { channel: 'SMS', reason: 'QUOTA_USED_UP' }] };
+        chosen = pick.usable[0];
+        if (!chosen) return this.block(tx, m, pick.excluded);
+        rendered = await this.render(tx, shop, ticket, customer, m, chosen, now, { createLinks: true });
+      } else if (charge.overQuota) {
+        await tx.message.update({ where: { id: m.id }, data: { overQuota: true } });
+      }
+    }
+    await this.toQueued(tx, m, chosen, rendered, timing.quietHoursOverride, now);
+    return chosen.delivery === 'MANUAL' ? 'done' : 'send';
+  }
+
+  private async block(tx: ScopedTx, m: MessageRow, excluded: ChannelPick['excluded']): Promise<'done'> {
+    await tx.message.update({ where: { id: m.id }, data: { status: 'BLOCKED', blockedReasons: excluded as unknown as Prisma.InputJsonValue, scheduledFor: null } });
+    if (m.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
+    return 'done';
+  }
+
+  private async toQueued(tx: ScopedTx, m: MessageRow, chosen: UsableChannel, r: Rendered, quietHoursOverride: boolean, now: Date): Promise<void> {
+    const manual = chosen.delivery === 'MANUAL';
+    await tx.message.update({
+      where: { id: m.id },
+      data: {
+        channel: chosen.channel,
+        delivery: chosen.delivery,
+        to: chosen.to,
+        body: r.body,
+        subject: r.subject,
+        segments: r.segments,
+        encoding: r.encoding,
+        useApprovedTemplate: r.template !== null,
+        status: manual ? 'TO_SEND' : 'QUEUED',
+        scheduledFor: null,
+        quietHoursOverride: m.quietHoursOverride || quietHoursOverride,
+        nextAttemptAt: manual ? null : now,
+        createdAt: manual ? now : undefined,
+      },
+    });
+  }
+
+  // ======================================================================================== quota
+
+  /** Charges SMS segments under the month's row lock (level 10): parallel workers can't overspend (§6.12). */
+  async chargeSms(tx: ScopedTx, shop: ShopCtx, m: Pick<MessageRow, 'id' | 'trigger'>, segments: number, now: Date) {
+    const month = usageMonth(now, shop.timezone);
+    await tx.$executeRaw`
+      INSERT INTO "sms_usage_months" ("id", "shopId", "month", "updatedAt") VALUES (${`smu_${shop.id}_${month}`}, ${shop.id}, ${month}, now() AT TIME ZONE 'UTC')
+      ON CONFLICT ("shopId", "month") DO NOTHING`;
+    const [row] = await tx.$queryRaw<{ segments: number; overflowSegments: number }[]>`
+      SELECT "segments", "overflowSegments" FROM "sms_usage_months" WHERE "shopId" = ${shop.id} AND "month" = ${month} FOR UPDATE`;
+    const charge = chargeSmsSegments(
+      { used: row?.segments ?? 0, overflowUsed: row?.overflowSegments ?? 0, allowance: shop.smsAllowance, overflowAllowance: shop.settings.smsOverflowAllowance },
+      segments,
+      (m.trigger ?? 'MANUAL') as MessageTrigger,
+    );
+    if (!charge.ok) return charge;
+    if (charge.fromAllowance || charge.fromOverflow) {
+      await tx.$executeRaw`
+        UPDATE "sms_usage_months" SET "segments" = "segments" + ${charge.fromAllowance}, "overflowSegments" = "overflowSegments" + ${charge.fromOverflow},
+               "updatedAt" = now() AT TIME ZONE 'UTC'
+        WHERE "shopId" = ${shop.id} AND "month" = ${month}`;
+      await tx.message.update({ where: { id: m.id }, data: { segmentsCharged: charge.fromAllowance, overflowCharged: charge.fromOverflow, usageMonth: month } });
+    }
+    return charge;
+  }
+
+  private async refundSms(tx: ScopedTx, m: MessageRow): Promise<void> {
+    if (!m.usageMonth || (m.segmentsCharged === 0 && m.overflowCharged === 0)) return;
+    await tx.$executeRaw`
+      UPDATE "sms_usage_months" SET "segments" = GREATEST(0, "segments" - ${m.segmentsCharged}),
+             "overflowSegments" = GREATEST(0, "overflowSegments" - ${m.overflowCharged}), "updatedAt" = now() AT TIME ZONE 'UTC'
+      WHERE "shopId" = ${m.shopId} AND "month" = ${m.usageMonth}`;
+    await tx.message.update({ where: { id: m.id }, data: { segmentsCharged: 0, overflowCharged: 0 } });
+  }
+
+  // ======================================================================================== sending
+
+  /**
+   * Hands a QUEUED message to its provider, at most once: (1) claim (`sendStartedAt`, attempts + 1) and commit;
+   * (2) provider call outside any transaction; (3) record the result. A crash between (1) and (3) leaves a claimed
+   * message that the scheduler marks FAILED ("interrupted") after 10 minutes instead of sending it twice.
+   * Returns the ids of fallback messages created (to send next).
+   */
+  async sendMessage(shopId: string, messageId: string, now = new Date()): Promise<string[]> {
+    const db = this.db(shopId);
+    const claimed = await db.tx(async (tx) => {
+      const [m] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${messageId} FOR UPDATE`;
+      if (!m || m.status !== 'QUEUED' || m.sendStartedAt || (m.nextAttemptAt && m.nextAttemptAt.getTime() > now.getTime())) return null;
+      await tx.message.update({ where: { id: m.id }, data: { sendStartedAt: now, attempts: { increment: 1 } } });
+      const shop = await loadShopCtx(tx, this.config);
+      return { m: { ...m, attempts: m.attempts + 1 }, shop };
+    });
+    if (!claimed) return [];
+    const { m, shop } = claimed;
+    let result: { providerMessageId: string; provider: string; status: string; segments?: number } | null = null;
+    let error: MessagingSendError | null = null;
+    try {
+      result = await this.callProvider(shop, m);
+    } catch (err) {
+      error = err instanceof MessagingSendError ? err : new MessagingSendError(err instanceof Error ? err.message : String(err), 'PROVIDER_UNAVAILABLE');
+    }
+    return db.tx(async (tx) => {
+      if (result) {
+        const status: MessageStatus = result.status === 'queued' || result.status === 'accepted' || result.status === 'sending' ? 'QUEUED' : 'SENT';
+        await tx.message.update({
+          where: { id: m.id },
+          data: { status, provider: result.provider, providerMessageId: result.providerMessageId, sentAt: now, errorCode: null, errorMessage: null },
+        });
+        // Status callbacks that arrived before we stored the provider id are applied now (§6.11 race).
+        const pending = await tx.$queryRaw<{ eventId: string; payload: Prisma.JsonValue }[]>`
+          SELECT * FROM app_take_pending_webhook_events(${providerKind(m.channel)}, ${result.providerMessageId})`;
+        for (const p of pending) await this.applyStatusInTx(tx, m.id, p.payload as unknown as StoredStatus, now);
+        if (m.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
+        this.deps.logger?.info({ messageId: m.id, channel: m.channel, provider: result.provider }, 'message sent');
+        return [];
+      }
+      const e = error as MessagingSendError;
+      const [current] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${m.id} FOR UPDATE`;
+      if (!current) return [];
+      if (e.retryable && current.attempts <= TEMPORARY_RETRY_DELAYS_SECONDS.length) {
+        const delay = TEMPORARY_RETRY_DELAYS_SECONDS[current.attempts - 1] ?? 600;
+        await tx.message.update({
+          where: { id: m.id },
+          data: { sendStartedAt: null, nextAttemptAt: new Date(now.getTime() + delay * 1000), errorCode: e.code, errorMessage: ERROR_WORDS[e.code] ?? e.message },
+        });
+        this.deps.logger?.warn({ messageId: m.id, code: e.code, attempt: current.attempts }, 'message send failed (will retry)');
+        return [];
+      }
+      this.deps.logger?.warn({ messageId: m.id, code: e.code }, 'message send failed');
+      await this.refundSms(tx, current);
+      await tx.message.update({
+        where: { id: m.id },
+        data: { status: 'FAILED', failedAt: now, errorCode: e.code, errorMessage: ERROR_WORDS[e.code] ?? 'Sending failed' },
+      });
+      if (e.code === 'RECIPIENT_OPTED_OUT' && current.customerId && (current.channel === 'SMS' || current.channel === 'WHATSAPP')) {
+        await this.applyOptOutToCustomers(tx, shop.id, [current.customerId], { kind: 'keyword', keyword: 'STOP', channel: current.channel }, now);
+      }
+      const fallback = e.retryable ? null : await this.fallback(tx, shop, current, now);
+      if (current.ticketId) await this.refreshTicketFlags(tx, current.ticketId);
+      return fallback ? [fallback] : [];
+    });
+  }
+
+  /** §6.3.3: after a PERMANENT failure of an automatic/quote message, the next usable channel is tried once. */
+  private async fallback(tx: ScopedTx, shop: ShopCtx, failed: MessageRow, now: Date): Promise<string | null> {
+    if (failed.fallbackOfMessageId || (failed.trigger !== 'STATUS' && failed.trigger !== 'QUOTE') || !failed.customerId) return null;
+    const customer = await loadCustomerCtx(tx, failed.customerId);
+    if (!customer || customer.erased) return null;
+    const pick = await this.pick(tx, shop, customer, { purpose: 'automatic', content: 'template', key: failed.templateKey ?? 'general_update', now });
+    const next = pick.usable.find((u) => u.channel !== failed.channel);
+    if (!next) return null;
+    const id = await this.insertMessage(tx, shop, {
+      ticketId: failed.ticketId,
+      customerId: failed.customerId,
+      direction: 'OUTBOUND',
+      trigger: failed.trigger as MessageTrigger,
+      templateKey: failed.templateKey,
+      statusId: failed.statusId,
+      quoteRevisionId: failed.quoteRevisionId,
+      channel: next.channel,
+      delivery: next.delivery,
+      to: next.to,
+      status: 'PLANNED',
+      scheduledFor: now,
+      fallbackOfMessageId: failed.id,
+      sendAt: 'now',
+    });
+    const r = await this.advanceFallback(tx, id, now);
+    return r === 'send' ? id : null;
+  }
+
+  private async advanceFallback(tx: ScopedTx, id: string, now: Date): Promise<'send' | 'done'> {
+    // The grace delay already passed for the original: set scheduledFor so `plannedAt` is in the past.
+    await tx.message.update({ where: { id }, data: { scheduledFor: new Date(now.getTime()) } });
+    const [m] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${id}`;
+    if (!m) return 'done';
+    return this.advanceInTx(tx, id, now);
+  }
+
+  private async callProvider(shop: ShopCtx, m: MessageRow): Promise<{ providerMessageId: string; provider: string; status: string; segments?: number }> {
+    if (!m.to || !m.body) throw new MessagingSendError('Message has no recipient or body', 'BAD_REQUEST');
+    if (m.channel === 'EMAIL') {
+      const footerToken = m.customerId ? await this.db(shop.id).tx((tx) => ensureOptOutLink(tx, this.config.keyring, shop.id, m.customerId as string)) : null;
+      const html = emailHtml(m.body, footerToken ? `${this.config.appUrl}/u/${footerToken}` : null);
+      const headers: Record<string, string> = footerToken
+        ? { 'List-Unsubscribe': `<${this.config.publicApiUrl}/api/public/unsubscribe/${footerToken}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+        : {};
+      try {
+        const r = await this.deps.providers.email.send({
+          to: m.to,
+          subject: m.subject ?? shop.name,
+          text: footerToken ? `${m.body}\n\nStop repair updates by email: ${this.config.appUrl}/u/${footerToken}` : m.body,
+          html,
+          replyTo: shop.settings.replyToEmail ?? undefined,
+          fromName: `${shop.name} via RepairOS`,
+          headers,
+        });
+        return { providerMessageId: r.id, provider: this.deps.providers.email.name === 'resend' ? 'RESEND' : 'EMAIL_OUTBOX', status: 'sent' };
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        throw new MessagingSendError(err instanceof Error ? err.message : String(err), status && status >= 400 && status < 500 && status !== 429 ? 'BAD_REQUEST' : 'PROVIDER_UNAVAILABLE');
+      }
+    }
+    const provider: MessagingProvider | null = m.channel === 'SMS' ? this.deps.providers.sms(shop.smsAccount) : this.deps.providers.whatsapp(shop.whatsappAccount);
+    if (!provider) throw new MessagingSendError('Messaging is not set up for this shop', 'AUTH');
+    let template: WhatsAppTemplateRef | undefined;
+    if (m.channel === 'WHATSAPP' && m.useApprovedTemplate) {
+      template = await this.db(shop.id).tx(async (tx) => {
+        const r = await this.render(tx, shop, m.ticketId ? await loadTicketCtx(tx, shop, m.ticketId) : null, m.customerId ? await loadCustomerCtx(tx, m.customerId) : null, m, {
+          channel: 'WHATSAPP',
+          to: m.to as string,
+          delivery: 'AUTOMATIC',
+          useApprovedTemplate: true,
+          overQuota: false,
+          isPreferred: false,
+        }, new Date(), { createLinks: true });
+        return r.template ?? undefined;
+      });
+    }
+    const r = await provider.send({ channel: m.channel === 'SMS' ? 'sms' : 'whatsapp', to: m.to, body: template ? undefined : m.body, template, reference: m.id });
+    return { providerMessageId: r.providerMessageId, provider: r.provider, status: r.status, segments: r.segments };
+  }
+
+  // ======================================================================================== rendering
+
+  async render(
+    tx: ScopedTx,
+    shop: ShopCtx,
+    ticket: TicketCtx | null,
+    customer: CustomerCtx | null,
+    m: Pick<MessageRow, 'id' | 'templateKey' | 'customBody' | 'channel' | 'customerId' | 'statusId' | 'quoteRevisionId' | 'quoteRevisionNumber' | 'quoteTotalMinor'>,
+    chosen: UsableChannel,
+    now: Date,
+    opts: { createLinks: boolean },
+  ): Promise<Rendered> {
+    const via = chosen.channel === 'SMS' ? 's' : chosen.channel === 'WHATSAPP' ? 'w' : 'e';
+    let token = 'xxxxxxxxxxxxxxxxxxxxxx';
+    if (ticket && opts.createLinks) token = (await ensureStatusLink(tx, this.config.keyring, shop.id, ticket.id)).token;
+    const statusUrl = ticket ? publicStatusUrl(this.config.appUrl, token, { via }) : null;
+    const approvalUrl = ticket ? publicStatusUrl(this.config.appUrl, token, { via, quote: true, revisionNumber: m.quoteRevisionNumber ?? undefined }) : null;
+    const statusName = m.statusId ? ((await tx.ticketStatus.findFirst({ where: { id: m.statusId }, select: { name: true } }))?.name ?? undefined) : undefined;
+    const values: TemplateValues = ticketValues(shop, ticket, customer, {
+      statusName,
+      quoteTotalMinor: m.quoteTotalMinor,
+      statusUrl,
+      approvalUrl,
+      now,
+    });
+    const key = m.templateKey ?? 'general_update';
+    const tpl = m.customBody ? null : await loadTemplate(tx, shop, key, chosen.channel);
+    let body = m.customBody ?? renderText(tpl!.body, values);
+    const subject = chosen.channel === 'EMAIL' ? renderText(tpl?.subject ?? '{{shop.name}}: update on your {{device.name}} ({{ticket.number}})', values) : null;
+    let stopNoticeAppended = false;
+    if (chosen.channel === 'SMS' && shop.country === 'US' && customer && (await this.isFirstSms(tx, customer.id, m.id))) {
+      body += US_FIRST_SMS_STOP_NOTICE;
+      stopNoticeAppended = true;
+    }
+    let template: WhatsAppTemplateRef | null = null;
+    if (chosen.channel === 'WHATSAPP' && chosen.useApprovedTemplate) {
+      const name = tpl?.whatsappTemplateName ?? 'repair_general_update';
+      const lib = await tx.$queryRaw<{ name: string; language: string; bodyText: string; params: string[]; buttonUrlParam: string | null }[]>`
+        SELECT "name", "language", "bodyText", "params", "buttonUrlParam" FROM "whatsapp_template_library" WHERE "name" = ${name}`;
+      const t = lib[0];
+      if (t) {
+        const params = t.params.map((v) => renderText(`{{${v}}}`, values) || '-');
+        const state = await whatsappTemplateState(tx, t.name);
+        template = {
+          name: t.name,
+          language: t.language,
+          bodyParams: params,
+          urlButtonParams: t.buttonUrlParam ? [{ index: 0, text: token }] : undefined,
+          twilioContentSid: state.contentSid ?? undefined,
+        };
+        body = t.bodyText.replace(/\{\{(\d+)\}\}/g, (_x, n: string) => params[Number(n) - 1] ?? '');
+      }
+    }
+    const count = chosen.channel === 'SMS' ? smsCount(body) : null;
+    return {
+      body,
+      subject,
+      segments: count?.segments ?? null,
+      encoding: count?.encoding ?? null,
+      stopNoticeAppended,
+      template,
+      html: null,
+      unsubscribeToken: null,
+    };
+  }
+
+  private async isFirstSms(tx: ScopedTx, customerId: string, excludeId: string): Promise<boolean> {
+    const prior = await tx.message.findFirst({
+      where: { customerId, channel: 'SMS', direction: 'OUTBOUND', status: { in: ['QUEUED', 'SENT', 'DELIVERED', 'UNDELIVERED'] }, id: { not: excludeId } },
+      select: { id: true },
+    });
+    return prior === null;
+  }
+
+  // ======================================================================================== channel selection
+
+  async pick(
+    tx: ScopedTx,
+    shop: ShopCtx,
+    customer: CustomerCtx,
+    o: { purpose: 'automatic' | 'manual'; content: 'template' | 'custom'; key: string; now: Date },
+  ): Promise<ChannelPick> {
+    const quota = await loadQuota(tx, shop, o.now);
+    const tpl = await loadTemplate(tx, shop, o.key, 'WHATSAPP');
+    const ctx = await channelContext(tx, shop, customer, quota, { purpose: o.purpose, content: o.content, whatsappTemplateName: tpl.whatsappTemplateName, now: o.now });
+    return pickChannels(customer, channelShop(shop), ctx);
+  }
+
+  // ======================================================================================== message rows
+
+  async insertMessage(
+    tx: ScopedTx,
+    shop: Pick<ShopCtx, 'id'>,
+    data: {
+      ticketId: string | null;
+      customerId: string | null;
+      direction: string;
+      trigger: MessageTrigger | null;
+      templateKey?: string | null;
+      customBody?: string | null;
+      statusId?: string | null;
+      sourceEventId?: string | null;
+      quoteRevisionId?: string | null;
+      quoteRevisionNumber?: number | null;
+      quoteTotalMinor?: number | null;
+      channel: MessageChannel;
+      delivery?: 'AUTOMATIC' | 'MANUAL';
+      to?: string | null;
+      status: MessageStatus;
+      skipReason?: MessageSkipReason | null;
+      blockedReasons?: ChannelPick['excluded'];
+      scheduledFor?: Date | null;
+      sendAt?: string | null;
+      fallbackOfMessageId?: string | null;
+      sentByUserId?: string | null;
+      quietHoursOverride?: boolean;
+      createdAt?: Date;
+      actorUserId?: string | null;
+    },
+  ): Promise<string> {
+    const created = await tx.message.create({
+      data: {
+        shopId: shop.id,
+        ticketId: data.ticketId,
+        customerId: data.customerId,
+        direction: data.direction,
+        trigger: data.trigger,
+        templateKey: data.templateKey ?? null,
+        customBody: data.customBody ?? null,
+        statusId: data.statusId ?? null,
+        sourceEventId: data.sourceEventId ?? null,
+        quoteRevisionId: data.quoteRevisionId ?? null,
+        quoteRevisionNumber: data.quoteRevisionNumber ?? null,
+        quoteTotalMinor: data.quoteTotalMinor ?? null,
+        channel: data.channel,
+        delivery: data.delivery ?? 'AUTOMATIC',
+        to: data.to ?? null,
+        status: data.status,
+        skipReason: data.skipReason ?? null,
+        blockedReasons: (data.blockedReasons ?? []) as unknown as Prisma.InputJsonValue,
+        scheduledFor: data.scheduledFor ?? null,
+        sendAt: data.sendAt ?? null,
+        fallbackOfMessageId: data.fallbackOfMessageId ?? null,
+        sentByUserId: data.sentByUserId ?? null,
+        quietHoursOverride: data.quietHoursOverride ?? false,
+        ...(data.createdAt ? { createdAt: data.createdAt } : {}),
+      },
+    });
+    if (data.ticketId) {
+      await tx.ticketEvent.create({
+        data: {
+          shopId: shop.id,
+          ticketId: data.ticketId,
+          actorUserId: data.actorUserId ?? data.sentByUserId ?? null,
+          type: data.direction === 'INBOUND' ? 'message_received' : 'message_sent',
+          data: { messageId: created.id },
+        },
+      });
+    }
+    return created.id;
+  }
+
+  /** "Message failed" badge: the ticket's latest outbound message (not skipped) failed / was blocked. */
+  async refreshTicketFlags(tx: ScopedTx, ticketId: string): Promise<void> {
+    const last = await tx.message.findFirst({
+      where: { ticketId, direction: 'OUTBOUND', status: { notIn: ['SKIPPED', 'PLANNED', 'SCHEDULED'] } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { status: true },
+    });
+    const failed = !!last && FAILED_MESSAGE_STATUSES.includes(last.status as MessageStatus);
+    await upsertTicketState(tx, ticketId, { lastMessageFailed: failed });
+  }
+
+  private async refreshFlagsForMessage(tx: ScopedTx, messageId: string): Promise<void> {
+    const m = await tx.message.findFirst({ where: { id: messageId }, select: { ticketId: true } });
+    if (m?.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
+  }
+
+  // ======================================================================================== webhooks
+
+  /**
+   * Twilio status callback for a shop (already signature-checked and recorded once). Out-of-order callbacks never
+   * move a message backwards; a callback for an unknown provider id is kept and applied when the id is stored.
+   */
+  async applyProviderStatus(shopId: string, ev: StatusUpdateEvent, eventId: string, now = new Date()): Promise<'applied' | 'pending' | 'ignored'> {
+    return this.db(shopId).tx(async (tx) => {
+      const m = await tx.message.findFirst({ where: { providerMessageId: ev.providerMessageId, direction: 'OUTBOUND' }, select: { id: true } });
+      const stored: StoredStatus = { status: ev.status, errorCode: ev.errorCode ?? null, at: (ev.occurredAt ?? now).toISOString() };
+      // Not ours yet (callback before our commit): the recorded event keeps its payload; sendMessage applies it.
+      if (!m) return 'pending';
+      const changed = await this.applyStatusInTx(tx, m.id, stored, now);
+      await tx.$queryRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${eventId})`;
+      return changed ? 'applied' : 'ignored';
+    });
+  }
+
+  private async applyStatusInTx(tx: ScopedTx, messageId: string, s: StoredStatus, now: Date): Promise<boolean> {
+    const [m] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${messageId} FOR UPDATE`;
+    if (!m) return false;
+    const map: Record<string, MessageStatus | null> = {
+      queued: 'QUEUED',
+      accepted: 'QUEUED',
+      sending: 'QUEUED',
+      sent: 'SENT',
+      delivered: 'DELIVERED',
+      read: 'READ',
+      undelivered: 'UNDELIVERED',
+      failed: 'FAILED',
+      canceled: 'FAILED',
+      received: null,
+    };
+    const next = map[s.status] ?? null;
+    if (!next) return false;
+    const cur = m.status as MessageStatus;
+    if ((STATUS_RANK[next] ?? 0) <= (STATUS_RANK[cur] ?? 0) && !(cur === 'DELIVERED' && next === 'READ')) return false;
+    if (!(cur in STATUS_RANK)) return false; // SKIPPED/BLOCKED/TO_SEND… never change through callbacks
+    const at = new Date(s.at);
+    const failedNow = next === 'FAILED' || next === 'UNDELIVERED';
+    await tx.message.update({
+      where: { id: m.id },
+      data: {
+        status: next,
+        ...(next === 'DELIVERED' || next === 'READ' ? { deliveredAt: m.deliveredAt ?? at } : {}),
+        ...(next === 'SENT' && !m.sentAt ? { sentAt: at } : {}),
+        ...(failedNow ? { failedAt: at, errorCode: s.errorCode, errorMessage: twilioErrorWords(s.errorCode) } : {}),
+      },
+    });
+    // §6.3.3: WhatsApp "not on WhatsApp / unreachable" (permanent) falls back once; SMS "undelivered" never does.
+    if (failedNow && m.channel === 'WHATSAPP' && s.errorCode && ['63003', '63024', '63032'].includes(s.errorCode)) {
+      const shop = await loadShopCtx(tx, this.config);
+      const id = await this.fallback(tx, shop, { ...m, status: next }, now);
+      if (id) FALLBACKS_TO_SEND.add(`${m.shopId}:${id}`);
+    }
+    if (m.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
+    return true;
+  }
+
+  /** Fallback messages created inside webhook processing, for the caller to hand to the sender. */
+  takeFallbacks(): { shopId: string; messageId: string }[] {
+    const out = [...FALLBACKS_TO_SEND].map((k) => {
+      const [shopId = '', messageId = ''] = k.split(':');
+      return { shopId, messageId };
+    });
+    FALLBACKS_TO_SEND.clear();
+    return out;
+  }
+
+  /**
+   * Inbound SMS/WhatsApp (OP1, OP2): keyword effects on every customer of the shop with that number (shared numbers:
+   * all), HELP auto-reply (SMS, not counted), then the message is attached to the matched customer's most recent
+   * non-closed ticket (else most recent ticket) with "New reply"; unknown senders go to Unmatched messages.
+   * Returns a HELP reply message id to send.
+   */
+  async handleInbound(shopId: string, ev: InboundMessageEvent, channel: 'SMS' | 'WHATSAPP', keyword: 'opt_out' | 'opt_in' | 'help' | null, now = new Date()): Promise<{ messageId: string; replyId: string | null; matched: boolean }> {
+    return this.db(shopId).tx(async (tx) => {
+      const phones = await tx.customerPhone.findMany({ where: { e164: ev.from }, select: { customerId: true } });
+      const ids = [...new Set(phones.map((p) => p.customerId))].sort();
+      // Level 3 before anything else.
+      if (ids.length) await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id() ORDER BY "id" COLLATE "C" FOR UPDATE`;
+      const customers = ids.length ? await tx.customer.findMany({ where: { id: { in: ids }, erasedAt: null }, select: { id: true } }) : [];
+      const live = customers.map((c) => c.id);
+      const shop = await loadShopCtx(tx, this.config);
+      let replyId: string | null = null;
+      if (keyword && live.length) {
+        const kw = keyword === 'opt_out' ? 'STOP' : keyword === 'opt_in' ? 'START' : 'HELP';
+        const effect = optOutEffects({ kind: 'keyword', keyword: kw, channel });
+        if (kw !== 'HELP') await this.applyOptOutToCustomers(tx, shop.id, live, { kind: 'keyword', keyword: kw, channel }, now);
+        if (effect.autoReply) {
+          const text = HELP_REPLY_TEMPLATE.replace('{shop}', shop.name).replace('{phone}', shop.phone ? formatPhone(shop.phone, shop.country) : 'the shop');
+          replyId = await this.insertMessage(tx, shop, {
+            ticketId: null,
+            customerId: live[0] ?? null,
+            direction: 'OUTBOUND',
+            trigger: 'KEYWORD_REPLY',
+            customBody: text,
+            channel: 'SMS',
+            to: ev.from,
+            status: 'QUEUED',
+          });
+          await tx.message.update({ where: { id: replyId }, data: { body: text, segments: smsCount(text).segments, encoding: smsCount(text).encoding, nextAttemptAt: now } });
+        }
+      }
+      // Match to a ticket (OP2.1–2): most recently updated non-closed ticket among the matched customers, else the most recent.
+      const open = live.length
+        ? await tx.ticket.findFirst({ where: { customerId: { in: live }, statusCategory: { not: 'CLOSED' } }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], select: { id: true, customerId: true } })
+        : null;
+      const ticket = open ?? (live.length ? await tx.ticket.findFirst({ where: { customerId: { in: live } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, customerId: true } }) : null);
+      const id = await this.insertMessage(tx, shop, {
+        ticketId: ticket?.id ?? null,
+        customerId: ticket?.customerId ?? live[0] ?? null,
+        direction: 'INBOUND',
+        trigger: null,
+        channel,
+        status: 'RECEIVED',
+        createdAt: ev.receivedAt ?? now,
+      });
+      await tx.message.update({
+        where: { id },
+        data: {
+          from: ev.from,
+          to: ev.to ?? null,
+          body: ev.body,
+          provider: providerKind(channel),
+          providerMessageId: ev.providerMessageId,
+          hasMedia: ev.mediaCount > 0,
+          sharedNumberCount: Math.max(0, live.length - 1),
+        },
+      });
+      if (ticket) await upsertTicketState(tx, ticket.id, { hasUnreadReply: true });
+      return { messageId: id, replyId, matched: !!ticket };
+    });
+  }
+
+  /** Applies `optOutEffects` to customers (caller holds their row locks): flags, consent events, marketing columns. */
+  async applyOptOutToCustomers(tx: ScopedTx, shopId: string, customerIds: string[], e: OptOutEvent, now: Date): Promise<void> {
+    const effect = optOutEffects(e);
+    if (!customerIds.length) return;
+    const marketingColumn: Record<string, string> = { SMS: 'marketingSmsAt', EMAIL: 'marketingEmailAt', WHATSAPP: 'marketingWhatsappAt' };
+    const data: Record<string, unknown> = { ...effect.set };
+    for (const ce of effect.consentEvents) if (ce.purpose === 'MARKETING' && ce.state === 'WITHDRAWN') data[marketingColumn[ce.channel] as string] = null;
+    await tx.customer.updateMany({ where: { id: { in: customerIds } }, data });
+    if (effect.consentEvents.length) {
+      await tx.customerConsentEvent.createMany({
+        data: customerIds.flatMap((customerId) =>
+          effect.consentEvents.map((ce) => ({ shopId, customerId, channel: ce.channel, purpose: ce.purpose, state: ce.state, source: ce.source, recordedByUserId: null, createdAt: now })),
+        ),
+      });
+    }
+  }
+
+  /** Resend event for an email message (Svix-verified by the caller). Bounce → email unusable; complaint → opt-out. */
+  async applyEmailEvent(shopId: string, messageId: string, kind: 'sent' | 'delivered' | 'bounced' | 'complained', detail: string | null, eventId: string, now = new Date()): Promise<void> {
+    await this.db(shopId).tx(async (tx) => {
+      const m = await tx.message.findFirst({ where: { id: messageId }, select: { id: true, customerId: true, ticketId: true } });
+      if (!m) return;
+      if ((kind === 'bounced' || kind === 'complained') && m.customerId) {
+        await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${m.customerId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
+        if (kind === 'bounced') await tx.customer.updateMany({ where: { id: m.customerId, erasedAt: null }, data: { emailBouncedAt: now } });
+        else await this.applyOptOutToCustomers(tx, shopId, [m.customerId], { kind: 'email_complaint' }, now);
+      }
+      if (kind === 'delivered' || kind === 'sent') {
+        await this.applyStatusInTx(tx, m.id, { status: kind, errorCode: null, at: now.toISOString() }, now);
+      } else if (kind === 'bounced') {
+        await this.applyStatusInTx(tx, m.id, { status: 'undelivered', errorCode: 'BOUNCED', at: now.toISOString() }, now);
+        await tx.message.update({ where: { id: m.id }, data: { errorMessage: detail ?? 'Email bounced' } });
+      }
+      await tx.$queryRaw`SELECT app_mark_webhook_event_processed('RESEND', ${eventId})`;
+    });
+  }
+
+  /** Shop ensure helper for new shops (ShopsService.create) and the seed. */
+  async ensureDefaults(tx: ScopedTx, shopId: string, country: ShopCtx['country']): Promise<void> {
+    await ensureMessagingDefaults(tx, shopId, country);
+  }
+}
+
+// ---------- helpers ----------
+
+interface StoredStatus {
+  status: string;
+  errorCode: string | null;
+  at: string;
+}
+
+const FALLBACKS_TO_SEND = new Set<string>();
+
+function numberOf(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+export function providerKind(channel: string): 'TWILIO' | 'RESEND' {
+  return channel === 'EMAIL' ? 'RESEND' : 'TWILIO';
+}
+
+export async function upsertTicketState(tx: ScopedTx, ticketId: string, data: { muted?: boolean; hasUnreadReply?: boolean; lastMessageFailed?: boolean }): Promise<void> {
+  await tx.$executeRaw`
+    INSERT INTO "ticket_notification_states" ("ticketId", "shopId", "muted", "hasUnreadReply", "lastMessageFailed", "updatedAt")
+    VALUES (${ticketId}, app_current_shop_id(), ${data.muted ?? false}, ${data.hasUnreadReply ?? false}, ${data.lastMessageFailed ?? false}, now() AT TIME ZONE 'UTC')
+    ON CONFLICT ("ticketId") DO UPDATE SET
+      "muted" = CASE WHEN ${data.muted === undefined} THEN "ticket_notification_states"."muted" ELSE EXCLUDED."muted" END,
+      "hasUnreadReply" = CASE WHEN ${data.hasUnreadReply === undefined} THEN "ticket_notification_states"."hasUnreadReply" ELSE EXCLUDED."hasUnreadReply" END,
+      "lastMessageFailed" = CASE WHEN ${data.lastMessageFailed === undefined} THEN "ticket_notification_states"."lastMessageFailed" ELSE EXCLUDED."lastMessageFailed" END,
+      "updatedAt" = now() AT TIME ZONE 'UTC'`;
+}
+
+function twilioErrorWords(code: string | null): string {
+  switch (code) {
+    case '30003':
+      return 'Phone unreachable or switched off';
+    case '30005':
+      return 'Unknown number';
+    case '30006':
+      return "Number can't receive SMS";
+    case '30007':
+      return 'Blocked by the carrier';
+    case '63003':
+      return 'Not on WhatsApp';
+    case 'BOUNCED':
+      return 'Email bounced';
+    default:
+      return 'Not delivered';
+  }
+}
+
+/** Plain-text body → minimal HTML email with the RFC 8058 footer link. */
+export function emailHtml(text: string, unsubscribeUrl: string | null): string {
+  const body = escapeHtml(text).replace(/\n/g, '<br>');
+  const footer = unsubscribeUrl
+    ? `<p style="color:#6b7280;font-size:12px;margin-top:24px;"><a href="${escapeHtml(unsubscribeUrl)}" style="color:#6b7280;">Stop repair updates by email</a></p>`
+    : '';
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;margin:16px;">${body}${footer}</body></html>`;
+}
+
+export { blockedReasonText };

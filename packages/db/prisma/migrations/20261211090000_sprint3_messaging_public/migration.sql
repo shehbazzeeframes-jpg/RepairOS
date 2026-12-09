@@ -115,6 +115,8 @@ CREATE TABLE "messages" (
     "statusId" TEXT,
     "sourceEventId" TEXT,
     "quoteRevisionId" TEXT,
+    "quoteRevisionNumber" INTEGER,
+    "quoteTotalMinor" INTEGER,
     "to" TEXT,
     "from" TEXT,
     "body" TEXT,

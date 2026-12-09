@@ -1020,6 +1020,9 @@ model Message {
   /// The notification_outbox row that planned it: at most one message per ticket event (idempotent consumer).
   sourceEventId       String?   @unique
   quoteRevisionId     String?
+  /// Quote messages: revision number (`?q=` on the approval link, R8) and total, from the approval_requested event.
+  quoteRevisionNumber Int?
+  quoteTotalMinor     Int?
   to                  String?
   from                String?
   body                String?

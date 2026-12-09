@@ -369,6 +369,43 @@ importers:
         specifier: ^2.1.9
         version: 2.1.9(@types/node@22.20.6)
 
+  packages/notifications:
+    dependencies:
+      '@repairos/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@repairos/db':
+        specifier: workspace:*
+        version: link:../db
+      '@repairos/email':
+        specifier: workspace:*
+        version: link:../email
+      '@repairos/messaging':
+        specifier: workspace:*
+        version: link:../messaging
+    devDependencies:
+      '@eslint/js':
+        specifier: ^9.39.5
+        version: 9.39.5
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.6
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.7.0)
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.33)(tsx@4.23.15)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      typescript-eslint:
+        specifier: ^8.46.0
+        version: 8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.20.6)
+
   packages/print:
     dependencies:
       bwip-js:

@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { EraseCustomerResponse } from './customers';
+import { TicketDetail, TicketListItem } from './tickets';
+
+/**
+ * Sprint 3 phase B shipped its API: the messaging/public fields that were optional until then are required
+ * (TicketDetail: notificationsMuted, hasUnreadReply, lastMessageFailed, hasPublicLink; TicketListItem: hasUnreadReply,
+ * lastMessageFailed; EraseCustomerResponse.counts: messagesRedacted, publicLinksRevoked). Phase A's fields stay
+ * optional until A ships.
+ */
+describe('Sprint 3 phase B fields are required', () => {
+  it('TicketDetail', () => {
+    const shape = TicketDetail.shape;
+    for (const k of ['notificationsMuted', 'hasUnreadReply', 'lastMessageFailed', 'hasPublicLink'] as const) expect(shape[k].isOptional(), k).toBe(false);
+    for (const k of ['quote', 'photoCount', 'signatures', 'pricesIncludeTax'] as const) expect(shape[k].isOptional(), k).toBe(true);
+  });
+  it('TicketListItem', () => {
+    const shape = TicketListItem.shape;
+    for (const k of ['hasUnreadReply', 'lastMessageFailed'] as const) expect(shape[k].isOptional(), k).toBe(false);
+    for (const k of ['quoteTotal', 'quoteDeclined'] as const) expect(shape[k].isOptional(), k).toBe(true);
+  });
+  it('EraseCustomerResponse.counts', () => {
+    const counts = EraseCustomerResponse.shape.counts.shape;
+    expect(counts.messagesRedacted.isOptional()).toBe(false);
+    expect(counts.publicLinksRevoked.isOptional()).toBe(false);
+    expect(counts.signaturesDeleted.isOptional()).toBe(true);
+    const base = { id: 'c', erasedAt: '2026-12-09T10:00:00.000Z', counts: { phones: 1, devices: 1, tickets: 1, consentEvents: 0 } };
+    expect(EraseCustomerResponse.safeParse(base).success).toBe(false);
+    expect(EraseCustomerResponse.safeParse({ ...base, counts: { ...base.counts, messagesRedacted: 2, publicLinksRevoked: 1 } }).success).toBe(true);
+  });
+});

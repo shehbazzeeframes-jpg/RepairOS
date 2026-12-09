@@ -37,7 +37,10 @@ export const SIGNATURE_CONTEXT_LABELS: Record<SignatureContext, string> = { INTA
 export const MAX_PHOTOS_PER_TICKET = 20;
 /** Alias used by the web (screen spec §16). */
 export const PHOTOS_PER_TICKET = MAX_PHOTOS_PER_TICKET;
-/** Max bytes of one multipart upload (R3), API and proxy. Same value as `@repairos/storage`. */
+/**
+ * Max bytes of one multipart upload (R3): the DEFAULT of the `STORAGE_MAX_UPLOAD_BYTES` env var (= `@repairos/storage`
+ * `DEFAULT_MAX_UPLOAD_BYTES`). The API enforces the configured value; the web uses this for its pre-check.
+ */
 export const STORAGE_MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const PHOTO_MAX_INPUT_BYTES = STORAGE_MAX_UPLOAD_BYTES;
 export const PHOTO_MAX_EDGE_PX = 2560;

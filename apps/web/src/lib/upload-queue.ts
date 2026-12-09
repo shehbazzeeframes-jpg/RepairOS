@@ -4,8 +4,8 @@
  * validate → (downsize) → presign → PUT with progress → commit → thumbnail; failures keep the file and
  * offer Retry; nothing here ever blocks creating a ticket.
  *
- * The transport is an interface: the real one calls the API (contracts pending, see R3); the
- * prototype and the tests use `createMockTransport`.
+ * The transport is an interface: the real one posts multipart to the API (R3, lib/photo-transport); the
+ * tests use `createMockTransport`.
  */
 
 import {
@@ -283,7 +283,7 @@ export function xhrPut(
   });
 }
 
-// ---------- Mock transport (prototype and tests) ----------
+// ---------- Mock transport (tests) ----------
 
 export interface MockTransportOptions {
   /** Progress steps per PUT. */

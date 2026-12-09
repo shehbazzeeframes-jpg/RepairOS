@@ -405,12 +405,18 @@ importers:
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.6
+      dotenv-cli:
+        specifier: ^11.0.0
+        version: 11.1.0
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.33)(tsx@4.23.15)(typescript@5.9.3)
+      tsx:
+        specifier: ^4.20.0
+        version: 4.23.15
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

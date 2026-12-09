@@ -168,6 +168,31 @@ wrapped in its own batch transaction on its own connection). Use `db.tx` for tra
   with several queries.
 - Referential-integrity checks bypass RLS by design in Postgres (FKs to `shops` always validate).
 
+## Sprint 3 B: messaging/public
+
+Migration `20261211090000_sprint3_messaging_public` (schema section "Sprint 3 B: messaging/public"):
+
+| Table | Kind | Notes |
+|---|---|---|
+| `shop_messaging_settings`, `messaging_accounts`, `notification_templates`, `shop_whatsapp_template_statuses`, `messages`, `sms_usage_months`, `public_ticket_links`, `notification_outbox`, `ticket_notification_states` | tenant (RLS + isolation tests in `apps/api/test/isolation-sprint3b.test.ts`) | status/channel columns are text + CHECK |
+| `whatsapp_template_library` | global (read-only seed of the 6 UTILITY templates) | app role: SELECT only |
+| `provider_webhook_events` | platform (RLS on, no app writes) | only through the DEFINER functions below |
+
+- **Transactional outbox.** `AFTER INSERT` trigger on `ticket_events` (`created`, `status_changed`, `cancelled`,
+  `reopened`, `approval_requested`) copies the event into `notification_outbox` in the same transaction, only when the
+  event is written inside an app shop context (seed/maintenance writes and all pre-migration events never notify, B33).
+  The worker consumes each row once (`FOR UPDATE SKIP LOCKED`, `processedAt`, `messages.sourceEventId` unique).
+- **DEFINER lookups** (ids + shopId only, `search_path` pinned): `app_pending_notification_outbox`, `app_due_messages`,
+  `app_messaging_account_by_webhook_key` (webhooks resolve the shop from the URL key), `app_public_link_by_token_hash`
+  (public pages), `app_message_by_provider_id` (Resend), `app_record_webhook_event` / `app_mark_webhook_event_processed`
+  / `app_take_pending_webhook_events` (idempotency and early status callbacks), `app_purge_messaging` (daily).
+- **Partial unique indexes:** `public_ticket_links_active_status_key` (one active status link per ticket),
+  `public_ticket_links_active_opt_out_key` (one active unsubscribe link per customer), `messaging_accounts_live_key`.
+- `customers.emailBouncedAt` (Resend bounce; cleared when the email changes). Enum values added: `ConsentPurpose.SERVICE`,
+  `ConsentSource.INBOUND_KEYWORD/EMAIL_UNSUBSCRIBE/EMAIL_COMPLAINT`, `TicketEventType.message_received/public_link_shared/public_link_revoked`.
+- Default templates are created by `ensureMessagingDefaults` (@repairos/notifications) at shop creation, on first use and by
+  `pnpm db:seed` (second step).
+
 ## Sprint 2 data (customers, devices, tickets)
 
 Migration `20261201090000_sprint2_customers_tickets`. Read with `docs/stories/sprint2-customers-and-tickets.md` and
@@ -206,6 +231,15 @@ locked in **one statement, sorted by id** (`ORDER BY "id" COLLATE "C"`).
 | 4 | `tickets` | `FOR NO KEY UPDATE` for writes, `FOR SHARE` for reads that must not race a write | ticket writes; erase (its tickets and every ticket whose text it redacts); status re-categorisation (every ticket in the status); passcode reveal and the warranty original/root (`FOR SHARE`) |
 | 5 | `devices` | `FOR UPDATE` | check-in on an existing device, ticket device change (old + new), passcode delete on close, device edit/archive, erase (the customer's devices), reveal (view counter) |
 | 6 | `shop_ticket_settings` row | `UPDATE` / `FOR UPDATE` | ticket number (`nextTicketNumber`, last in check-in), Settings → Tickets |
+| 7 | `public_ticket_links` (Sprint 3 B) | `FOR UPDATE` sorted by id (erase); insert through the partial unique index (`ON CONFLICT DO NOTHING`) | Copy link / first message (`ensureStatusLink`), Reset link, erase |
+| 8 | `messages` (Sprint 3 B) | `FOR UPDATE` (one row, or sorted by id on erase) | scheduler advance, send claim/result, status webhooks, retry/mark-sent/dismiss/link, erase |
+| 9 | `ticket_notification_states` (Sprint 3 B) | `INSERT … ON CONFLICT DO UPDATE` | mute, "New reply", "Message failed" flags |
+| 10 | `sms_usage_months` row (Sprint 3 B) | `FOR UPDATE` (last) | SMS segment charge when a message becomes QUEUED, refund on provider rejection |
+
+Sprint 3 B notes: `notification_outbox` rows are taken `FOR UPDATE SKIP LOCKED` as the first statement of the outbox
+consumer (never waits, so it cannot join a cycle). Paths that change a customer from a message (STOP keyword, email
+bounce/complaint, `RECIPIENT_OPTED_OUT`) lock the customer (3) before the message (8). Phase A's ticket items / quote /
+attachments sit between tickets (4) and devices (5) as the story says; nothing in phase B locks them.
 
 Per path (all through `tenantDb(...).tx`):
 

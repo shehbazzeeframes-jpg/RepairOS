@@ -77,6 +77,15 @@ const challenge = metaProvider.verifySubscription(req.query); // string → 200 
 - `keyword` on inbound events: `opt_out` → stop all non-essential messages to that number on that channel;
   `opt_in` → resume; `help` → reply with the shop name and phone. Only a message that is exactly the keyword counts.
 
+## Sprint 3 additions
+
+- `verifySvixRequest(secret, req, now)` / `computeSvixSignature` / `parseResendEvent`: Resend (Svix) email webhooks,
+  replay window `SVIX_TOLERANCE_SECONDS` (5 min).
+- Keyword set extended to the story's OP1 list: STOP family + `OPTOUT`, `REVOKE`; `YES` opts in; `INFO` is help.
+  `detectChannelKeyword('whatsapp', body)` honours only STOP/UNSUBSCRIBE and START/UNSTOP on WhatsApp.
+- Business rules (channel choice, quiet hours, quota, rendering with dotted variables, per-shop Twilio subaccounts) live in
+  `@repairos/notifications`, which uses this package's providers.
+
 ## Environment
 
 See `.env.example` → "Messaging". Summary: `MESSAGING_SMS_PROVIDER` (outbox | twilio | none),

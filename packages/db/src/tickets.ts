@@ -73,7 +73,11 @@ export interface TicketEventDataByType {
   passcode_deleted: { reason: 'closed' };
   /** Reserved (Sprint 3 photos). */
   attachment_added: { attachmentId: string; kind: 'photo'; fileName: string | null };
-  message_sent: Record<string, unknown>;
+  /** Sprint 3 B: points at the message (rendered with its current status). */
+  message_sent: { messageId: string };
+  message_received: { messageId: string };
+  public_link_shared: { via: 'COPIED' | 'MESSAGE' | 'PRINT' };
+  public_link_revoked: { reason: 'staff_reset' | 'customer_erased' };
   approval_requested: Record<string, unknown>;
   approval_decided: Record<string, unknown>;
   item_added: Record<string, unknown>;

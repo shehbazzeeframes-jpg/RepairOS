@@ -242,8 +242,9 @@ export const TicketListItem = z.object({
   quoteTotal: Money.nullable().optional(),
   /** Badges: "Quote declined", "New reply", "Message failed". */
   quoteDeclined: z.boolean().optional(),
-  hasUnreadReply: z.boolean().optional(),
-  lastMessageFailed: z.boolean().optional(),
+  /** Sprint 3 B (always present). */
+  hasUnreadReply: z.boolean(),
+  lastMessageFailed: z.boolean(),
 });
 export type TicketListItem = z.infer<typeof TicketListItem>;
 
@@ -296,13 +297,13 @@ export const TicketDetail = z.object({
   pricesIncludeTax: z.boolean().optional(),
   /** LI5.5: `{ source, total, estimate, latestRevision, outOfDate, declinedAt }`. */
   quote: QuoteSummary.optional(),
-  /** NT3 "Customer updates: On/Muted". */
-  notificationsMuted: z.boolean().optional(),
+  /** NT3 "Customer updates: On/Muted". Sprint 3 B: always present. */
+  notificationsMuted: z.boolean(),
   /** "New reply" badge until someone opens the ticket's messages. */
-  hasUnreadReply: z.boolean().optional(),
-  lastMessageFailed: z.boolean().optional(),
+  hasUnreadReply: z.boolean(),
+  lastMessageFailed: z.boolean(),
   /** A non-revoked public link exists (Copy / Reset status link). */
-  hasPublicLink: z.boolean().optional(),
+  hasPublicLink: z.boolean(),
   photoCount: z.number().int().min(0).optional(),
   /** Signatures card (SG1.4). */
   signatures: z

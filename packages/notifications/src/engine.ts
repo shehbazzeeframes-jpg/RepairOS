@@ -325,7 +325,7 @@ export class NotificationEngine {
    * PLANNED/SCHEDULED message reached its time: §6.2.3 re-check, channel re-selection, quiet hours, quota charge,
    * render with the CURRENT template, then QUEUED (provider) or TO_SEND (click-to-chat).
    */
-  private async advanceInTx(tx: ScopedTx, messageId: string, now: Date): Promise<'send' | 'done'> {
+  async advanceInTx(tx: ScopedTx, messageId: string, now: Date): Promise<'send' | 'done'> {
     const [m] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${messageId} FOR UPDATE`;
     if (!m || (m.status !== 'PLANNED' && m.status !== 'SCHEDULED')) return 'done';
     if (m.scheduledFor && m.scheduledFor.getTime() > now.getTime()) return 'done';
@@ -384,6 +384,10 @@ export class NotificationEngine {
     let rendered = await this.render(tx, shop, ticket, customer, m, chosen, now, { createLinks: true });
     if (chosen.channel === 'SMS' && chosen.delivery === 'AUTOMATIC') {
       const charge = await this.chargeSms(tx, shop, m, rendered.segments ?? 0, now);
+      if (!charge.ok && m.trigger === 'MANUAL') {
+        // Manual SMS over allowance + overflow (409 at request time; here only when a scheduled send became due).
+        return this.block(tx, m, [...pick.excluded, { channel: 'SMS', reason: 'QUOTA_USED_UP' }]);
+      }
       if (!charge.ok) {
         // §6.9.4: at 100 % automatic SMS falls back to the next channel ("SMS allowance used up").
         pick = { ...pick, usable: pick.usable.filter((u) => u.channel !== 'SMS'), excluded: [...pick.excluded, { channel: 'SMS', reason: 'QUOTA_USED_UP' }] };

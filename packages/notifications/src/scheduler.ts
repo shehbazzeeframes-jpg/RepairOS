@@ -1,6 +1,21 @@
 import type { PrismaClient } from '@repairos/db';
 import type { NotificationEngine } from './engine';
 
+/** BullMQ queues (contracts SPRINT3_QUEUES): `messages` sends one message per job; `message-scheduler` ticks. */
+export const MESSAGES_QUEUE = 'messages';
+export const SEND_MESSAGE_JOB_NAME = 'send-message';
+export const MESSAGE_SCHEDULER_QUEUE = 'message-scheduler';
+export const WEBHOOK_EVENT_PURGE_QUEUE = 'webhook-event-purge';
+export interface SendMessageJob {
+  shopId: string;
+  messageId: string;
+}
+/**
+ * No BullMQ retries: temporary errors are retried by the engine itself (30 s, 2 min, 10 min via `nextAttemptAt`), and a
+ * duplicate job is harmless because `sendMessage` claims the row first (at most one provider call per attempt).
+ */
+export const MESSAGE_JOB_OPTIONS = { attempts: 1, removeOnComplete: true, removeOnFail: { age: 7 * 24 * 3600 } };
+
 /**
  * One scheduler tick (worker queue `message-scheduler`, every 15 s):
  *  1. consume pending notification_outbox rows (ticket events → planned messages), exactly once each;

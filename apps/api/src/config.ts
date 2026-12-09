@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module';
 import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
 import { type EmailConfig, isDevNodeEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
+import { loadMessagingConfig, type MessagingConfig } from '@repairos/messaging';
+import { loadNotifyConfig, type NotifyConfig } from '@repairos/notifications';
 
 export interface AppConfig {
   nodeEnv: string;
@@ -44,6 +46,18 @@ export interface AppConfig {
    * but a malformed key still refuses to start.
    */
   fieldEncryption: FieldKeyring | null;
+  /** Sprint 3 B: customer notifications (links, webhooks, SMS allowances; @repairos/notifications). */
+  notify: NotifyConfig;
+  /** SMS / WhatsApp providers (MESSAGING_SMS_PROVIDER / MESSAGING_WHATSAPP_PROVIDER; outbox in dev/test). */
+  messaging: MessagingConfig;
+  /**
+   * How messages queued by the API (manual sends, retries, HELP replies, webhook fallbacks) reach the provider:
+   * "queue" (BullMQ `messages`, apps/worker; default), "sync" (sent in-process after commit; default in tests) or
+   * "none" (left QUEUED for the worker's scheduler). MESSAGE_DISPATCH overrides.
+   */
+  messageDispatch: 'queue' | 'sync' | 'none';
+  /** Key prefix of the Redis rate-limit counters (RATE_LIMIT_PREFIX, default "rl"; tests use one per app). */
+  rateLimitPrefix: string;
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -83,6 +97,13 @@ export function parseEmailDelivery(raw: string | undefined, nodeEnv: string): 'q
   const v = raw?.trim().toLowerCase();
   if (v === 'queue' || v === 'sync') return v;
   if (v) throw new Error('EMAIL_DELIVERY must be "queue" or "sync"');
+  return nodeEnv === 'test' ? 'sync' : 'queue';
+}
+
+export function parseMessageDispatch(raw: string | undefined, nodeEnv: string): 'queue' | 'sync' | 'none' {
+  const v = raw?.trim().toLowerCase();
+  if (v === 'queue' || v === 'sync' || v === 'none') return v;
+  if (v) throw new Error('MESSAGE_DISPATCH must be "queue", "sync" or "none"');
   return nodeEnv === 'test' ? 'sync' : 'queue';
 }
 
@@ -129,5 +150,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     passwordResetPerEmailHour: positiveInt(env.PASSWORD_RESET_PER_EMAIL_HOUR, 5),
     devOutbox: env.DEV_OUTBOX?.trim() === '1',
     fieldEncryption: loadFieldEncryption(env.FIELD_ENCRYPTION_KEY, nodeEnv),
+    notify: loadNotifyConfig({ ...env, NODE_ENV: nodeEnv }),
+    messaging: loadMessagingConfig({ ...env, NODE_ENV: nodeEnv }),
+    messageDispatch: parseMessageDispatch(env.MESSAGE_DISPATCH, nodeEnv),
+    rateLimitPrefix: env.RATE_LIMIT_PREFIX?.trim() || 'rl',
   };
 }

@@ -975,7 +975,23 @@ export const SmsUsageResponse = z.object({
 });
 export type SmsUsageResponse = z.infer<typeof SmsUsageResponse>;
 
+/**
+ * GET /api/customers/:id/update-channel · permission `tickets.create` → 200 `CustomerUpdateChannel` (NT3 check-in
+ * hint "Updates will go by WhatsApp to 0300 1234567" + "Don't send updates"). Automatic purpose, template content,
+ * current quota. `channel` null → `blockedText`. Errors: 404.
+ */
+export const CustomerUpdateChannel = z.object({
+  autoUpdatesEnabled: z.boolean(),
+  channel: MessageChannel.nullable(),
+  delivery: z.enum(['AUTOMATIC', 'MANUAL']).nullable(),
+  toDisplay: z.string().nullable(),
+  prefersCall: z.boolean(),
+  blockedText: z.string().nullable(),
+});
+export type CustomerUpdateChannel = z.infer<typeof CustomerUpdateChannel>;
+
 export const MESSAGING_PATHS = {
+  customerUpdateChannel: '/api/customers/:id/update-channel',
   settings: '/api/shop/messaging-settings',
   accounts: '/api/shop/messaging-accounts',
   accountRequest: '/api/shop/messaging-accounts/request',

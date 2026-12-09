@@ -30,3 +30,6 @@ export * from './ticket-items';
 export * from './attachments';
 export * from './print';
 export * from './messaging';
+export * from './public-status';
+export * from './webhooks';
+export * from './customer-export';

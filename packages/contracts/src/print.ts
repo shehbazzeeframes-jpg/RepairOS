@@ -6,7 +6,7 @@ import { CountryCode, CurrencyCode } from './markets';
 import { Money } from './money';
 import { QuoteTotals } from './tax-engine';
 import { QuoteLineSnapshot, QuoteSource } from './ticket-items';
-import { TicketPriority } from './tickets';
+
 import { optionalText } from './validators';
 
 /**
@@ -276,7 +276,8 @@ const PrintTicketHeader = z.object({
   barcodeValue: z.string(),
   dueAt: IsoDateTime,
   dueHasTime: z.boolean(),
-  priority: TicketPriority,
+  /** Same values as tickets `TicketPriority` (not imported: tickets.ts imports this module). */
+  priority: z.enum(['NORMAL', 'URGENT']),
 });
 
 export const IntakeReceiptData = z.object({

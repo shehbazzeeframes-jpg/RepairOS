@@ -743,16 +743,56 @@ export function customerExportFilename(customerId: string, localDate: string): s
  * `erasedAt` + `archivedAt` set; audits `customer.erased` with counts only. Irreversible.
  * Errors: 400 VALIDATION_FAILED (confirm ≠ "ERASE"), 404 NOT_FOUND (incl. already erased),
  * 409 CUSTOMER_HAS_OPEN_TICKETS.
+ *
+ * Sprint 3 (PH6.2, B17) adds, in the same transaction: delete ALL signatures and every photo flagged
+ * `containsPersonalData` (plus every other photo when `deleteAllPhotos`), files removed after commit; blank decision IPs
+ * and user agents; message addresses and bodies → "[erased]"; scheduled messages → SKIPPED (customer erased); revoke
+ * the ticket public links (timeline `public_link_revoked`, audit `public_link.revoked` reason customer_erased).
+ * Captions are redacted by the A11-b rule. Unflagged device photos are kept by default.
  */
-export const EraseCustomerInput = z.object({ confirm: z.literal('ERASE', { errorMap: () => ({ message: 'Type ERASE to confirm' }) }) }).strict();
+export const EraseCustomerInput = z
+  .object({
+    confirm: z.literal('ERASE', { errorMap: () => ({ message: 'Type ERASE to confirm' }) }),
+    /** "Also delete all {n} other photos" (unticked by default). Sprint 3. */
+    deleteAllPhotos: z.boolean().optional(),
+  })
+  .strict();
 export type EraseCustomerInput = z.infer<typeof EraseCustomerInput>;
 
 export const EraseCustomerResponse = z.object({
   id: z.string(),
   erasedAt: IsoDateTime,
-  counts: z.object({ phones: z.number().int(), devices: z.number().int(), tickets: z.number().int(), consentEvents: z.number().int() }),
+  counts: z.object({
+    phones: z.number().int(),
+    devices: z.number().int(),
+    tickets: z.number().int(),
+    consentEvents: z.number().int(),
+    // Sprint 3 (optional until the Sprint 3 API ships)
+    signaturesDeleted: z.number().int().optional(),
+    photosDeleted: z.number().int().optional(),
+    photosKept: z.number().int().optional(),
+    messagesRedacted: z.number().int().optional(),
+    quoteDecisionsRedacted: z.number().int().optional(),
+    publicLinksRevoked: z.number().int().optional(),
+  }),
 });
 export type EraseCustomerResponse = z.infer<typeof EraseCustomerResponse>;
+
+/**
+ * GET /api/customers/:id/erase-preview · permission `customers.export_delete` → 200 `ErasePreview` (Sprint 3): the
+ * counts the erase dialog shows (signatures, photos showing a person, messages, decisions to delete/redact; other
+ * photos kept, with "Also delete all {n} other photos"). Errors: 404 NOT_FOUND (incl. erased).
+ */
+export const ErasePreview = z.object({
+  openTickets: z.number().int(),
+  signatures: z.number().int(),
+  personalDataPhotos: z.number().int(),
+  otherPhotos: z.number().int(),
+  messages: z.number().int(),
+  quoteDecisions: z.number().int(),
+  activePublicLinks: z.number().int(),
+});
+export type ErasePreview = z.infer<typeof ErasePreview>;
 
 /** Display name stored on an erased customer. */
 export const ERASED_CUSTOMER_NAME = 'Erased customer';

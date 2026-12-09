@@ -5,6 +5,7 @@ import {
   Role,
   SPRINT1_ENFORCED_PERMISSIONS,
   SPRINT2_ENFORCED_PERMISSIONS,
+  SPRINT3_ENFORCED_PERMISSIONS,
   canEditTimeEntry,
   canManageRole,
   hasPermission,
@@ -84,6 +85,31 @@ describe('permission matrix', () => {
       'tickets.view', 'tickets.create', 'tickets.edit', 'tickets.cancel', 'tickets.view_passcode', 'customers.view', 'customers.manage',
     ]);
     expect(grants('TECHNICIAN')).toEqual(['tickets.view', 'tickets.edit', 'tickets.view_passcode', 'customers.view']);
+  });
+});
+
+describe('Sprint 3 permissions (story §0, B1–B3)', () => {
+  const grants = (r: 'OWNER' | 'MANAGER' | 'FRONT_DESK' | 'TECHNICIAN') => SPRINT3_ENFORCED_PERMISSIONS.filter((p) => hasPermission(r, p));
+  it('enforces 6 existing keys with the grants in the story table', () => {
+    expect(SPRINT3_ENFORCED_PERMISSIONS).toHaveLength(6);
+    expect(grants('OWNER')).toEqual([...SPRINT3_ENFORCED_PERMISSIONS]);
+    expect(grants('MANAGER')).toEqual([...SPRINT3_ENFORCED_PERMISSIONS]);
+    expect(grants('FRONT_DESK')).toEqual(['inventory.view']);
+    expect(grants('TECHNICIAN')).toEqual(['inventory.view']);
+  });
+  it('FD/T price from the list but cannot discount, override or edit the list (B2, B3)', () => {
+    for (const r of ['FRONT_DESK', 'TECHNICIAN'] as const) {
+      expect(hasPermission(r, 'tickets.edit')).toBe(true);
+      expect(hasPermission(r, 'pos.discount')).toBe(false);
+      expect(hasPermission(r, 'pricelist.manage')).toBe(false);
+      expect(hasPermission(r, 'notifications.manage')).toBe(false);
+    }
+  });
+  it('Technicians cannot capture intake/pickup signatures or reset public links', () => {
+    expect(hasPermission('TECHNICIAN', 'tickets.create')).toBe(false);
+    expect(hasPermission('TECHNICIAN', 'tickets.cancel')).toBe(false);
+    expect(hasPermission('TECHNICIAN', 'customers.manage')).toBe(false);
+    expect(hasPermission('FRONT_DESK', 'customers.manage')).toBe(true);
   });
 });
 

@@ -25,3 +25,4 @@ export * from './dashboard';
 export * from './search';
 // Sprint 3
 export * from './tax-engine';
+export * from './pricing';

@@ -8,6 +8,7 @@ import {
   AUDIT_ACTIONS,
   type TicketDetail,
   SPRINT1_AUDIT_ACTIONS,
+  SPRINT2_AUDIT_ACTIONS,
   AuditEventDetail,
   AuditEventListResponse,
   type StaffListItem,
@@ -97,13 +98,17 @@ afterAll(async () => {
   await app?.close();
 });
 
+// Sprint 3 actions are in the contracts (53 in total) but their routes arrive in Sprint 3 phase B, which adds them here.
+const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS];
+
 describe('every audit action (22 Sprint 1 + 12 Sprint 2) writes an audit event', () => {
   it('covers all 34 actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
-    expect(AUDIT_ACTIONS).toHaveLength(34);
+    expect(WRITTEN_ACTIONS).toHaveLength(34);
+    expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS);
   });
 
-  it.each(AUDIT_ACTIONS.map((a) => [a]))('%s', async (action) => {
+  it.each(WRITTEN_ACTIONS.map((a) => [a]))('%s', async (action) => {
     const events = await auditOf(adminDb, owner.shopId, action);
     expect(events.length, action).toBeGreaterThan(0);
     const e = events[0]!;

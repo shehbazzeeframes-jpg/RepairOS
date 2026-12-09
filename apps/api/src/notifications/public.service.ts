@@ -74,7 +74,7 @@ export class PublicService {
   private async invalid(res: Response, ip: string): Promise<ApiException> {
     const g = PUBLIC_RATE_LIMITS.invalidTokensPerIp;
     const r = await this.limits.hit('public-invalid-count', ip, g.max, g.windowSeconds);
-    if (!r.allowed) await this.limits.block('public-invalid', ip, g.blockSeconds);
+    if (r.count >= g.max) await this.limits.block('public-invalid', ip, g.blockSeconds);
     return linkNotFound();
   }
 

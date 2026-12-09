@@ -9,12 +9,14 @@ import {
   type TicketDetail,
   SPRINT1_AUDIT_ACTIONS,
   SPRINT2_AUDIT_ACTIONS,
+  SPRINT3_AUDIT_ACTIONS,
   AuditEventDetail,
   AuditEventListResponse,
   type StaffListItem,
   type TaxRate,
 } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addMember, ageInviteSends, auditOf, inviteTokenFor, ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, createTestApp, signUp, uniqueEmail } from './helpers';
@@ -91,6 +93,32 @@ beforeAll(async () => {
   const ids = Object.values(st).map((s) => s.id);
   await a.put('/api/ticket-statuses/order').send({ ids: [status.id, ...ids] }).expect(200); // ticket_status.reordered
   await a.patch('/api/shop/ticket-settings').send({ numberPrefix: 'R-', defaultTurnaroundDays: 3 }).expect(200); // shop.ticket_settings_updated
+
+  // Sprint 3 phase A: pricing, lines, quotes, photos, printing (phase B adds the messaging actions).
+  const usd = (amountMinor: number) => ({ amountMinor, currency: 'USD' });
+  const part = (await a.post('/api/products').send({ name: 'Glass', sku: 'AUD-1', price: usd(1000), cost: usd(400) }).expect(201)).body; // product.created
+  await a.patch(`/api/products/${part.id}`).send({ version: part.version, price: usd(1100) }).expect(200); // product.updated
+  await a.post(`/api/products/${part.id}/archive`).expect(200); // product.archived
+  await a.post(`/api/products/${part.id}/restore`).expect(200); // product.restored
+  const svc = (await a.post('/api/services').send({ name: 'Audit screen', price: usd(9900) }).expect(201)).body; // service.created
+  await a.patch(`/api/services/${svc.id}`).send({ version: svc.version, price: usd(9500) }).expect(200); // service.updated
+  await a.post(`/api/services/${svc.id}/archive`).expect(200); // service.archived
+  await a.post(`/api/services/${svc.id}/restore`).expect(200); // service.restored
+  const prev = await a.post('/api/services/import/preview').attach('file', Buffer.from('name,price\nImported,10\n'), { filename: 'p.csv', contentType: 'text/csv' }).expect(200);
+  await a.post(`/api/services/import/${prev.body.previewId}/commit`).expect(200); // pricelist.imported
+  const t3 = await checkInNew(a, { firstName: 'Quinn', lastName: 'Quote' });
+  const added = await a.post(`/api/tickets/${t3.id}/items`).send({ itemsVersion: 0, item: { kind: 'SERVICE', serviceId: svc.id } }).expect(201);
+  const lineId = added.body.items[0].id;
+  const o = await a.patch(`/api/tickets/${t3.id}/items/${lineId}`).send({ itemsVersion: added.body.itemsVersion, priceOverride: { unitPriceMinor: 9000, reason: { code: 'PRICE_MATCH' } } }).expect(200); // ticket_item.price_overridden
+  const d = await a.patch(`/api/tickets/${t3.id}/items/${lineId}`).send({ itemsVersion: o.body.itemsVersion, discount: { amountMinor: 500, reason: { code: 'GOODWILL' } } }).expect(200); // ticket_item.discounted
+  await a.post(`/api/tickets/${t3.id}/quote/decision`).send({ itemsVersion: d.body.itemsVersion, decision: 'APPROVED', channel: 'PHONE', note: 'Approved by phone' }).expect(201); // quote.decision_recorded
+  const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#888' } }).png().toBuffer();
+  const photo = (await a.post(`/api/tickets/${t3.id}/attachments`).attach('file', png, { filename: 'p.png', contentType: 'image/png' }).expect(201)).body;
+  await a.delete(`/api/tickets/${t3.id}/attachments/${photo.id}`).send({}).expect(204); // attachment.deleted
+  await a.post('/api/shop/logo').attach('file', png, { filename: 'l.png', contentType: 'image/png' }).expect(200); // shop.logo_updated
+  const ps = (await a.get('/api/shop/print-settings').expect(200)).body;
+  await a.patch('/api/shop/print-settings').send({ version: ps.version, receiptFooter: 'Thank you' }).expect(200); // shop.print_settings_updated
+  await a.post('/api/shop/terms').send({ body: 'Audit terms v2' }).expect(201); // terms.published
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -98,14 +126,18 @@ afterAll(async () => {
   await app?.close();
 });
 
-// Sprint 3 actions are in the contracts (53 in total) but their routes arrive in Sprint 3 phase B, which adds them here.
-const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS];
+/** Sprint 3 phase A actions (pricing, lines, quotes, photos, printing). Phase B adds the 3 messaging actions here. */
+const SPRINT3A_AUDIT_ACTIONS = SPRINT3_AUDIT_ACTIONS.filter(
+  (x) => !['notification_template.updated', 'shop.messaging_settings_updated', 'public_link.revoked'].includes(x),
+);
+const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS];
 
-describe('every audit action (22 Sprint 1 + 12 Sprint 2) writes an audit event', () => {
-  it('covers all 34 actions', () => {
+describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 16 Sprint 3 phase A) writes an audit event', () => {
+  it('covers all 50 written actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
-    expect(WRITTEN_ACTIONS).toHaveLength(34);
-    expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS);
+    expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(16);
+    expect(WRITTEN_ACTIONS).toHaveLength(50);
+    expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
   });
 
   it.each(WRITTEN_ACTIONS.map((a) => [a]))('%s', async (action) => {
@@ -167,7 +199,7 @@ describe('Sprint 2 audit rows (A12)', () => {
 
 describe('audit viewer API (AU1)', () => {
   it('lists newest first with actor names, entity labels, filters and cursor pagination', async () => {
-    const page = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}`).expect(200)).body);
+    const page = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}&limit=100`).expect(200)).body);
     expect(page.items.length).toBeGreaterThanOrEqual(22);
     const times = page.items.map((i) => i.createdAt);
     expect([...times].sort().reverse()).toEqual(times);

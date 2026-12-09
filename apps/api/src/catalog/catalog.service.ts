@@ -160,12 +160,12 @@ export class CatalogService {
     exceptId?: string,
   ) {
     const modelKey = normaliseModelKey(v.model);
-    const twins = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "services" WHERE "archivedAt" IS NULL AND lower("name") = lower(${v.name})
+    const twins = await tx.$queryRaw<{ id: string; deviceType: string | null; brand: string | null; model: string | null }[]>`
+      SELECT "id", "deviceType"::text AS "deviceType", "brand", "model" FROM "services" WHERE "archivedAt" IS NULL AND lower("name") = lower(${v.name})
         AND "deviceType" IS NOT DISTINCT FROM ${v.deviceType}::"DeviceType" AND lower("brand") IS NOT DISTINCT FROM lower(${v.brand}::text)
         AND "modelKey" IS NOT DISTINCT FROM ${modelKey}::text AND "id" <> ${exceptId ?? ''} AND "shopId" = app_current_shop_id() LIMIT 1`;
     if (twins.length) {
-      throw new ApiException(409, 'SERVICE_DUPLICATE', `This service already exists for ${serviceAppliesTo(v)}.`, [
+      throw new ApiException(409, 'SERVICE_DUPLICATE', `This service already exists for ${serviceAppliesTo(twins[0]!)}.`, [
         { path: ['name'], message: `Existing service: ${twins[0]!.id}` },
       ]);
     }

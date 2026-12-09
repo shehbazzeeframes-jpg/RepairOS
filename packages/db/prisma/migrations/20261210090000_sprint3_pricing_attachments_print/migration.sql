@@ -513,6 +513,9 @@ END $$;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON "services", "service_parts", "products", "ticket_items", "attachments",
   "staged_uploads", "storage_cleanup", "shop_print_settings", "shop_counters" TO repairos_app;
+-- The app role's DEFAULT PRIVILEGES (migration rls_app_role) grant SELECT/INSERT/UPDATE/DELETE on every new table,
+-- so the restricted tables first lose them, then get back exactly what they need.
+REVOKE ALL ON "quote_revisions", "quote_decisions", "terms_versions" FROM repairos_app;
 -- Quote revisions: never deleted by the app (immutable history; rows go with their ticket only).
 GRANT SELECT, INSERT, UPDATE ON "quote_revisions" TO repairos_app;
 -- Decisions are append-only; erase may only blank the IP and user agent (B17).

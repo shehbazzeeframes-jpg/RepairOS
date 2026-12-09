@@ -22,7 +22,9 @@ import {
   type TimelineResponse,
   type UserRef,
 } from '@repairos/contracts';
-import { Prisma, type ScopedTx, TicketEventType, ticketSearchSql, type TicketEventDataByType } from '@repairos/db';
+import { type Attachment, Prisma, type ScopedTx, TicketEventType, ticketSearchSql, type TicketEventDataByType } from '@repairos/db';
+import { ATTACHMENT_BATCH_WINDOW_SECONDS, type SignedFileUrl } from '@repairos/contracts';
+import { FileStorageService } from '../files/storage.service';
 import type { Actor } from '../auth/auth-context';
 import { decodeKeyset, encodeKeyset } from '../common/cursor';
 import { notFound, validationFailed } from '../common/errors';
@@ -50,7 +52,10 @@ type ListArgs = Omit<TicketListQuery, 'limit'> & { limit: number };
 /** Ticket list, counts, dashboard, timeline and assignees (story §5.2, §5.3, §6). */
 @Injectable()
 export class TicketQueryService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(FileStorageService) private readonly storage: FileStorageService,
+  ) {}
 
   private db(actor: Actor) {
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
@@ -119,6 +124,11 @@ export class TicketQueryService {
     if (q.warranty === false) where.push(Prisma.sql`t."warrantyOfTicketId" IS NULL`);
     if (q.customerId) where.push(Prisma.sql`t."customerId" = ${q.customerId}`);
     if (q.deviceId) where.push(Prisma.sql`t."deviceId" = ${q.deviceId}`);
+    // Sprint 3: "Quote declined" badge filter / "Awaiting approval" (a PENDING, unexpired revision).
+    if (q.quote === 'declined') where.push(Prisma.sql`t."quoteDeclinedAt" IS NOT NULL`);
+    if (q.quote === 'awaiting_approval') {
+      where.push(Prisma.sql`EXISTS (SELECT 1 FROM "quote_revisions" qr WHERE qr."shopId" = t."shopId" AND qr."ticketId" = t."id" AND qr."state" = 'PENDING' AND qr."expiresAt" > ${now})`);
+    }
     const join = q.q
       ? Prisma.sql`JOIN (${ticketSearchSql({
           shopId: actor.shopId,
@@ -291,7 +301,7 @@ export class TicketQueryService {
         take: q.limit + 1,
       });
       const page = rows.slice(0, q.limit).reverse();
-      const items = await mapTimeline(tx, page, shop, actor.userId, now);
+      const items = await mapTimeline(tx, page, shop, actor.userId, now, (key) => this.storage.signedUrl(actor.shopId, key));
       const oldest = page[0];
       return { items, olderCursor: rows.length > q.limit && oldest ? encodeKeyset([oldest.createdAt.toISOString(), oldest.id]) : null };
     });
@@ -327,9 +337,18 @@ const UNKNOWN_STATUS = (id: string): StatusRef => ({ id, name: 'Unknown status',
  * notes, ticket numbers, device labels (snapshotted) and customer names (current: "Erased customer" after erasure).
  * An id that no longer resolves degrades (status → "Unknown status", logged as a warning) instead of failing.
  */
-export async function mapTimeline(tx: ScopedTx, rows: EventRow[], shop: ShopInfo, viewerId: string, now: Date): Promise<TicketTimelineItem[]> {
+export async function mapTimeline(
+  tx: ScopedTx,
+  rows: EventRow[],
+  shop: ShopInfo,
+  viewerId: string,
+  now: Date,
+  /** Signs a storage key (5-minute URL) for photo thumbnails; without it thumbnails are null. */
+  sign?: (key: string) => Promise<SignedFileUrl>,
+): Promise<TicketTimelineItem[]> {
   const data = (r: EventRow) => (r.data ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const s3 = await sprint3Refs(tx, rows);
   const userIds = new Set<string>();
   const ticketIds = new Set<string>();
   const customerIds = new Set<string>();
@@ -434,10 +453,105 @@ export async function mapTimeline(tx: ScopedTx, rows: EventRow[], shop: ShopInfo
       case 'passcode_deleted':
         out.push({ ...base, type: 'passcode_deleted', data: { reason: 'closed' } });
         break;
+      // ---------- Sprint 3 A ----------
+      case 'attachment_added': {
+        const photos = s3.batches.get(r.id) ?? [];
+        out.push({
+          ...base,
+          type: 'attachment_added',
+          data: {
+            count: Math.max(1, photos.length),
+            photos: await Promise.all(
+              photos.map(async (p) => ({
+                attachmentId: p.id,
+                kind: 'PHOTO' as const,
+                visibility: p.visibility,
+                thumb: !p.deletedAt && p.thumbKey && sign ? await sign(p.thumbKey) : null,
+                deleted: p.deletedAt !== null,
+              })),
+            ),
+          },
+        });
+        break;
+      }
+      case 'attachment_visibility_changed': {
+        const a = s3.attachments.get(String(d.attachmentId));
+        out.push({
+          ...base,
+          type: 'attachment_visibility_changed',
+          data: {
+            attachmentId: String(d.attachmentId),
+            from: d.from as 'INTERNAL' | 'CUSTOMER',
+            to: d.to as 'INTERNAL' | 'CUSTOMER',
+            thumb: a && !a.deletedAt && a.thumbKey && sign ? await sign(a.thumbKey) : null,
+          },
+        });
+        break;
+      }
+      case 'approval_requested': {
+        const rev = s3.revisions.get(String(d.revisionId));
+        const sentVia = (rev?.sentVia ?? str(d.sentVia) ?? (d.copyOnly === true ? 'COPIED' : (str(d.channel) ?? 'NONE'))) as 'NONE';
+        out.push({
+          ...base,
+          type: 'approval_requested',
+          data: {
+            revisionId: String(d.revisionId),
+            revisionNumber: Number(d.revisionNumber),
+            total: d.total as { amountMinor: number; currency: 'USD' },
+            sentVia,
+            channel: (str(d.channel) as 'SMS' | null) ?? null,
+            messageId: rev?.messageId ?? str(d.messageId),
+            expiresAt: String(d.expiresAt),
+          },
+        });
+        break;
+      }
+      case 'attachment_deleted':
+      case 'signature_captured':
+      case 'printed':
+      case 'item_added':
+      case 'item_changed':
+      case 'item_removed':
+      case 'approval_decided':
+        // Stored in the contract shape already (TicketEventDataByType).
+        out.push({ ...base, type: r.type, data: d } as TicketTimelineItem);
+        break;
       default:
         // Reserved/not-yet-mapped kinds are passed through generically (the web renders unknown kinds generically).
         out.push({ ...base, type: r.type, data: d } as TicketTimelineItem);
     }
   }
   return out;
+}
+
+/** Sprint 3 A references of a page of events: photo batches (PH1.6), attachments, quote revisions. */
+async function sprint3Refs(tx: ScopedTx, rows: EventRow[]) {
+  const d = (r: EventRow) => (r.data ?? {}) as Record<string, unknown>;
+  const firstIds = rows.filter((r) => r.type === 'attachment_added').map((r) => String(d(r).firstAttachmentId ?? ''));
+  const attIds = rows.filter((r) => r.type === 'attachment_visibility_changed').map((r) => String(d(r).attachmentId ?? ''));
+  const revIds = rows.filter((r) => r.type === 'approval_requested').map((r) => String(d(r).revisionId ?? ''));
+  const [firsts, atts, revs] = await Promise.all([
+    firstIds.length ? tx.attachment.findMany({ where: { id: { in: firstIds } } }) : [],
+    attIds.length ? tx.attachment.findMany({ where: { id: { in: attIds } } }) : [],
+    revIds.length ? tx.quoteRevision.findMany({ where: { id: { in: revIds } }, select: { id: true, sentVia: true, messageId: true } }) : [],
+  ]);
+  const batches = new Map<string, Attachment[]>();
+  const firstBy = new Map(firsts.map((a) => [a.id, a]));
+  for (const r of rows) {
+    if (r.type !== 'attachment_added') continue;
+    const first = firstBy.get(String(d(r).firstAttachmentId ?? ''));
+    if (!first?.ticketId) continue;
+    // The batch: this uploader's photos on the ticket in [event, event + 60 s) (events are append-only).
+    const photos = await tx.attachment.findMany({
+      where: {
+        ticketId: first.ticketId,
+        kind: 'PHOTO',
+        uploadedByUserId: first.uploadedByUserId,
+        createdAt: { gte: r.createdAt, lt: new Date(r.createdAt.getTime() + ATTACHMENT_BATCH_WINDOW_SECONDS * 1000) },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    batches.set(r.id, photos.length ? photos : [first]);
+  }
+  return { batches, attachments: new Map(atts.map((a) => [a.id, a])), revisions: new Map(revs.map((v) => [v.id, v])) };
 }

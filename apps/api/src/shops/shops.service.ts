@@ -1,7 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createId } from '@paralleldrive/cuid2';
 import { type CreateShopInput, DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS, type Shop } from '@repairos/contracts';
-import { ensureTicketDefaults, type ScopedTx, type Shop as ShopRow } from '@repairos/db';
+import { ensureQuoteDefaults, ensureTicketDefaults, type ScopedTx, type Shop as ShopRow } from '@repairos/db';
+import { ensurePrintDefaults } from '../print/print-defaults';
 import type { AuthContext } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { apiError, ApiException, validationFailed } from '../common/errors';
@@ -170,6 +171,9 @@ export class ShopsService {
     });
     // Sprint 2: default ticket statuses (contracts DEFAULT_TICKET_STATUSES) and ticket settings (next number 1001).
     await ensureTicketDefaults(tx, shopId);
+    // Sprint 3: quote status targets, print settings and sample terms v1 for the country.
+    await ensureQuoteDefaults(tx, shopId);
+    await ensurePrintDefaults(tx, { id: shopId, country: created.country, name: created.name });
     await writeAudit(tx, { shopId, actorUserId: userId, action: 'shop.created', entityId: shopId, after: toShopDto(created) });
     return created;
   }

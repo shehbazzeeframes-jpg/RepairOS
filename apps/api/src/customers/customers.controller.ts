@@ -11,6 +11,7 @@ import {
   type DuplicateCheckResponse,
   EraseCustomerInput,
   type EraseCustomerResponse,
+  type ErasePreview,
 } from '@repairos/contracts';
 import type { Response } from 'express';
 import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-context';
@@ -90,19 +91,28 @@ export class CustomersController {
     return this.customers.restore(actor, id);
   }
 
+  /** Sprint 3 (PH6.1): a ZIP (manifest.json, customer.json, files/). */
   @RequirePermission('customers.export_delete')
   @Get(':id/export')
-  async export(@CurrentActor() actor: Actor, @Param('id') id: string, @Res({ passthrough: true }) res: Response): Promise<unknown> {
-    const { filename, body } = await this.customers.export(actor, id);
+  async export(@CurrentActor() actor: Actor, @Param('id') id: string, @Res() res: Response): Promise<void> {
+    const { filename, zip } = await this.customers.exportZip(actor, id);
+    res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
-    return body;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).end(zip);
+  }
+
+  @RequirePermission('customers.export_delete')
+  @Get(':id/erase-preview')
+  erasePreview(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<ErasePreview> {
+    return this.customers.erasePreview(actor, id);
   }
 
   @RequirePermission('customers.export_delete')
   @Post(':id/erase')
   @HttpCode(200)
-  erase(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(EraseCustomerInput) _input: EraseCustomerInput): Promise<EraseCustomerResponse> {
-    return this.customers.erase(actor, id);
+  erase(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(EraseCustomerInput) input: EraseCustomerInput): Promise<EraseCustomerResponse> {
+    return this.customers.erase(actor, id, input);
   }
 }

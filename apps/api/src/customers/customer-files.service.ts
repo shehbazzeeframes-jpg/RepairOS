@@ -1,0 +1,240 @@
+import { createHash } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  CUSTOMER_EXPORT_FORMAT_VERSION,
+  CUSTOMER_EXPORT_ZIP_LAYOUT,
+  type CustomerExport,
+  type CustomerExportFile,
+  type CustomerExportJson,
+  type CustomerExportManifest,
+  customerExportFilePath,
+  type ErasePreview,
+  formatTicketNumber,
+  type QuoteLineSnapshot,
+  type QuoteTotals,
+  type SignatureContext,
+} from '@repairos/contracts';
+import type { ScopedTx } from '@repairos/db';
+import type { Actor } from '../auth/auth-context';
+import { ZipWriter } from '../common/zip';
+import { FileStorageService } from '../files/storage.service';
+import type { ShopInfo } from '../repair/read';
+
+/**
+ * Seam to the messaging side (phase B) for the customer export and the erase dialog: messages with bodies and
+ * delivery status, message/link counts. Phase B provides it under `CUSTOMER_MESSAGING_DATA`; until then nothing.
+ */
+export interface CustomerMessagingData {
+  exportMessages(tx: ScopedTx, customerId: string, ticketNumberById: Map<string, string>): Promise<CustomerExportJson['messages']>;
+  previewCounts(tx: ScopedTx, customerId: string): Promise<{ messages: number; activePublicLinks: number }>;
+}
+export const CUSTOMER_MESSAGING_DATA = Symbol('CUSTOMER_MESSAGING_DATA');
+export class NoCustomerMessagingData implements CustomerMessagingData {
+  async exportMessages(): Promise<CustomerExportJson['messages']> {
+    return [];
+  }
+  async previewCounts(): Promise<{ messages: number; activePublicLinks: number }> {
+    return { messages: 0, activePublicLinks: 0 };
+  }
+}
+
+interface PlannedFile {
+  path: string;
+  attachmentId: string;
+  ticketNumber: string;
+  kind: 'PHOTO' | 'SIGNATURE';
+  contentType: 'image/jpeg' | 'image/png';
+  storageKey: string;
+  createdAt: Date;
+}
+
+export interface ExportPlan {
+  json: CustomerExportJson;
+  files: PlannedFile[];
+  counts: { photos: number; signatures: number; messages: number; quoteDecisions: number };
+}
+
+/** Customer export ZIP and erase of files/decision data (story PH6, B17). */
+@Injectable()
+export class CustomerFilesService {
+  constructor(
+    @Inject(FileStorageService) private readonly storage: FileStorageService,
+    @Inject(CUSTOMER_MESSAGING_DATA) private readonly messaging: CustomerMessagingData,
+  ) {}
+
+  /** Sprint 3 part of customer.json + the files to put in the ZIP (inside the export's read transaction). */
+  async plan(tx: ScopedTx, shop: ShopInfo, customerId: string, base: CustomerExport): Promise<ExportPlan> {
+    const tickets = await tx.ticket.findMany({ where: { customerId }, select: { id: true, number: true } });
+    const numberBy = new Map(tickets.map((t) => [t.id, formatTicketNumber(shop.prefix, t.number)]));
+    const ids = tickets.map((t) => t.id);
+    const [atts, revisions, decisions] = await Promise.all([
+      tx.attachment.findMany({ where: { ticketId: { in: ids }, deletedAt: null, kind: { in: ['PHOTO', 'SIGNATURE'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+      tx.quoteRevision.findMany({ where: { ticketId: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { number: 'asc' }] }),
+      tx.quoteDecision.findMany({ where: { ticketId: { in: ids } } }),
+    ]);
+    const terms = new Map(
+      (await tx.termsVersion.findMany({ where: { id: { in: atts.map((a) => a.termsVersionId).filter((x): x is string => !!x) } }, select: { id: true, number: true } })).map((t) => [t.id, t.number]),
+    );
+    const decisionBy = new Map(decisions.map((d) => [d.revisionId, d]));
+    const files: PlannedFile[] = atts.map((a) => {
+      const ticketNumber = numberBy.get(a.ticketId!)!;
+      const contentType = a.contentType as 'image/jpeg' | 'image/png';
+      return { path: customerExportFilePath(ticketNumber, a.id, contentType), attachmentId: a.id, ticketNumber, kind: a.kind as 'PHOTO' | 'SIGNATURE', contentType, storageKey: a.storageKey, createdAt: a.createdAt };
+    });
+    const messages = await this.messaging.exportMessages(tx, customerId, numberBy);
+    const json: CustomerExportJson = {
+      ...base,
+      formatVersion: CUSTOMER_EXPORT_FORMAT_VERSION,
+      attachments: atts.map((a, i) => ({
+        id: a.id,
+        ticketNumber: numberBy.get(a.ticketId!)!,
+        kind: a.kind as 'PHOTO' | 'SIGNATURE',
+        visibility: a.visibility,
+        caption: a.caption,
+        containsPersonalData: a.containsPersonalData,
+        signatureContext: (a.signatureContext as SignatureContext | null) ?? null,
+        signerName: a.signerName,
+        termsVersionNumber: a.termsVersionId ? (terms.get(a.termsVersionId) ?? null) : null,
+        file: files[i]!.path,
+        createdAt: a.createdAt.toISOString(),
+      })),
+      quotes: revisions.map((r) => {
+        const snap = r.snapshot as unknown as { lines: QuoteLineSnapshot[]; totals: QuoteTotals };
+        const d = decisionBy.get(r.id);
+        return {
+          ticketNumber: numberBy.get(r.ticketId)!,
+          revision: r.number,
+          lines: snap.lines.map(({ id: _id, ...rest }) => rest),
+          totals: snap.totals,
+          expiresAt: r.expiresAt.toISOString(),
+          createdAt: r.createdAt.toISOString(),
+          decision: d
+            ? {
+                decision: d.decision as 'APPROVED' | 'DECLINED',
+                channel: d.channel as 'LINK' | 'PHONE' | 'IN_PERSON',
+                via: (d.via as 'SMS' | null) ?? null,
+                signerName: d.signerName,
+                reason: d.reason,
+                ip: d.ip,
+                userAgent: d.userAgent,
+                decidedAt: d.createdAt.toISOString(),
+              }
+            : null,
+        };
+      }),
+      messages,
+    };
+    return {
+      json,
+      files,
+      counts: {
+        photos: files.filter((f) => f.kind === 'PHOTO').length,
+        signatures: files.filter((f) => f.kind === 'SIGNATURE').length,
+        messages: messages.length,
+        quoteDecisions: decisions.length,
+      },
+    };
+  }
+
+  /** Reads the files (after the read transaction) and builds the ZIP: manifest.json, customer.json, files/. */
+  async zip(actor: Actor, shop: ShopInfo, customerId: string, plan: ExportPlan, ticketCount: number, deviceCount: number, now = new Date()): Promise<Buffer> {
+    const zip = new ZipWriter(now);
+    const entries: CustomerExportFile[] = [];
+    const bodies: { path: string; data: Buffer }[] = [];
+    for (const f of plan.files) {
+      const data = await this.storage.get(actor.shopId, f.storageKey);
+      if (!data) continue; // a file deleted meanwhile is left out of the manifest too
+      entries.push({
+        path: f.path,
+        attachmentId: f.attachmentId,
+        ticketNumber: f.ticketNumber,
+        kind: f.kind,
+        contentType: f.contentType,
+        byteSize: data.length,
+        sha256: createHash('sha256').update(data).digest('hex'),
+        createdAt: f.createdAt.toISOString(),
+      });
+      bodies.push({ path: f.path, data });
+    }
+    const manifest: CustomerExportManifest = {
+      formatVersion: CUSTOMER_EXPORT_FORMAT_VERSION,
+      exportedAt: now.toISOString(),
+      customerId,
+      shopName: shop.name,
+      counts: {
+        tickets: ticketCount,
+        devices: deviceCount,
+        photos: entries.filter((e) => e.kind === 'PHOTO').length,
+        signatures: entries.filter((e) => e.kind === 'SIGNATURE').length,
+        messages: plan.counts.messages,
+        quoteDecisions: plan.counts.quoteDecisions,
+      },
+      files: entries,
+    };
+    zip.add(CUSTOMER_EXPORT_ZIP_LAYOUT.manifest, Buffer.from(JSON.stringify(manifest, null, 2)));
+    zip.add(CUSTOMER_EXPORT_ZIP_LAYOUT.customer, Buffer.from(JSON.stringify(plan.json, null, 2)));
+    for (const b of bodies) zip.add(b.path, b.data, { compress: false });
+    return zip.toBuffer();
+  }
+
+  /** Erase dialog counts (the messaging counts come from phase B). */
+  async preview(tx: ScopedTx, customerId: string): Promise<ErasePreview> {
+    const tickets = await tx.ticket.findMany({ where: { customerId }, select: { id: true, statusCategory: true } });
+    const ids = tickets.map((t) => t.id);
+    const [signatures, personal, other, decisions, msg] = await Promise.all([
+      tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'SIGNATURE', deletedAt: null } }),
+      tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null, containsPersonalData: true } }),
+      tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null, containsPersonalData: false } }),
+      tx.quoteDecision.count({ where: { ticketId: { in: ids }, OR: [{ ip: { not: null } }, { userAgent: { not: null } }] } }),
+      this.messaging.previewCounts(tx, customerId),
+    ]);
+    return {
+      openTickets: tickets.filter((t) => t.statusCategory !== 'CLOSED').length,
+      signatures,
+      personalDataPhotos: personal,
+      otherPhotos: other,
+      messages: msg.messages,
+      quoteDecisions: decisions,
+      activePublicLinks: msg.activePublicLinks,
+    };
+  }
+
+  /**
+   * Erase (PH6.2, B17), in the erase transaction AFTER `app_erase_customer` (which holds the customer and its
+   * tickets): deletes every signature and every photo flagged "shows a person or personal data" (all photos with
+   * `deleteAllPhotos`) — tombstones, files removed after commit — blanks decision IPs and user agents, and clears the
+   * captions of the photos kept (free text). Every row touched here is only ever written under its ticket's lock,
+   * which erase already holds, so taking these rows after the devices cannot deadlock (lock order note, db README).
+   */
+  async erase(tx: ScopedTx, actor: Actor, customerId: string, deleteAllPhotos: boolean, now = new Date()) {
+    const ids = (await tx.ticket.findMany({ where: { customerId }, select: { id: true } })).map((t) => t.id);
+    const toDelete = await tx.attachment.findMany({
+      where: {
+        ticketId: { in: ids },
+        deletedAt: null,
+        OR: [{ kind: 'SIGNATURE' }, { kind: 'PHOTO', ...(deleteAllPhotos ? {} : { containsPersonalData: true }) }],
+      },
+      orderBy: { id: 'asc' },
+    });
+    if (toDelete.length) {
+      await tx.attachment.updateMany({
+        where: { id: { in: toDelete.map((a) => a.id) } },
+        data: { deletedAt: now, deletedByUserId: actor.userId, deleteReason: 'CUSTOMER_REQUEST', caption: null, signerName: null },
+      });
+      await this.storage.scheduleDelete(tx, actor.shopId, actor.userId, toDelete.flatMap((a) => [a.storageKey, a.thumbKey]));
+    }
+    const kept = await tx.attachment.updateMany({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null, caption: { not: null } }, data: { caption: null } });
+    const photosKept = await tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null } });
+    const decisions = await tx.quoteDecision.updateMany({
+      where: { ticketId: { in: ids }, OR: [{ ip: { not: null } }, { userAgent: { not: null } }] },
+      data: { ip: null, userAgent: null },
+    });
+    return {
+      signaturesDeleted: toDelete.filter((a) => a.kind === 'SIGNATURE').length,
+      photosDeleted: toDelete.filter((a) => a.kind === 'PHOTO').length,
+      photosKept,
+      captionsCleared: kept.count,
+      quoteDecisionsRedacted: decisions.count,
+    };
+  }
+}

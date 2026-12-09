@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module';
 import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
+import { UPLOAD_RATE_LIMIT } from '@repairos/contracts';
 import { type EmailConfig, isDevNodeEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
+import { loadStorageConfig, type StorageConfig } from '@repairos/storage';
 
 export interface AppConfig {
   nodeEnv: string;
@@ -44,6 +46,14 @@ export interface AppConfig {
    * but a malformed key still refuses to start.
    */
   fieldEncryption: FieldKeyring | null;
+  /**
+   * Sprint 3: object storage (`@repairos/storage` `loadStorageConfig`; production requires S3/R2). For the local-disk
+   * adapter the signed URLs point at `${appUrl}/api/files/local` (the web app proxies /api, so images are same-origin)
+   * unless STORAGE_PUBLIC_BASE_URL is set.
+   */
+  storage: StorageConfig;
+  /** Sprint 3 (SEC2.3): photo/signature/logo uploads per user per window. Default 60 per 10 minutes. */
+  uploadRateLimit: { max: number; windowSeconds: number };
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -129,5 +139,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     passwordResetPerEmailHour: positiveInt(env.PASSWORD_RESET_PER_EMAIL_HOUR, 5),
     devOutbox: env.DEV_OUTBOX?.trim() === '1',
     fieldEncryption: loadFieldEncryption(env.FIELD_ENCRYPTION_KEY, nodeEnv),
+    storage: loadApiStorageConfig(env, (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')),
+    uploadRateLimit: { max: positiveInt(env.UPLOAD_RATE_LIMIT_MAX, UPLOAD_RATE_LIMIT.max), windowSeconds: UPLOAD_RATE_LIMIT.windowSeconds },
   };
+}
+
+/** Path of the local-disk file route (contracts `STORAGE_PATHS.localFile`). */
+export const LOCAL_FILES_ROUTE = '/api/files/local';
+
+export function loadApiStorageConfig(env: NodeJS.ProcessEnv, appUrl: string): StorageConfig {
+  const config = loadStorageConfig(env);
+  if (config.local && !env.STORAGE_PUBLIC_BASE_URL?.trim()) config.local.publicBaseUrl = `${appUrl}${LOCAL_FILES_ROUTE}`;
+  return config;
 }

@@ -17,6 +17,8 @@ import {
   type DuplicateCheckResponse,
   EmailAddress,
   type EraseCustomerResponse,
+  type ErasePreview,
+  customerExportZipFilename,
   effectiveConsentChanges,
   formatTicketNumber,
   LIST_TOTAL_CAP,
@@ -35,7 +37,8 @@ import { ApiException, apiError, notFound, validationFailed } from '../common/er
 import { localDateOf, localRange } from '../common/time';
 import { ZodValidationPipe } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
-import { customerDetail, loadShopInfo, nameRef, primaryPhones, userRefs } from '../repair/read';
+import { customerDetail, loadShopInfo, nameRef, primaryPhones, type ShopInfo, userRefs } from '../repair/read';
+import { CustomerFilesService } from './customer-files.service';
 import { appendConsentEvents, consentColumns, insertCustomer, insertPhones } from './customer-write';
 
 interface ListRow {
@@ -56,7 +59,10 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 /** Customers (story §1). Erased customers are 404 on every route and never listed. */
 @Injectable()
 export class CustomersService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(CustomerFilesService) private readonly files: CustomerFilesService,
+  ) {}
 
   private db(actor: Actor) {
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
@@ -359,10 +365,63 @@ export class CustomersService {
     });
   }
 
-  /** GDPR export (CU8): no passcodes, only CUSTOMER-visible notes. Audits counts only. */
+  /**
+   * Sprint 3 (PH6.1, B17): the export is a ZIP — manifest.json, customer.json (`CustomerExportJson`: the Sprint 2
+   * export plus attachments, quotes with decisions and messages) and every non-deleted photo and signature. The JSON
+   * is built (and the export audited) in one read transaction; the files are read from storage afterwards.
+   */
+  async exportZip(actor: Actor, id: string, now = new Date()): Promise<{ filename: string; zip: Buffer }> {
+    const { shop, plan, tickets, devices } = await this.db(actor).tx(async (tx) => {
+      const shop = await loadShopInfo(tx);
+      const { body } = await this.exportJson(tx, actor, shop, id, now);
+      const plan = await this.files.plan(tx, shop, id, body);
+      await writeAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'customer.exported',
+        entityId: id,
+        after: {
+          phones: body.customer.phones.length,
+          devices: body.devices.length,
+          tickets: body.tickets.length,
+          consentEvents: body.consentHistory.length,
+          files: plan.files.length,
+          messages: plan.counts.messages,
+          quoteDecisions: plan.counts.quoteDecisions,
+        },
+      });
+      return { shop, plan, tickets: body.tickets.length, devices: body.devices.length };
+    });
+    const zip = await this.files.zip(actor, shop, id, plan, tickets, devices, now);
+    return { filename: customerExportZipFilename(id, localDateOf(now, shop.timezone)), zip };
+  }
+
+  /** GET /api/customers/:id/erase-preview (Sprint 3): counts for the erase dialog. */
+  async erasePreview(actor: Actor, id: string): Promise<ErasePreview> {
+    return this.db(actor).tx(async (tx) => {
+      await this.liveCustomer(tx, id);
+      return this.files.preview(tx, id);
+    });
+  }
+
+  /** GDPR export (CU8) as JSON (the Sprint 2 shape): no passcodes, every note labelled. Audits counts only. */
   async export(actor: Actor, id: string): Promise<{ filename: string; body: CustomerExport }> {
     return this.db(actor).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
+      const out = await this.exportJson(tx, actor, shop, id, new Date());
+      await writeAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'customer.exported',
+        entityId: id,
+        after: { phones: out.body.customer.phones.length, devices: out.body.devices.length, tickets: out.body.tickets.length, consentEvents: out.body.consentHistory.length },
+      });
+      return out;
+    });
+  }
+
+  private async exportJson(tx: ScopedTx, _actor: Actor, shop: ShopInfo, id: string, now: Date): Promise<{ filename: string; body: CustomerExport }> {
+    {
       const detail = await customerDetail(tx, id);
       const [events, devices, tickets] = await Promise.all([
         tx.customerConsentEvent.findMany({ where: { customerId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
@@ -395,7 +454,7 @@ export class CustomersService {
         return sid ? statuses.get(sid) : undefined;
       };
       const body: CustomerExport = {
-        exportedAt: new Date().toISOString(),
+        exportedAt: now.toISOString(),
         shop: { name: shop.name },
         customer,
         consentHistory: events.map((e) => ({
@@ -448,19 +507,15 @@ export class CustomersService {
           cancelNote: t.cancelNote,
         })),
       };
-      await writeAudit(tx, {
-        shopId: actor.shopId,
-        actorUserId: actor.userId,
-        action: 'customer.exported',
-        entityId: id,
-        after: { phones: detail.phones.length, devices: devices.length, tickets: tickets.length, consentEvents: events.length },
-      });
-      return { filename: customerExportFilename(id, localDateOf(new Date(), shop.timezone)), body };
-    });
+      return { filename: customerExportFilename(id, localDateOf(now, shop.timezone)), body };
+    }
   }
 
-  /** CU9 erase, through the data layer's app_erase_customer. Audits counts only. */
-  async erase(actor: Actor, id: string): Promise<EraseCustomerResponse> {
+  /**
+   * CU9 erase, through the data layer's app_erase_customer. Audits counts only. Sprint 3 (B17): also deletes the
+   * customer's signatures and flagged photos (all photos with `deleteAllPhotos`) and blanks decision IPs.
+   */
+  async erase(actor: Actor, id: string, input: { deleteAllPhotos?: boolean } = {}): Promise<EraseCustomerResponse> {
     return this.db(actor).tx(async (tx) => {
       await this.liveCustomer(tx, id);
       let counts;
@@ -473,19 +528,39 @@ export class CustomersService {
         }
         throw err;
       }
+      const files = await this.files.erase(tx, actor, id, input.deleteAllPhotos ?? false);
       const notesKept = await tx.ticketNote.count({ where: { ticket: { customerId: id } } });
       await writeAudit(tx, {
         shopId: actor.shopId,
         actorUserId: actor.userId,
         action: 'customer.erased',
         entityId: id,
-        after: { phones: counts.phones, devices: counts.devices, tickets: counts.tickets, consentEvents: counts.consentEvents, notesKept },
+        after: {
+          phones: counts.phones,
+          devices: counts.devices,
+          tickets: counts.tickets,
+          consentEvents: counts.consentEvents,
+          notesKept,
+          signaturesDeleted: files.signaturesDeleted,
+          photosDeleted: files.photosDeleted,
+          photosKept: files.photosKept,
+          quoteDecisionsRedacted: files.quoteDecisionsRedacted,
+        },
       });
       const c = await tx.customer.findFirstOrThrow({ where: { id }, select: { erasedAt: true } });
       return {
         id,
         erasedAt: c.erasedAt!.toISOString(),
-        counts: { phones: counts.phones, devices: counts.devices, tickets: counts.tickets, consentEvents: counts.consentEvents },
+        counts: {
+          phones: counts.phones,
+          devices: counts.devices,
+          tickets: counts.tickets,
+          consentEvents: counts.consentEvents,
+          signaturesDeleted: files.signaturesDeleted,
+          photosDeleted: files.photosDeleted,
+          photosKept: files.photosKept,
+          quoteDecisionsRedacted: files.quoteDecisionsRedacted,
+        },
       };
     });
   }

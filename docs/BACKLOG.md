@@ -52,3 +52,7 @@ Expired `ticket_idempotency_keys` rows were only replaced when the same key was 
 `app_purge_ticket_idempotency_keys` and deletes rows older than `IDEMPOTENCY_WINDOW_MINUTES` (10 minutes; the
 function never deletes younger keys). The same queue runs the daily `passcode-sweep` (code review H1 backstop).
 Tests: `apps/api/test/maintenance.test.ts`, `apps/worker/src/maintenance-jobs.test.ts`.
+
+### Messaging go-live: buy numbers and register WhatsApp senders (launch, needs product-owner approval)
+*Source: Sprint 3 decisions B21–B24.*
+Costs money and needs outside registration with lead time: Twilio account and per-shop subaccounts, a US toll-free number with verification, UK mobile numbers, WhatsApp sender registration and Meta template approval. Until then messaging runs in outbox mode, and shops use email plus WhatsApp click-to-chat.

@@ -326,7 +326,8 @@ describe('erase (A11 + tech lead clarification)', () => {
     const counts = await edb().tx((tx) => eraseCustomer(tx, r.customerId));
     expect(counts).toEqual({ phones: 2, consentEvents: 1, devices: 1, tickets: 1, auditRowsRedacted: 3, textRowsRedacted: expect.any(Number) });
 
-    expect(await findAnywhere(values)).toEqual([]);
+    const leftover = await findAnywhere(values);
+    expect(leftover, JSON.stringify(leftover)).toEqual([]);
 
     const customer = await adminDb.customer.findUniqueOrThrow({ where: { id: r.customerId } });
     expect(customer).toMatchObject({
@@ -396,7 +397,17 @@ describe('passcodes at rest (A15)', () => {
 });
 
 describe('FIELD_ENCRYPTION_KEY startup check', () => {
-  const base = { BETTER_AUTH_SECRET: 'x'.repeat(40), APP_DATABASE_URL: 'postgresql://repairos_app:pw@localhost/db', RESEND_API_KEY: 're_x', EMAIL_FROM: 'a@b.c' };
+  const base = {
+    BETTER_AUTH_SECRET: 'x'.repeat(40),
+    APP_DATABASE_URL: 'postgresql://repairos_app:pw@localhost/db',
+    RESEND_API_KEY: 're_x',
+    EMAIL_FROM: 'a@b.c',
+    // Sprint 3 B production requirements (not under test here).
+    PUBLIC_WEBHOOK_BASE_URL: 'https://api.repairos.example',
+    RESEND_WEBHOOK_SECRET: 'whsec_dGVzdA==',
+    MESSAGING_SMS_PROVIDER: 'none',
+    MESSAGING_WHATSAPP_PROVIDER: 'none',
+  };
   const key = randomBytes(32).toString('base64');
 
   it('production refuses a missing, placeholder, short or malformed key', () => {

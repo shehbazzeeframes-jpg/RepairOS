@@ -24,6 +24,15 @@ export async function tick(app: NestExpressApplication, now = new Date()) {
   return runSchedulerTick(engine, prisma, (shopId, id) => sendWithFallbacks(engine, shopId, id, now), now);
 }
 
+/**
+ * The test database is shared by all files and the scheduler works across shops: mark what earlier files left behind
+ * (pending outbox rows, due messages) as done, so this file's ticks only see its own work.
+ */
+export async function quiesce(adminDb: PrismaClient): Promise<void> {
+  await adminDb.notificationOutbox.updateMany({ where: { processedAt: null }, data: { processedAt: new Date() } });
+  await adminDb.message.updateMany({ where: { status: { in: ['PLANNED', 'SCHEDULED', 'QUEUED', 'TO_SEND'] } }, data: { status: 'SKIPPED', skipReason: 'DISMISSED', sendStartedAt: null } });
+}
+
 /** After the 60 s grace delay. */
 export const afterGrace = (from = new Date()) => new Date(from.getTime() + 61_000);
 
@@ -48,7 +57,7 @@ export async function activateAccount(adminDb: PrismaClient, app: NestExpressApp
 }
 
 /** Settings PATCH helper (reads the version first). */
-export async function patchSettings(agent: Agent, body: Record<string, unknown>, expected = 200) {
+export async function patchSettings(agent: Agent, body: Record<string, unknown>, expected = 200): Promise<{ body: unknown; status: number }> {
   const s = (await agent.get('/api/shop/messaging-settings').expect(200)).body as { version: number };
   return agent.patch('/api/shop/messaging-settings').send({ version: s.version, ...body }).expect(expected);
 }

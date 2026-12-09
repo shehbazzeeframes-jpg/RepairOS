@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, createTestApp, testConfig } from './helpers';
 import { usPhone } from './s2';
-import { activateAccount, afterGrace, checkIn, engineOf, PUBLIC_API, type SmsAccount, statusParams, tick, twilioRequest } from './s3b';
+import { activateAccount, afterGrace, checkIn, engineOf, PUBLIC_API, type SmsAccount, statusParams, tick, twilioRequest, quiesce } from './s3b';
 
 type Call = { url: string; init: RequestInit };
 const calls: Call[] = [];
@@ -29,6 +29,7 @@ beforeAll(async () => {
   const base = testConfig();
   app = await createTestApp({ messaging: { ...base.messaging, sms: 'twilio' } }, { overrides: { messagingFetch: fetchMock as unknown as typeof fetch } });
   adminDb = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL_TEST });
+  await quiesce(adminDb);
   shop = await ownerWithShop(app, { shopName: 'Twilio Shop' });
   acc = await activateAccount(adminDb, app, shop.shopId, 'SMS', '+18885550123');
   const s = (await shop.agent.get('/api/shop/messaging-settings').expect(200)).body;

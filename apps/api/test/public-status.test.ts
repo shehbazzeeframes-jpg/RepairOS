@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, APP_URL, createTestApp } from './helpers';
 import { statuses } from './s2';
-import { afterGrace, checkIn, emailOutboxTo, InMemoryQuotePort, tick } from './s3b';
+import { afterGrace, checkIn, emailOutboxTo, InMemoryQuotePort, tick, quiesce } from './s3b';
 
 let app: NestExpressApplication;
 let adminDb: PrismaClient;
@@ -28,6 +28,7 @@ beforeAll(async () => {
   });
   app = await createTestApp({ logLevel: 'info' }, { logDestination: sink, overrides: { publicTicketPort: port } });
   adminDb = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL_TEST });
+  await quiesce(adminDb);
   shop = await ownerWithShop(app, { shopName: 'Public Shop', country: 'US' });
 });
 afterAll(async () => {

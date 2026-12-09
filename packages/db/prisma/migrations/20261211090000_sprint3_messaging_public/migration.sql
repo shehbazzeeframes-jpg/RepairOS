@@ -473,8 +473,17 @@ BEGIN
   IF app_current_shop_id() IS NULL OR NEW."shopId" <> app_current_shop_id() THEN
     RETURN NEW;
   END IF;
+  -- Only the ids/codes the planner needs are copied (whitelist): never free text such as cancel notes or reasons, so
+  -- nothing personal lands in the outbox (erase redacts ticket_events, not this copy).
   INSERT INTO public.notification_outbox ("id", "shopId", "ticketEventId", "ticketId", "type", "data", "actorUserId", "createdAt")
-  VALUES ('nob_' || NEW."id", NEW."shopId", NEW."id", NEW."ticketId", NEW."type"::text, NEW."data", NEW."actorUserId", NEW."createdAt")
+  VALUES ('nob_' || NEW."id", NEW."shopId", NEW."id", NEW."ticketId", NEW."type"::text,
+          jsonb_strip_nulls(jsonb_build_object(
+            'statusId', NEW."data"->'statusId', 'fromStatusId', NEW."data"->'fromStatusId', 'toStatusId', NEW."data"->'toStatusId',
+            'notifyPending', NEW."data"->'notifyPending', 'revisionId', NEW."data"->'revisionId',
+            'revisionNumber', NEW."data"->'revisionNumber', 'channel', NEW."data"->'channel', 'channels', NEW."data"->'channels',
+            'sentVia', NEW."data"->'sentVia', 'sendAt', NEW."data"->'sendAt', 'copyOnly', NEW."data"->'copyOnly',
+            'totalMinor', NEW."data"->'totalMinor', 'total', NEW."data"->'total')),
+          NEW."actorUserId", NEW."createdAt")
   ON CONFLICT ("ticketEventId") DO NOTHING;
   RETURN NEW;
 END
@@ -601,8 +610,8 @@ $$;
 REVOKE ALL ON FUNCTION app_take_pending_webhook_events(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_take_pending_webhook_events(text, text) TO repairos_app;
 
--- Daily purge (worker `webhook-event-purge`): webhook idempotency rows older than 30 days (contracts
--- WEBHOOK_EVENT_RETENTION_DAYS) and unmatched inbound messages older than 90 days (UNMATCHED_INBOUND_RETENTION_DAYS).
+-- Daily purge (worker `webhook-event-purge`): webhook idempotency rows and processed outbox rows older than 30 days
+-- (contracts WEBHOOK_EVENT_RETENTION_DAYS) and unmatched inbound messages older than 90 days (UNMATCHED_INBOUND_RETENTION_DAYS).
 CREATE OR REPLACE FUNCTION app_purge_messaging(p_webhook_days integer, p_unmatched_days integer) RETURNS integer
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp
@@ -610,6 +619,7 @@ AS $$
 DECLARE
   v_a integer;
   v_b integer;
+  v_c integer;
 BEGIN
   DELETE FROM public.provider_webhook_events
    WHERE "receivedAt" < (now() AT TIME ZONE 'UTC') - make_interval(days => GREATEST(p_webhook_days, 30));
@@ -618,7 +628,10 @@ BEGIN
    WHERE "direction" = 'INBOUND' AND "ticketId" IS NULL
      AND "createdAt" < (now() AT TIME ZONE 'UTC') - make_interval(days => GREATEST(p_unmatched_days, 90));
   GET DIAGNOSTICS v_b = ROW_COUNT;
-  RETURN v_a + v_b;
+  DELETE FROM public.notification_outbox
+   WHERE "processedAt" < (now() AT TIME ZONE 'UTC') - make_interval(days => GREATEST(p_webhook_days, 30));
+  GET DIAGNOSTICS v_c = ROW_COUNT;
+  RETURN v_a + v_b + v_c;
 END
 $$;
 REVOKE ALL ON FUNCTION app_purge_messaging(integer, integer) FROM PUBLIC;

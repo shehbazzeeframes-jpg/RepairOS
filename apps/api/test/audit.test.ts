@@ -171,7 +171,8 @@ describe('Sprint 2 audit rows (A12)', () => {
     expect(statusUpd).toMatchObject({ before: { name: 'Quality check', notifyCustomer: false }, after: { name: 'QC', notifyCustomer: true } });
     const groups = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}&actionGroup=customers`).expect(200)).body);
     expect(new Set(groups.items.map((i) => i.action))).toEqual(
-      new Set(['customer.archived', 'customer.restored', 'customer.exported', 'customer.erased', 'device.passcode_viewed', 'device.passcode_changed']),
+      // + Sprint 3 B: public_link.revoked is in the "Customers & privacy" group.
+      new Set(['customer.archived', 'customer.restored', 'customer.exported', 'customer.erased', 'device.passcode_viewed', 'device.passcode_changed', 'public_link.revoked']),
     );
   });
 });

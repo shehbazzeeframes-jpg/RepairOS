@@ -31,7 +31,7 @@ export const authTokenAad = (shopId: string, accountId: string) => `messaging:${
 /** Encrypted columns for a subaccount auth token (assisted setup stores it; never returned by the API). */
 export function encryptAuthToken(keyring: FieldKeyring, shopId: string, accountId: string, token: string) {
   const e = encryptField(keyring, token, authTokenAad(shopId, accountId));
-  return { authTokenEnc: e.ciphertext, authTokenIv: e.iv, authTokenTag: e.tag, authTokenKeyVersion: e.keyVersion };
+  return { authTokenEnc: Uint8Array.from(e.ciphertext), authTokenIv: Uint8Array.from(e.iv), authTokenTag: Uint8Array.from(e.tag), authTokenKeyVersion: e.keyVersion };
 }
 
 export function decryptAuthToken(keyring: FieldKeyring, shopId: string, account: AccountRow): string | null {

@@ -242,9 +242,12 @@ export const TicketListItem = z.object({
   quoteTotal: Money.nullable().optional(),
   /** Badges: "Quote declined", "New reply", "Message failed". */
   quoteDeclined: z.boolean().optional(),
-  /** Sprint 3 B (always present). */
-  hasUnreadReply: z.boolean(),
-  lastMessageFailed: z.boolean(),
+  /**
+   * Sprint 3 B: always sent by the API. `.default(false)` keeps parsing of older fixtures (e2e mocks) working while the
+   * parsed type is a required boolean.
+   */
+  hasUnreadReply: z.boolean().default(false),
+  lastMessageFailed: z.boolean().default(false),
 });
 export type TicketListItem = z.infer<typeof TicketListItem>;
 
@@ -297,13 +300,16 @@ export const TicketDetail = z.object({
   pricesIncludeTax: z.boolean().optional(),
   /** LI5.5: `{ source, total, estimate, latestRevision, outOfDate, declinedAt }`. */
   quote: QuoteSummary.optional(),
-  /** NT3 "Customer updates: On/Muted". Sprint 3 B: always present. */
-  notificationsMuted: z.boolean(),
+  /**
+   * NT3 "Customer updates: On/Muted". Sprint 3 B: always sent by the API; the parsed type is a required boolean
+   * (`.default(false)` only so older fixtures without the field still parse).
+   */
+  notificationsMuted: z.boolean().default(false),
   /** "New reply" badge until someone opens the ticket's messages. */
-  hasUnreadReply: z.boolean(),
-  lastMessageFailed: z.boolean(),
+  hasUnreadReply: z.boolean().default(false),
+  lastMessageFailed: z.boolean().default(false),
   /** A non-revoked public link exists (Copy / Reset status link). */
-  hasPublicLink: z.boolean(),
+  hasPublicLink: z.boolean().default(false),
   photoCount: z.number().int().min(0).optional(),
   /** Signatures card (SG1.4). */
   signatures: z

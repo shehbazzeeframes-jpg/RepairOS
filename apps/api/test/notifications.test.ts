@@ -28,6 +28,7 @@ import {
   svixHeaders,
   tick,
   twilioRequest,
+  quiesce,
 } from './s3b';
 
 let app: NestExpressApplication;
@@ -40,6 +41,7 @@ const port = new InMemoryQuotePort();
 beforeAll(async () => {
   app = await createTestApp({ logLevel: process.env.TEST_LOG_LEVEL ?? 'silent' }, { overrides: { publicTicketPort: port } });
   adminDb = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL_TEST });
+  await quiesce(adminDb);
   us = await ownerWithShop(app, { shopName: 'Notify US', country: 'US' });
   usSms = await activateAccount(adminDb, app, us.shopId, 'SMS');
   // Most tests run at the real clock: switch quiet hours off here; the quiet-hours tests use explicit instants.
@@ -103,6 +105,10 @@ describe('automatic status messages (NT1)', () => {
     const before = await adminDb.notificationOutbox.count();
     await adminDb.ticketEvent.create({ data: { shopId: us.shopId, ticketId: t.id, type: 'status_changed', data: { fromStatusId: st.Received!.id, toStatusId: st['Ready for pickup']!.id, notifyPending: true } } });
     expect(await adminDb.notificationOutbox.count()).toBe(before);
+    // The outbox copies ids/codes only, never free text (a cancel note stays in ticket_events, which erase redacts).
+    await us.agent.post(`/api/tickets/${t.id}/cancel`).send({ reason: 'OTHER', returnedConfirmed: true, note: 'Called Ana on 212 555 0199' }).expect(200);
+    const row = await adminDb.notificationOutbox.findFirstOrThrow({ where: { ticketId: t.id, type: 'cancelled' } });
+    expect(row.data).toEqual({ statusId: st.Cancelled!.id });
   });
 
   it('muted tickets and shops with automatic updates off plan nothing; manual sends still work', async () => {
@@ -173,7 +179,7 @@ describe('channel choice per country and opt-out (§6.3)', () => {
 
   it('US: no international SMS (B26) — a UK mobile gets email instead', async () => {
     const email = `intl-${Date.now()}@example.com`;
-    const t = await checkIn(us.agent, { phone: '+447911123456', email });
+    const t = await checkIn(us.agent, { phone: '+447400123456', email });
     await tick(app, afterGrace());
     const [m] = await messagesOf(adminDb, { ticketId: t.id });
     expect(m).toMatchObject({ channel: 'EMAIL', to: email });
@@ -274,7 +280,7 @@ describe('quiet hours (§6.8) across DST, in the shop timezone', () => {
   it('London (BST → GMT on 2026-10-25): 21:30 BST → 08:00 GMT next morning; email ignores quiet hours', async () => {
     const uk = await ownerWithShop(app, { shopName: 'London Fix', country: 'GB' });
     const email = `uk-${Date.now()}@example.co.uk`;
-    const t = await checkIn(uk.agent, { phone: '+447911123457', email });
+    const t = await checkIn(uk.agent, { phone: '+447400123457', email });
     await tick(app, new Date());
     const m = (await messagesOf(adminDb, { ticketId: t.id }))[0]!;
     expect(m.channel).toBe('EMAIL'); // no SMS account yet
@@ -282,8 +288,8 @@ describe('quiet hours (§6.8) across DST, in the shop timezone', () => {
     await engineOf(app).advance(uk.shopId, m.id, 'due', new Date('2026-10-24T20:30:00Z')); // 21:30 BST
     expect((await adminDb.message.findUniqueOrThrow({ where: { id: m.id } })).status).toBe('QUEUED'); // email: not held
 
-    await activateAccount(adminDb, app, uk.shopId, 'SMS', '+447911000000');
-    const t2 = await checkIn(uk.agent, { phone: '+447911123458' });
+    await activateAccount(adminDb, app, uk.shopId, 'SMS', '+447400000000');
+    const t2 = await checkIn(uk.agent, { phone: '+447400123458' });
     await tick(app, new Date());
     const m2 = (await messagesOf(adminDb, { ticketId: t2.id }))[0]!;
     expect(m2.channel).toBe('SMS');

@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, createTestApp } from './helpers';
 import { statuses } from './s2';
-import { activateAccount, afterGrace, checkIn, inboundParams, type SmsAccount, tick, twilioRequest } from './s3b';
+import { activateAccount, afterGrace, checkIn, inboundParams, type SmsAccount, tick, twilioRequest, quiesce } from './s3b';
 
 let app: NestExpressApplication;
 let adminDb: PrismaClient;
@@ -43,6 +43,7 @@ async function seedShop(o: OwnerWithShop, acc: SmsAccount, key: 'a' | 'b') {
 beforeAll(async () => {
   app = await createTestApp();
   adminDb = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL_TEST });
+  await quiesce(adminDb);
   appDb = new PrismaClient({ datasourceUrl: process.env.APP_DATABASE_URL_TEST });
   a = await ownerWithShop(app, { shopName: 'Iso3 A' });
   b = await ownerWithShop(app, { shopName: 'Iso3 B' });

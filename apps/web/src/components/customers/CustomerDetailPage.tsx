@@ -3,7 +3,7 @@
 /*
  * Customer detail (spec §4.2; template detail-page): summary header with actions, then tabs for
  * Tickets (the ticket list API with customerId), Devices and Details (address, consent + history).
- * Archive / restore, export (JSON download) and erase (typed confirmation; blocked while tickets are
+ * Archive / restore, export (ZIP download) and erase (typed confirmation; blocked while tickets are
  * open) live in the More menu.
  */
 
@@ -43,7 +43,7 @@ import {
   PHONE_LABELS,
   PREFERRED_CHANNEL_LABELS,
   TicketListResponse,
-  customerExportFilename,
+  customerExportZipFilename,
   deviceLabel,
   maskIdentifier,
   ticketPath,
@@ -58,6 +58,9 @@ import { LoadError, NoAccess, RowsSkeleton } from '@/components/PageStates';
 import { useCan } from '@/components/RequirePermission';
 import { TicketTable } from '@/components/tickets/TicketTable';
 import { PhoneText } from '@/components/ui/PhoneText';
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { useErasePreview } from '@/lib/sprint3-queries';
+import { OptOutState } from './OptOutState';
 import { apiFetch } from '@/lib/api';
 import { downloadFile } from '@/lib/download';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
@@ -204,12 +207,16 @@ function EraseDialog({
   const queryClient = useQueryClient();
   const showToast = useToast();
   const [confirm, setConfirm] = useState('');
-  const blocked = customer.openTicketCount > 0;
+  const [deleteAllPhotos, setDeleteAllPhotos] = useState(false);
+  const preview = useErasePreview(customer.id, true);
+  const pv = preview.data;
+  const blocked = customer.openTicketCount > 0 || (pv?.openTickets ?? 0) > 0;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const erase = useMutation({
     mutationFn: () =>
       apiFetch(customerPath('erase', customer.id), EraseCustomerResponse, {
         method: 'POST',
-        json: EraseCustomerInput.parse({ confirm }),
+        json: EraseCustomerInput.parse({ confirm, ...(deleteAllPhotos ? { deleteAllPhotos: true } : {}) }),
       }),
     onSuccess: () => {
       showToast({ body: 'Customer erased' });
@@ -257,11 +264,44 @@ function EraseDialog({
           <List density="compact" aria-label="Removed">
             <ListItem label="Name, phones, email, address, notes, tags and consent history" />
             <ListItem label="IMEI, serial, colour, notes and passcode of every device" />
+            {pv ? (
+              <>
+                {pv.signatures ? <ListItem label={plural(pv.signatures, 'signature', 'signatures')} /> : null}
+                {pv.personalDataPhotos ? (
+                  <ListItem
+                    label={`${plural(pv.personalDataPhotos, 'photo', 'photos')} marked as showing a person`}
+                  />
+                ) : null}
+                {pv.quoteDecisions ? (
+                  <ListItem
+                    label={`IP addresses on ${plural(pv.quoteDecisions, 'quote approval', 'quote approvals')}`}
+                  />
+                ) : null}
+                {pv.messages ? (
+                  <ListItem label={`Text and addresses of ${plural(pv.messages, 'message', 'messages')}`} />
+                ) : null}
+                {pv.activePublicLinks ? <ListItem label="The status link" /> : null}
+                {deleteAllPhotos && pv.otherPhotos ? (
+                  <ListItem label={`${plural(pv.otherPhotos, 'other photo', 'other photos')}`} />
+                ) : null}
+              </>
+            ) : null}
           </List>
+          {pv && pv.otherPhotos > 0 ? (
+            <CheckboxInput
+              label={`Also delete all ${plural(pv.otherPhotos, 'other photo', 'other photos')}`}
+              description="Device photos are kept as repair records unless you tick this."
+              value={deleteAllPhotos}
+              onChange={setDeleteAllPhotos}
+            />
+          ) : null}
           <Text weight="medium">Kept</Text>
           <List density="compact" aria-label="Kept">
             <ListItem label="Tickets with numbers, dates, statuses, issues, checklist and estimate" />
             <ListItem label="Device type, brand and model" />
+            {pv && pv.otherPhotos > 0 && !deleteAllPhotos ? (
+              <ListItem label="Device photos not marked as showing a person" />
+            ) : null}
           </List>
           <Banner
             status="warning"
@@ -358,7 +398,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
     mutationFn: () =>
       downloadFile(
         customerPath('export', id),
-        customerExportFilename(id, todayInZone(shop.timezone)),
+        customerExportZipFilename(id, todayInZone(shop.timezone)),
       ),
     onSuccess: () => showToast({ body: 'Export downloaded' }),
     onError: (err) => showToast({ body: errorMessage(err), type: 'error' }),
@@ -443,6 +483,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
           <Text type="supporting" color="secondary">
             Prefers {PREFERRED_CHANNEL_LABELS[c.preferredChannel]} · {consentLine(c.consent, shop)}
           </Text>
+          <OptOutState customer={c} country={shop.country} />
           {c.tags.length ? (
             <HStack gap={1} wrap="wrap">
               {c.tags.map((t) => (

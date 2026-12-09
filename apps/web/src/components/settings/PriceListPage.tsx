@@ -12,6 +12,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
 import { useHotkeys, useMediaQuery } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Link } from '@astryxdesign/core/Link';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { Selector } from '@astryxdesign/core/Selector';
@@ -303,7 +304,16 @@ function ServicesTable({
       renderCell: (s) => (
         <VStack gap={0.5}>
           <HStack gap={2} vAlign="center" wrap="wrap">
-            <Button label={s.name} variant="ghost" size="sm" onClick={() => onEdit(s.id)} />
+            <Link
+              href="#"
+              weight="medium"
+              onClick={(e) => {
+                e.preventDefault();
+                onEdit(s.id);
+              }}
+            >
+              {s.name}
+            </Link>
             {s.archivedAt ? <Badge label="Archived" /> : null}
           </HStack>
           {s.code ? <Text type="supporting" color="secondary">{s.code}</Text> : null}
@@ -369,7 +379,16 @@ function PartsTable({
       width: proportional(240, { minWidth: 200 }),
       renderCell: (p) => (
         <HStack gap={2} vAlign="center" wrap="wrap">
-          <Button label={p.name} variant="ghost" size="sm" onClick={() => onEdit(p.id)} />
+          <Link
+              href="#"
+              weight="medium"
+              onClick={(e) => {
+                e.preventDefault();
+                onEdit(p.id);
+              }}
+            >
+              {p.name}
+            </Link>
           {p.archivedAt ? <Badge label="Archived" /> : null}
         </HStack>
       ),

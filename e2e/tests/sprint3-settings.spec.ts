@@ -25,10 +25,10 @@ test('price list: services table, search, new service, import wizard with error 
   await expect(page.getByRole('heading', { level: 1, name: 'Price list' })).toBeVisible();
   await expect(page.getByText('Prices are incl. VAT.', { exact: false }).first()).toBeVisible();
   const table = page.getByRole('table', { name: 'Services' });
-  await expect(table.getByRole('button', { name: 'Screen replacement', exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: 'Screen replacement', exact: true })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search services' }).fill('battery');
-  await expect(table.getByRole('button', { name: 'Battery replacement', exact: true })).toBeVisible();
-  await expect(table.getByRole('button', { name: 'Screen replacement', exact: true })).toHaveCount(0);
+  await expect(table.getByRole('link', { name: 'Battery replacement', exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: 'Screen replacement', exact: true })).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Search services' }).fill('zzz');
   await expect(page.getByText('No services match “zzz”').first()).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
@@ -41,7 +41,7 @@ test('price list: services table, search, new service, import wizard with error 
   await editor.getByRole('textbox', { name: 'Price' }).fill('49');
   await editor.getByRole('button', { name: 'Save service' }).click();
   await expect(toast(page, 'Service added')).toBeVisible();
-  await expect(table.getByRole('button', { name: 'Charging port', exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: 'Charging port', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Import' }).click();
   const wizard = page.getByRole('dialog', { name: 'Import services' });

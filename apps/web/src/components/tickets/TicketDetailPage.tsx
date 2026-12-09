@@ -3,7 +3,7 @@
 /*
  * Ticket detail (spec §7; template work-item-detail): header with status menu and actions, cards in
  * the main column (customer, device, intake, details) and the activity timeline in a 360 rail.
- * One column below 900px.
+ * One column below 1280px (Sprint 3: the quote table needs the full width at 1024).
  */
 
 import { Avatar } from '@astryxdesign/core/Avatar';
@@ -204,7 +204,7 @@ export function TicketDetailPage({ id }: { id: string }) {
   const query = useTicket(id);
   const statuses = useTicketStatuses();
   const changer = useStatusChanger();
-  const isWide = useMediaQuery('(min-width: 1000px)');
+  const isWide = useMediaQuery('(min-width: 1280px)');
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [statusOpen, setStatusOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);

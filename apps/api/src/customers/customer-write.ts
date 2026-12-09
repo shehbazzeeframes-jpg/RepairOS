@@ -89,3 +89,38 @@ export async function appendConsentEvents(
 export function consentColumns(changes: readonly ConsentChange[], at = new Date()) {
   return Object.fromEntries(changes.map((c) => [CONSENT_COLUMN[c.channel], c.state === 'GRANTED' ? at : null]));
 }
+
+type OptOutFlags = { serviceOptOutSms: boolean; serviceOptOutEmail: boolean; serviceOptOutWhatsapp: boolean };
+
+/**
+ * Sprint 3 B (OP1.6): staff changes of the per-channel service opt-out flags append SERVICE consent events
+ * (WITHDRAWN when opting out, GRANTED when clearing; source CUSTOMER_REQUEST, recorded by the staff member).
+ */
+export async function appendServiceOptOutEvents(
+  tx: ScopedTx,
+  shopId: string,
+  customerId: string,
+  userId: string,
+  before: OptOutFlags,
+  after: Partial<OptOutFlags>,
+  at = new Date(),
+): Promise<void> {
+  const map = [
+    ['serviceOptOutSms', 'SMS'],
+    ['serviceOptOutEmail', 'EMAIL'],
+    ['serviceOptOutWhatsapp', 'WHATSAPP'],
+  ] as const;
+  const data = map
+    .filter(([k]) => after[k] !== undefined && after[k] !== before[k])
+    .map(([k, channel]) => ({
+      shopId,
+      customerId,
+      channel,
+      purpose: 'SERVICE' as const,
+      state: after[k] ? ('WITHDRAWN' as const) : ('GRANTED' as const),
+      source: 'CUSTOMER_REQUEST' as const,
+      recordedByUserId: userId,
+      createdAt: at,
+    }));
+  if (data.length) await tx.customerConsentEvent.createMany({ data });
+}

@@ -1,0 +1,105 @@
+/**
+ * The Twilio path with HTTP mocked (no live provider calls, tech lead B21–B24): each shop's subaccount credentials
+ * and status-callback URL, permanent errors (opt-out → fallback to the next channel once), temporary errors (retried
+ * 30 s / 2 min / 10 min, then FAILED), and a status callback that arrives before our provider id is stored.
+ */
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { PrismaClient } from '@repairos/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ownerWithShop, type OwnerWithShop } from './fixtures';
+import { agentFor, createTestApp, testConfig } from './helpers';
+import { usPhone } from './s2';
+import { activateAccount, afterGrace, checkIn, engineOf, PUBLIC_API, type SmsAccount, statusParams, tick, twilioRequest, quiesce } from './s3b';
+
+type Call = { url: string; init: RequestInit };
+const calls: Call[] = [];
+let respond: (call: Call) => Response = () => new Response(JSON.stringify({ sid: `SM${calls.length}`, status: 'queued', num_segments: '1' }), { status: 201 });
+const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+  const call = { url, init };
+  calls.push(call);
+  return respond(call);
+});
+
+let app: NestExpressApplication;
+let adminDb: PrismaClient;
+let shop: OwnerWithShop;
+let acc: SmsAccount;
+
+beforeAll(async () => {
+  const base = testConfig();
+  app = await createTestApp({ messaging: { ...base.messaging, sms: 'twilio' } }, { overrides: { messagingFetch: fetchMock as unknown as typeof fetch } });
+  adminDb = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL_TEST });
+  await quiesce(adminDb);
+  shop = await ownerWithShop(app, { shopName: 'Twilio Shop' });
+  acc = await activateAccount(adminDb, app, shop.shopId, 'SMS', '+18885550123');
+  const s = (await shop.agent.get('/api/shop/messaging-settings').expect(200)).body;
+  await shop.agent.patch('/api/shop/messaging-settings').send({ version: s.version, quietHoursEnabled: false }).expect(200);
+});
+afterAll(async () => {
+  await adminDb?.$disconnect();
+  await app?.close();
+});
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('Twilio SMS adapter per shop (mocked HTTP)', () => {
+  it("sends with the shop's subaccount (Basic auth), its number and our status-callback URL; QUEUED until Twilio reports sent", async () => {
+    const phone = usPhone();
+    respond = () => json(201, { sid: 'SMfirst000000000000000000000000001', status: 'queued', num_segments: '2' });
+    const t = await checkIn(shop.agent, { phone });
+    await tick(app, afterGrace());
+    const call = calls.at(-1)!;
+    expect(call.url).toBe(`https://api.twilio.com/2010-04-01/Accounts/${acc.accountSid}/Messages.json`);
+    expect((call.init.headers as Record<string, string>).Authorization).toBe(`Basic ${Buffer.from(`${acc.accountSid}:${acc.authToken}`).toString('base64')}`);
+    const form = new URLSearchParams(call.init.body as string);
+    expect(form.get('To')).toBe(phone);
+    expect(form.get('From')).toBe('+18885550123');
+    expect(form.get('StatusCallback')).toBe(`${PUBLIC_API}/api/webhooks/twilio/${acc.webhookKey}/status`);
+    const m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(m).toMatchObject({ status: 'QUEUED', provider: 'twilio-sms', providerMessageId: 'SMfirst000000000000000000000000001' });
+  });
+
+  it('RECIPIENT_OPTED_OUT (21610): FAILED, the customer is opted out of SMS, and the message falls back to email once', async () => {
+    const email = `fb-${Date.now()}@example.com`;
+    respond = () => json(400, { code: 21610, message: 'Attempt to send to unsubscribed recipient', status: 400 });
+    const t = await checkIn(shop.agent, { email });
+    await tick(app, afterGrace());
+    const msgs = await adminDb.message.findMany({ where: { ticketId: t.id }, orderBy: { createdAt: 'asc' } });
+    expect(msgs).toHaveLength(2);
+    expect(msgs[0]).toMatchObject({ channel: 'SMS', status: 'FAILED', errorCode: 'RECIPIENT_OPTED_OUT', segmentsCharged: 0 });
+    expect(msgs[1]).toMatchObject({ channel: 'EMAIL', status: 'SENT', fallbackOfMessageId: msgs[0]!.id });
+    expect((await adminDb.customer.findUniqueOrThrow({ where: { id: t.customer.id } })).serviceOptOutSms).toBe(true);
+    expect((await shop.agent.get(`/api/tickets/${t.id}`).expect(200)).body.lastMessageFailed).toBe(false); // the fallback went out
+  });
+
+  it('temporary errors retry the same channel after 30 s, 2 min, 10 min, then FAILED (no fallback for SMS outages)', async () => {
+    respond = () => json(503, { message: 'down' });
+    const t = await checkIn(shop.agent, { phone: usPhone() });
+    const start = afterGrace();
+    await tick(app, start);
+    let m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(m).toMatchObject({ status: 'QUEUED', attempts: 1, errorCode: 'PROVIDER_UNAVAILABLE' });
+    expect(m.nextAttemptAt!.getTime() - start.getTime()).toBe(30_000);
+    await tick(app, new Date(start.getTime() + 10_000)); // not yet due
+    expect((await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } })).attempts).toBe(1);
+    await tick(app, new Date(start.getTime() + 31_000));
+    await tick(app, new Date(start.getTime() + 31_000 + 121_000));
+    await tick(app, new Date(start.getTime() + 31_000 + 121_000 + 601_000));
+    m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(m).toMatchObject({ status: 'FAILED', attempts: 4, errorCode: 'PROVIDER_UNAVAILABLE' });
+    expect(await adminDb.message.count({ where: { ticketId: t.id } })).toBe(1);
+  });
+
+  it('a delivery callback that arrives before the provider id is stored is kept and applied once the send completes', async () => {
+    const sid = 'SMrace0000000000000000000000000001';
+    // The callback arrives first (signed, recorded with its status, no message yet).
+    const cb = twilioRequest(acc, 'status', statusParams(acc, sid, 'delivered'));
+    await agentFor(app).post(cb.path).set('Content-Type', 'application/x-www-form-urlencoded').set('X-Twilio-Signature', cb.signature).send(cb.body).expect(204);
+    respond = () => json(201, { sid, status: 'queued' });
+    const t = await checkIn(shop.agent, { phone: usPhone() });
+    await tick(app, afterGrace());
+    expect(await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } })).toMatchObject({ providerMessageId: sid, status: 'DELIVERED' });
+    // The fallback/sending machinery does not depend on the engine's process: a second engine call is a no-op.
+    expect(await engineOf(app).sendMessage(shop.shopId, (await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } })).id)).toEqual([]);
+  });
+});

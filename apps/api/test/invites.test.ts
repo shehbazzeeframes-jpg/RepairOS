@@ -50,7 +50,7 @@ describe('invite email (§8)', () => {
     expect(items.length).toBeGreaterThan(0);
     expect(items.length).toBeLessThanOrEqual(50);
     expect(items[0]!.to).toBe(email);
-    expect(Object.keys(items[0]!).sort()).toEqual(['createdAt', 'html', 'id', 'subject', 'text', 'to']);
+    expect(Object.keys(items[0]!).sort()).toEqual(['channel', 'createdAt', 'html', 'id', 'subject', 'text', 'to']);
     const sorted = [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     expect(items.map((i) => i.id)).toEqual(sorted.map((i) => i.id));
     const one = await request(app.getHttpServer()).get(`/api/dev/outbox/${items[0]!.id}`).expect(200);

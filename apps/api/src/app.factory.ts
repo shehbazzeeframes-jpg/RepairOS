@@ -5,11 +5,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { toNodeHandler } from 'better-auth/node';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
-import { IDEMPOTENCY_KEY_HEADER, SHOP_ID_HEADER } from '@repairos/contracts';
+import { IDEMPOTENCY_KEY_HEADER, PUBLIC_RESPONSE_HEADERS, SHOP_ID_HEADER } from '@repairos/contracts';
 import { Logger } from 'nestjs-pino';
 import { type DestinationStream, pino } from 'pino';
 import { pinoHttp } from 'pino-http';
-import { AppModule } from './app.module';
+import { AppModule, type AppModuleOverrides } from './app.module';
 import { AUTH, type Auth } from './auth/auth';
 import { authRateLimits, invitePreviewRateLimit } from './auth/rate-limit';
 import { ApiErrorFilter, toApiError } from './common/api-error.filter';
@@ -23,6 +23,8 @@ const REQUEST_ID = /^[\w-]{1,64}$/;
 export interface CreateAppOptions {
   /** Where logs go (default stdout). Tests pass a stream to assert on what is logged. */
   logDestination?: DestinationStream;
+  /** Sprint 3 B seams (public quote port, mocked provider fetch). */
+  overrides?: AppModuleOverrides;
 }
 
 export function createLogger(config: AppConfig, destination?: DestinationStream) {
@@ -42,7 +44,7 @@ export function createLogger(config: AppConfig, destination?: DestinationStream)
  */
 export async function createApp(config: AppConfig, options: CreateAppOptions = {}): Promise<NestExpressApplication> {
   const logger = createLogger(config, options.logDestination);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, logger), {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, logger, options.overrides), {
     bodyParser: false, // Better Auth reads the raw request; JSON parsing is added after it.
     bufferLogs: true,
   });
@@ -83,6 +85,15 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
 
   const auth = app.get<Auth>(AUTH);
   server.all('/api/auth/{*path}', toNodeHandler(auth));
+
+  // Sprint 3 B: public pages/API answer with SEC1.5 headers (errors too); webhooks keep the raw body for signature
+  // checks; the no-JS quote form and RFC 8058 one-click unsubscribe post urlencoded bodies.
+  app.use('/api/public', (_req: Request, res: Response, next: NextFunction) => {
+    for (const [k, v] of Object.entries(PUBLIC_RESPONSE_HEADERS)) res.setHeader(k, v);
+    next();
+  });
+  app.use('/api/webhooks', express.raw({ type: () => true, limit: '256kb' }));
+  app.use('/api/public', express.urlencoded({ extended: false, limit: '16kb' }));
 
   app.use(jsonBody('1mb'));
 

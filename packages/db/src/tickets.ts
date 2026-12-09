@@ -77,8 +77,11 @@ export interface TicketEventDataByType {
    * batch is derived at read time: the uploader's photos on the ticket created in [event.createdAt, +60 s).
    */
   attachment_added: { firstAttachmentId: string };
-  /** Sprint 3 B (messaging). */
-  message_sent: Record<string, unknown>;
+  /** Sprint 3 B: points at the message (rendered with its current status). */
+  message_sent: { messageId: string };
+  message_received: { messageId: string };
+  public_link_shared: { via: 'COPIED' | 'MESSAGE' | 'PRINT' };
+  public_link_revoked: { reason: 'staff_reset' | 'customer_erased' };
   /**
    * Sprint 3 A: a quote revision was created to be sent. This row IS the hand-off to the messaging side, which
    * delivers it (`channel` = the channel staff asked for, null = first usable; `copyOnly` = no message) and fills
@@ -129,9 +132,5 @@ export interface TicketEventDataByType {
   signature_captured: { attachmentId: string; context: 'INTAKE' | 'PICKUP' | 'QUOTE'; signerName: string | null; termsVersionNumber: number | null };
   /** "Printed intake receipt" / "Reprinted intake receipt (copy 2)". */
   printed: { document: 'intake_receipt' | 'device_label'; format: string; copy: number; copies: number };
-  /** Sprint 3 B (messaging, public link). */
-  message_received: Record<string, unknown>;
-  public_link_shared: Record<string, unknown>;
-  public_link_revoked: Record<string, unknown>;
 }
 export type TicketEventKind = keyof TicketEventDataByType;

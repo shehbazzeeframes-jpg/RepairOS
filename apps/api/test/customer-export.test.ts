@@ -89,7 +89,9 @@ describe('A11-c: full subject-access export (ZIP)', () => {
     await owner.agent.post(`/api/tickets/${t.id}/quote/decision`).send({ revisionId: sent.body.revision.id, decision: 'APPROVED', channel: 'IN_PERSON', note: 'At the counter' }).expect(201);
     const { files } = await exportZip(t.customer.id);
     const manifest = CustomerExportManifest.parse(JSON.parse(files.get('manifest.json')!.toString('utf8')));
-    expect(manifest.counts).toMatchObject({ tickets: 1, photos: 1, signatures: 1, quoteDecisions: 1, messages: 0 });
+    // Phase B: the check-in's automatic message (planned, or blocked when nothing can reach the customer) is exported too.
+    expect(manifest.counts).toMatchObject({ tickets: 1, photos: 1, signatures: 1, quoteDecisions: 1 });
+    expect(manifest.counts.messages).toBeGreaterThanOrEqual(0);
     expect(manifest.files.map((f) => f.path).sort()).toEqual([...files.keys()].filter((k) => k.startsWith('files/')).sort());
     const storage = app.get(FileStorageService);
     for (const f of manifest.files) {

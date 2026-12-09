@@ -2,6 +2,8 @@ import { createRequire } from 'node:module';
 import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
 import { UPLOAD_RATE_LIMIT } from '@repairos/contracts';
 import { type EmailConfig, isDevNodeEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
+import { loadMessagingConfig, type MessagingConfig } from '@repairos/messaging';
+import { loadNotifyConfig, type NotifyConfig } from '@repairos/notifications';
 import { loadStorageConfig, type StorageConfig } from '@repairos/storage';
 
 export interface AppConfig {
@@ -46,6 +48,18 @@ export interface AppConfig {
    * but a malformed key still refuses to start.
    */
   fieldEncryption: FieldKeyring | null;
+  /** Sprint 3 B: customer notifications (links, webhooks, SMS allowances; @repairos/notifications). */
+  notify: NotifyConfig;
+  /** SMS / WhatsApp providers (MESSAGING_SMS_PROVIDER / MESSAGING_WHATSAPP_PROVIDER; outbox in dev/test). */
+  messaging: MessagingConfig;
+  /**
+   * How messages queued by the API (manual sends, retries, HELP replies, webhook fallbacks) reach the provider:
+   * "queue" (BullMQ `messages`, apps/worker; default), "sync" (sent in-process after commit; default in tests) or
+   * "none" (left QUEUED for the worker's scheduler). MESSAGE_DISPATCH overrides.
+   */
+  messageDispatch: 'queue' | 'sync' | 'none';
+  /** Key prefix of the Redis rate-limit counters (RATE_LIMIT_PREFIX, default "rl"; tests use one per app). */
+  rateLimitPrefix: string;
   /**
    * Sprint 3: object storage (`@repairos/storage` `loadStorageConfig`; production requires S3/R2). For the local-disk
    * adapter the signed URLs point at `${appUrl}/api/files/local` (the web app proxies /api, so images are same-origin)
@@ -96,6 +110,13 @@ export function parseEmailDelivery(raw: string | undefined, nodeEnv: string): 'q
   return nodeEnv === 'test' ? 'sync' : 'queue';
 }
 
+export function parseMessageDispatch(raw: string | undefined, nodeEnv: string): 'queue' | 'sync' | 'none' {
+  const v = raw?.trim().toLowerCase();
+  if (v === 'queue' || v === 'sync' || v === 'none') return v;
+  if (v) throw new Error('MESSAGE_DISPATCH must be "queue", "sync" or "none"');
+  return nodeEnv === 'test' ? 'sync' : 'queue';
+}
+
 /** FIELD_ENCRYPTION_KEY → keyring; see AppConfig.fieldEncryption. */
 export function loadFieldEncryption(raw: string | undefined, nodeEnv: string): FieldKeyring | null {
   if (isDevNodeEnv(nodeEnv) && isFieldKeyUnset(raw)) return null;
@@ -139,6 +160,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     passwordResetPerEmailHour: positiveInt(env.PASSWORD_RESET_PER_EMAIL_HOUR, 5),
     devOutbox: env.DEV_OUTBOX?.trim() === '1',
     fieldEncryption: loadFieldEncryption(env.FIELD_ENCRYPTION_KEY, nodeEnv),
+    notify: loadNotifyConfig({ ...env, NODE_ENV: nodeEnv }),
+    messaging: loadMessagingConfig({ ...env, NODE_ENV: nodeEnv }),
+    messageDispatch: parseMessageDispatch(env.MESSAGE_DISPATCH, nodeEnv),
+    rateLimitPrefix: env.RATE_LIMIT_PREFIX?.trim() || 'rl',
     storage: loadApiStorageConfig(env, (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')),
     uploadRateLimit: { max: positiveInt(env.UPLOAD_RATE_LIMIT_MAX, UPLOAD_RATE_LIMIT.max), windowSeconds: UPLOAD_RATE_LIMIT.windowSeconds },
   };

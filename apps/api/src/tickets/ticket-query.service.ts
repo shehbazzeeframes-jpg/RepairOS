@@ -25,10 +25,12 @@ import {
 import { type Attachment, Prisma, type ScopedTx, TicketEventType, ticketSearchSql, type TicketEventDataByType } from '@repairos/db';
 import { ATTACHMENT_BATCH_WINDOW_SECONDS, type SignedFileUrl } from '@repairos/contracts';
 import { FileStorageService } from '../files/storage.service';
+import type { Role } from '@repairos/contracts';
 import type { Actor } from '../auth/auth-context';
 import { decodeKeyset, encodeKeyset } from '../common/cursor';
 import { notFound, validationFailed } from '../common/errors';
 import { localRange } from '../common/time';
+import { messageDtos } from '../notifications/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { loadShopInfo, type ShopInfo, statusMap, statusRefOf, ticketLink, ticketListItems, userRefs } from '../repair/read';
 
@@ -301,7 +303,7 @@ export class TicketQueryService {
         take: q.limit + 1,
       });
       const page = rows.slice(0, q.limit).reverse();
-      const items = await mapTimeline(tx, page, shop, actor.userId, now, (key) => this.storage.signedUrl(actor.shopId, key));
+      const items = await mapTimeline(tx, page, shop, actor.userId, now, (key) => this.storage.signedUrl(actor.shopId, key), actor.role);
       const oldest = page[0];
       return { items, olderCursor: rows.length > q.limit && oldest ? encodeKeyset([oldest.createdAt.toISOString(), oldest.id]) : null };
     });
@@ -345,6 +347,8 @@ export async function mapTimeline(
   now: Date,
   /** Signs a storage key (5-minute URL) for photo thumbnails; without it thumbnails are null. */
   sign?: (key: string) => Promise<SignedFileUrl>,
+  /** Sprint 3 B: the viewer's role (message actions on message items). */
+  viewerRole: Role | null = null,
 ): Promise<TicketTimelineItem[]> {
   const data = (r: EventRow) => (r.data ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
@@ -361,6 +365,9 @@ export async function mapTimeline(
     for (const k of ['ticketId', 'warrantyOfTicketId']) if (str(d[k])) ticketIds.add(str(d[k])!);
     for (const k of ['fromCustomerId', 'toCustomerId']) if (str(d[k])) customerIds.add(str(d[k])!);
   }
+  const messageIds = rows.filter((r) => r.type === 'message_sent' || r.type === 'message_received').map((r) => str(data(r).messageId)).filter((x): x is string => !!x);
+  const messageRows = messageIds.length ? await tx.message.findMany({ where: { id: { in: messageIds } } }) : [];
+  const messages = new Map((await messageDtos(tx, viewerRole ? { role: viewerRole } : null, messageRows)).map((m) => [m.id, m]));
   const [statuses, notes, tickets, customers] = await Promise.all([
     statusMap(tx),
     noteIds.size ? tx.ticketNote.findMany({ where: { id: { in: [...noteIds] } } }) : [],
@@ -452,6 +459,19 @@ export async function mapTimeline(
       }
       case 'passcode_deleted':
         out.push({ ...base, type: 'passcode_deleted', data: { reason: 'closed' } });
+        break;
+      // Sprint 3 B: messages render their CURRENT status (status updates add no timeline rows).
+      case 'message_sent':
+      case 'message_received': {
+        const id = str(d.messageId) ?? '';
+        out.push({ ...base, type: r.type, data: { messageId: id, message: messages.get(id) ?? null } } as TicketTimelineItem);
+        break;
+      }
+      case 'public_link_shared':
+        out.push({ ...base, type: 'public_link_shared', data: { via: d.via === 'MESSAGE' || d.via === 'PRINT' ? d.via : 'COPIED' } });
+        break;
+      case 'public_link_revoked':
+        out.push({ ...base, type: 'public_link_revoked', data: { reason: d.reason === 'customer_erased' ? 'customer_erased' : 'staff_reset' } });
         break;
       // ---------- Sprint 3 A ----------
       case 'attachment_added': {

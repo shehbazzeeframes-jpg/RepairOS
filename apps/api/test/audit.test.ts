@@ -119,6 +119,13 @@ beforeAll(async () => {
   const ps = (await a.get('/api/shop/print-settings').expect(200)).body;
   await a.patch('/api/shop/print-settings').send({ version: ps.version, receiptFooter: 'Thank you' }).expect(200); // shop.print_settings_updated
   await a.post('/api/shop/terms').send({ body: 'Audit terms v2' }).expect(201); // terms.published
+  // Sprint 3 phase B (messaging/public): 3 actions.
+  const ms = (await a.get('/api/shop/messaging-settings').expect(200)).body as { version: number };
+  await a.patch('/api/shop/messaging-settings').send({ version: ms.version, quietStart: '20:30' }).expect(200); // shop.messaging_settings_updated
+  await a.put('/api/notification-templates/general_update/SMS').send({ body: 'Hi {{customer.firstName}}, news on {{ticket.number}}: {{links.status}}' }).expect(200); // notification_template.updated
+  const t4 = await checkInNew(a, { firstName: 'Linda', lastName: 'Link' });
+  await a.post(`/api/tickets/${t4.id}/public-link/copy`).expect(200);
+  await a.post(`/api/tickets/${t4.id}/public-link/reset`).expect(200); // public_link.revoked
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -126,17 +133,17 @@ afterAll(async () => {
   await app?.close();
 });
 
-/** Sprint 3 phase A actions (pricing, lines, quotes, photos, printing). Phase B adds the 3 messaging actions here. */
-const SPRINT3A_AUDIT_ACTIONS = SPRINT3_AUDIT_ACTIONS.filter(
-  (x) => !['notification_template.updated', 'shop.messaging_settings_updated', 'public_link.revoked'].includes(x),
-);
-const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS];
+/** Sprint 3 actions: phase A (16) and phase B (3, messaging/public). */
+const SPRINT3_B_ACTIONS = ['notification_template.updated', 'shop.messaging_settings_updated', 'public_link.revoked'] as const;
+const SPRINT3A_AUDIT_ACTIONS = SPRINT3_AUDIT_ACTIONS.filter((x) => !(SPRINT3_B_ACTIONS as readonly string[]).includes(x));
+const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS, ...SPRINT3_B_ACTIONS];
 
-describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 16 Sprint 3 phase A) writes an audit event', () => {
-  it('covers all 50 written actions', () => {
+describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 19 Sprint 3) writes an audit event', () => {
+  it('covers all 53 actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(16);
-    expect(WRITTEN_ACTIONS).toHaveLength(50);
+    expect(WRITTEN_ACTIONS).toHaveLength(53);
+    expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS));
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
   });
 
@@ -192,7 +199,8 @@ describe('Sprint 2 audit rows (A12)', () => {
     expect(statusUpd).toMatchObject({ before: { name: 'Quality check', notifyCustomer: false }, after: { name: 'QC', notifyCustomer: true } });
     const groups = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}&actionGroup=customers`).expect(200)).body);
     expect(new Set(groups.items.map((i) => i.action))).toEqual(
-      new Set(['customer.archived', 'customer.restored', 'customer.exported', 'customer.erased', 'device.passcode_viewed', 'device.passcode_changed']),
+      // + Sprint 3 B: public_link.revoked is in the "Customers & privacy" group.
+      new Set(['customer.archived', 'customer.restored', 'customer.exported', 'customer.erased', 'device.passcode_viewed', 'device.passcode_changed', 'public_link.revoked']),
     );
   });
 });

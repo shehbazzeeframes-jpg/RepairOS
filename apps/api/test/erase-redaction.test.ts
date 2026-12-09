@@ -110,7 +110,8 @@ describe('H2 / A11-b: erase redacts identifiers in free text', () => {
     const phones = ['2122554321', '2122569876'];
     const relatedTicketRows = rows.filter((r) => r.row.includes(t.id));
     expect(relatedTicketRows.length).toBeGreaterThan(5);
-    expect(leaks(rows, words, phones)).toEqual([]);
+    const leaked = leaks(rows, words, phones);
+    expect(leaked, leaked.join("\n").slice(0, 2000)).toEqual([]);
     // A 5-digit postcode could collide with numbers elsewhere in the test database: check this shop's rows only.
     expect(leaks(rows.filter((r) => r.row.includes(owner.shopId)), ['10027'], [])).toEqual([]);
     // "Zelda" (weak alone) is gone from her own records…

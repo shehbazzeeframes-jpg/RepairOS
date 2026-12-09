@@ -33,6 +33,24 @@ import { StaffController } from './staff/staff.controller';
 import { StaffService } from './staff/staff.service';
 import { TimeclockController, TimeEntriesController, TimesheetsController } from './timeclock/timeclock.controller';
 import { TimeclockService } from './timeclock/timeclock.service';
+import { RateLimitStore } from './common/rate-limit-store';
+import { MessagingSettingsService } from './notifications/messaging-settings.service';
+import { MessagesController, NotificationSettingsController, TicketMessagesController } from './notifications/notifications.controller';
+import { MESSAGING_FETCH, NotifyService } from './notifications/notify.service';
+import { PublicController, WebhooksController } from './notifications/public.controller';
+import { PublicService } from './notifications/public.service';
+import { PublicTicketPort } from './notifications/public-ticket.port';
+import {
+  NotificationsCustomerMessagingData,
+  NotificationsPublicLinks,
+  NotificationsQuoteSendHooks,
+  QuoteSendPreviewService,
+  QuotesPublicTicketPort,
+} from './notifications/phase-a-bridge';
+import { CUSTOMER_MESSAGING_DATA } from './customers/customer-files.service';
+import { PUBLIC_LINKS, QUOTE_SEND_HOOKS } from './quotes/public-links';
+import { TicketMessagingService } from './notifications/ticket-messaging.service';
+import { WebhooksService } from './notifications/webhooks.service';
 import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
@@ -55,13 +73,26 @@ export const CONTROLLERS = [
   TicketExtrasController,
   SearchController,
   DevOutboxController,
+  // Sprint 3 B: messaging/public
+  NotificationSettingsController,
+  TicketMessagesController,
+  MessagesController,
+  PublicController,
+  WebhooksController,
   // Sprint 3 A: pricing, lines & quotes, attachments, printing
   ...SPRINT3A_CONTROLLERS,
 ];
 
+/** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
+export interface AppModuleOverrides {
+  publicTicketPort?: PublicTicketPort;
+  /** Mocked fetch for the Twilio adapters (tests never call providers). */
+  messagingFetch?: typeof fetch;
+}
+
 @Module({})
 export class AppModule {
-  static forRoot(config: AppConfig, logger: PinoLogger): DynamicModule {
+  static forRoot(config: AppConfig, logger: PinoLogger, overrides: AppModuleOverrides = {}): DynamicModule {
     return {
       module: AppModule,
       imports: [
@@ -93,7 +124,21 @@ export class AppModule {
         TicketsService,
         TicketQueryService,
         SearchService,
+        // Sprint 3 B: messaging/public
+        RateLimitStore,
+        { provide: MESSAGING_FETCH, useValue: overrides.messagingFetch ?? null },
+        NotifyService,
+        MessagingSettingsService,
+        TicketMessagingService,
+        overrides.publicTicketPort ? { provide: PublicTicketPort, useValue: overrides.publicTicketPort } : { provide: PublicTicketPort, useClass: QuotesPublicTicketPort },
+        PublicService,
+        WebhooksService,
         ...SPRINT3A_PROVIDERS,
+        // Sprint 3 B implementations of phase A's seams (registered after A's defaults, so these win).
+        { provide: PUBLIC_LINKS, useClass: NotificationsPublicLinks },
+        { provide: CUSTOMER_MESSAGING_DATA, useClass: NotificationsCustomerMessagingData },
+        { provide: QUOTE_SEND_HOOKS, useClass: NotificationsQuoteSendHooks },
+        QuoteSendPreviewService,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

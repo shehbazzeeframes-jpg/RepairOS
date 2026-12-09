@@ -28,6 +28,13 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       EMAIL_OUTBOX_DIR: TEST_OUTBOX_DIR,
       EMAIL_DELIVERY: 'sync',
       DEV_OUTBOX: '1',
+      MESSAGING_SMS_PROVIDER: 'outbox',
+      MESSAGING_WHATSAPP_PROVIDER: 'outbox',
+      MESSAGING_OUTBOX_DIR: TEST_OUTBOX_DIR,
+      MESSAGE_DISPATCH: 'sync',
+      RATE_LIMIT_PREFIX: `rl-test-${randomUUID()}`,
+      PUBLIC_WEBHOOK_BASE_URL: 'https://api.repairos.test',
+      RESEND_WEBHOOK_SECRET: `whsec_${Buffer.from('repairos-test-resend-webhook-secret').toString('base64')}`,
     }),
     ...overrides,
   };

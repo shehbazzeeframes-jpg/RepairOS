@@ -8,6 +8,7 @@ describe('maintenance jobs', () => {
     expect(upsertJobScheduler.mock.calls.map((c) => [c[0], c[2].name])).toEqual([
       ['daily-passcode-sweep', MAINTENANCE_JOBS.passcodeSweep],
       ['daily-idempotency-key-purge', MAINTENANCE_JOBS.idempotencyKeyPurge],
+      ['daily-webhook-event-purge', MAINTENANCE_JOBS.webhookEventPurge],
     ]);
     for (const s of MAINTENANCE_SCHEDULES) expect(s.pattern).toMatch(/^\d+ \d+ \* \* \*$/); // daily
     for (const c of upsertJobScheduler.mock.calls) expect(c[1]).toMatchObject({ tz: 'UTC' });

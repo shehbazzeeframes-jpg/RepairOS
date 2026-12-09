@@ -12,7 +12,8 @@ import { Prisma } from '@prisma/client';
 export const SHOP_MODEL = 'Shop';
 export const USER_MODEL = 'User';
 export const AUTH_MODELS = ['User', 'Session', 'Account', 'Verification'] as const;
-export const GLOBAL_MODELS: readonly string[] = [];
+/** Sprint 3 B: the fixed WhatsApp template library (read-only reference data, seeded by migration). */
+export const GLOBAL_MODELS: readonly string[] = ['WhatsAppTemplateLibrary'];
 
 export type ModelKind = 'tenant' | 'shop' | 'auth' | 'global';
 

@@ -260,6 +260,7 @@ export async function customerDetail(tx: ScopedTx, id: string): Promise<Customer
   const consent = currentConsent(
     events.map((e) => ({
       channel: e.channel,
+      purpose: e.purpose,
       state: e.state,
       source: e.source,
       createdAt: iso(e.createdAt),
@@ -421,6 +422,22 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
       termsVersionNumber: s.termsVersionId ? (sigTerms.get(s.termsVersionId) ?? null) : null,
       createdAt: iso(s.createdAt),
     })),
+    // Sprint 3 B: messaging flags and the public link
+    ...(await ticketMessagingFlags(tx, id)),
+  };
+}
+
+/** Sprint 3 B: "Customer updates" switch, "New reply" / "Message failed" badges, Copy/Reset status link. */
+export async function ticketMessagingFlags(tx: ScopedTx, ticketId: string) {
+  const [state, link] = await Promise.all([
+    tx.ticketNotificationState.findFirst({ where: { ticketId } }),
+    tx.publicTicketLink.findFirst({ where: { ticketId, purpose: 'STATUS', revokedAt: null }, select: { id: true } }),
+  ]);
+  return {
+    notificationsMuted: state?.muted ?? false,
+    hasUnreadReply: state?.hasUnreadReply ?? false,
+    lastMessageFailed: state?.lastMessageFailed ?? false,
+    hasPublicLink: link !== null,
   };
 }
 
@@ -429,14 +446,16 @@ export async function ticketListItems(tx: ScopedTx, ids: string[], shop: ShopInf
   if (ids.length === 0) return [];
   const tickets = await tx.ticket.findMany({ where: { id: { in: ids } } });
   const customerIds = [...new Set(tickets.map((t) => t.customerId))];
-  const [statuses, customers, phones, devices, issues, users] = await Promise.all([
+  const [statuses, customers, phones, devices, issues, users, states] = await Promise.all([
     statusMap(tx),
     tx.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, displayName: true, erasedAt: true } }),
     primaryPhones(tx, customerIds),
     tx.device.findMany({ where: { id: { in: [...new Set(tickets.map((t) => t.deviceId))] } }, select: { id: true, type: true, brand: true, model: true } }),
     tx.ticketIssue.findMany({ where: { ticketId: { in: ids } }, orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { ticketId: true, label: true } }),
     userRefs(tx, tickets.map((t) => t.assigneeUserId)),
+    tx.ticketNotificationState.findMany({ where: { ticketId: { in: ids } }, select: { ticketId: true, hasUnreadReply: true, lastMessageFailed: true } }),
   ]);
+  const stateBy = new Map(states.map((s) => [s.ticketId, s]));
   const byId = new Map(tickets.map((t) => [t.id, t]));
   const customerBy = new Map(customers.map((c) => [c.id, c]));
   const deviceBy = new Map(devices.map((d) => [d.id, d]));
@@ -469,6 +488,9 @@ export async function ticketListItems(tx: ScopedTx, ids: string[], shop: ShopInf
         closedAt: isoOrNull(t.closedAt),
         quoteTotal: t.quoteTotalMinor === null ? null : { amountMinor: t.quoteTotalMinor, currency: t.currency },
         quoteDeclined: t.quoteDeclinedAt !== null,
+        // Sprint 3 B badges
+        hasUnreadReply: stateBy.get(t.id)?.hasUnreadReply ?? false,
+        lastMessageFailed: stateBy.get(t.id)?.lastMessageFailed ?? false,
       };
     });
 }

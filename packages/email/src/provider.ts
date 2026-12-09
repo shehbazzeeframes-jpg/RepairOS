@@ -5,6 +5,13 @@ export interface EmailMessage {
   html: string;
   text: string;
   replyTo?: string;
+  /**
+   * Sender display name ("FixIt via RepairOS"); the address stays the configured EMAIL_FROM address (Sprint 3
+   * customer notifications, §6.1).
+   */
+  fromName?: string;
+  /** Extra headers, e.g. `List-Unsubscribe` + `List-Unsubscribe-Post` (RFC 8058) on customer notifications. */
+  headers?: Record<string, string>;
 }
 
 export interface SendResult {

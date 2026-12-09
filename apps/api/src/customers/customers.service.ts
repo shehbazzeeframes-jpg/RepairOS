@@ -30,6 +30,7 @@ import {
   type CustomerKind,
 } from '@repairos/contracts';
 import { eraseCustomer, EraseCustomerError, Prisma, type ScopedTx, customerSearchSql } from '@repairos/db';
+import { eraseCustomerMessaging } from '@repairos/notifications';
 import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { decodeKeyset, encodeKeyset } from '../common/cursor';
@@ -39,7 +40,7 @@ import { ZodValidationPipe } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { customerDetail, loadShopInfo, nameRef, primaryPhones, type ShopInfo, userRefs } from '../repair/read';
 import { CustomerFilesService } from './customer-files.service';
-import { appendConsentEvents, consentColumns, insertCustomer, insertPhones } from './customer-write';
+import { appendConsentEvents, appendServiceOptOutEvents, consentColumns, insertCustomer, insertPhones } from './customer-write';
 
 interface ListRow {
   id: string;
@@ -250,6 +251,8 @@ export class CustomersService {
       const shop = await loadShopInfo(tx);
       const data = new ZodValidationPipe(createCustomerSchema(shop.country)).transform(body ?? {});
       const id = await insertCustomer(tx, actor.shopId, actor.userId, data);
+      // Sprint 3 B (OP1.6): service opt-outs set on the form get their SERVICE consent history.
+      await appendServiceOptOutEvents(tx, actor.shopId, id, actor.userId, { serviceOptOutSms: false, serviceOptOutEmail: false, serviceOptOutWhatsapp: false }, data);
       return customerDetail(tx, id);
     });
   }
@@ -305,9 +308,13 @@ export class CustomersService {
         consentData = consentColumns(changes, at);
       }
 
+      // Sprint 3 B: opt-out changes on the form append SERVICE consent events (OP1.6); a changed email is no longer
+      // the one that bounced (§6.6.4).
+      await appendServiceOptOutEvents(tx, actor.shopId, id, actor.userId, c, merged);
+      const emailChanged = (merged.email ?? null) !== (c.email ?? null);
       const updated = await tx.customer.updateMany({
         where: { id, version: input.version },
-        data: { ...merged, displayName: customerDisplayName(merged), version: { increment: 1 }, ...consentData },
+        data: { ...merged, displayName: customerDisplayName(merged), version: { increment: 1 }, ...consentData, ...(emailChanged ? { emailBouncedAt: null } : {}) },
       });
       if (updated.count !== 1) throw new ApiException(409, 'STALE_RECORD', STALE_CUSTOMER_MESSAGE);
       return customerDetail(tx, id);
@@ -518,6 +525,8 @@ export class CustomersService {
   async erase(actor: Actor, id: string, input: { deleteAllPhotos?: boolean } = {}): Promise<EraseCustomerResponse> {
     return this.db(actor).tx(async (tx) => {
       await this.liveCustomer(tx, id);
+      // Sprint 3 B: the phones the customer had, to redact inbound messages from them after the erase.
+      const formerPhones = (await tx.customerPhone.findMany({ where: { customerId: id }, select: { e164: true } })).map((p) => p.e164);
       let counts;
       try {
         counts = await eraseCustomer(tx, id);
@@ -527,6 +536,11 @@ export class CustomersService {
           throw notFound();
         }
         throw err;
+      }
+      // Sprint 3 B (B17): message addresses/bodies → "[erased]", pending messages skipped, public links revoked.
+      const messaging = await eraseCustomerMessaging(tx, actor.shopId, id, formerPhones, actor.userId);
+      for (const ticketId of messaging.revokedTicketIds) {
+        await writeAudit(tx, { shopId: actor.shopId, actorUserId: actor.userId, action: 'public_link.revoked', entityId: ticketId, after: { reason: 'customer_erased' } });
       }
       const files = await this.files.erase(tx, actor, id, input.deleteAllPhotos ?? false);
       const notesKept = await tx.ticketNote.count({ where: { ticket: { customerId: id } } });
@@ -560,6 +574,8 @@ export class CustomersService {
           photosDeleted: files.photosDeleted,
           photosKept: files.photosKept,
           quoteDecisionsRedacted: files.quoteDecisionsRedacted,
+          messagesRedacted: messaging.messagesRedacted,
+          publicLinksRevoked: messaging.publicLinksRevoked,
         },
       };
     });
@@ -578,7 +594,7 @@ export class CustomersService {
   private async effectiveChanges(tx: ScopedTx, id: string, changes: ConsentChange[]): Promise<ConsentChange[]> {
     const events = await tx.customerConsentEvent.findMany({ where: { customerId: id } });
     const current = currentConsent(
-      events.map((e) => ({ channel: e.channel, state: e.state, source: e.source, createdAt: e.createdAt.toISOString(), recordedBy: null })),
+      events.map((e) => ({ channel: e.channel, purpose: e.purpose, state: e.state, source: e.source, createdAt: e.createdAt.toISOString(), recordedBy: null })),
     );
     return effectiveConsentChanges(current, changes);
   }

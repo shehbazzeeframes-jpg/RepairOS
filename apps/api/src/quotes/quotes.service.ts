@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   type AddTicketItemInput,
   canDecideRevision,
@@ -44,7 +44,7 @@ import {
   staleQuote,
   stripUndef,
 } from './lines';
-import { PUBLIC_LINKS, type PublicLinkProvider, fallbackApprovalUrl } from './public-links';
+import { PUBLIC_LINKS, type PublicLinkProvider, QUOTE_SEND_HOOKS, type QuoteSendHooks, fallbackApprovalUrl } from './public-links';
 import { quoteSummary, revisionDtos, snapshotLine, ticketItems, totalsOf } from './quote-read';
 
 export type AddItemData = ReturnType<typeof import('@repairos/contracts').AddTicketItemInput.parse>;
@@ -74,6 +74,7 @@ export class QuotesService {
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(AttachmentsService) private readonly attachments: AttachmentsService,
     @Inject(PUBLIC_LINKS) private readonly links: PublicLinkProvider,
+    @Optional() @Inject(QUOTE_SEND_HOOKS) private readonly sendHooks?: QuoteSendHooks,
   ) {}
 
   private db(actor: Actor) {
@@ -314,6 +315,61 @@ export class QuotesService {
     return t;
   }
 
+  /**
+   * Sprint 3 B (public page, QA2): the lock order of a quote decision (statuses → customer → ticket) for a decision by
+   * link, inside the caller's transaction. Returns the locked ticket.
+   */
+  async lockForLinkDecision(tx: ScopedTx, ticketId: string, decision: 'APPROVED' | 'DECLINED'): Promise<Ticket> {
+    const settings = await this.quoteSettingsRow(tx);
+    const event = decision === 'APPROVED' ? 'approved' : 'declined';
+    return this.lockForQuote(tx, ticketId, (row) => quoteStatusTarget(event, { statusId: row.statusId, statusCategory: row.statusCategory as StatusCategory }, settings));
+  }
+
+  /**
+   * Sprint 3 B: records the customer's decision by link (channel LINK, via, typed name, reason, IP, user agent; no actor)
+   * exactly like a staff decision: revision state, declined badge, `approval_decided`, status rule (QA2.4).
+   */
+  async applyLinkDecision(
+    tx: ScopedTx,
+    shopId: string,
+    t: Ticket,
+    input: { revisionId: string; decision: 'APPROVED' | 'DECLINED'; signerName: string | null; reason: string | null; ip: string | null; userAgent: string | null; via: string | null },
+    now: Date,
+  ): Promise<string | null> {
+    const rev = await tx.quoteRevision.findFirstOrThrow({ where: { id: input.revisionId, ticketId: t.id } });
+    await tx.quoteDecision.create({
+      data: {
+        shopId,
+        ticketId: t.id,
+        revisionId: rev.id,
+        decision: input.decision,
+        channel: 'LINK',
+        via: input.via,
+        signerName: input.signerName,
+        reason: input.reason,
+        ip: input.ip,
+        userAgent: input.userAgent,
+        recordedByUserId: null,
+        createdAt: now,
+      },
+    });
+    await tx.quoteRevision.update({ where: { id: rev.id }, data: { state: input.decision } });
+    await tx.ticket.update({ where: { id: t.id }, data: { quoteDeclinedAt: input.decision === 'DECLINED' ? now : null } });
+    await tx.ticketEvent.create({
+      data: {
+        shopId,
+        ticketId: t.id,
+        actorUserId: null,
+        type: 'approval_decided',
+        data: { revisionId: rev.id, revisionNumber: rev.number, decision: input.decision, channel: 'LINK', via: input.via, reason: input.reason, signerName: input.signerName },
+        createdAt: now,
+      },
+    });
+    const settings = await this.quoteSettingsRow(tx);
+    const target = quoteStatusTarget(input.decision === 'APPROVED' ? 'approved' : 'declined', { statusId: t.statusId, statusCategory: t.statusCategory as StatusCategory }, settings);
+    return this.systemMove(tx, { shopId } as Actor, t, target, input.decision === 'APPROVED' ? 'quote_approved' : 'quote_declined', now);
+  }
+
   /** Moves the ticket into `targetId` as a SYSTEM change (actor null) with `reason`. */
   private async systemMove(tx: ScopedTx, actor: Actor, t: Ticket, targetId: string | null, reason: 'quote_sent' | 'quote_approved' | 'quote_declined', now: Date): Promise<string | null> {
     const target = await this.usableTarget(tx, targetId);
@@ -362,6 +418,7 @@ export class QuotesService {
    * `sendAt`) + the "quote sent" status move. Needs `source = lines` and a total > 0 (409 QUOTE_EMPTY).
    */
   async send(actor: Actor, ticketId: string, input: SendQuoteData, now = new Date()): Promise<SendQuoteResponse> {
+    await this.sendHooks?.beforeSend(actor, ticketId, input);
     const result = await this.db(actor)
       .tx(async (tx) => {
         const settings = await this.quoteSettingsRow(tx);
@@ -396,8 +453,10 @@ export class QuotesService {
         return { revision: revision!, movedToStatusId, approvalUrl: url ?? fallbackApprovalUrl(this.config.appUrl, ticketId) };
       })
       .catch(mapStatusRace);
+    await this.sendHooks?.afterSend(actor.shopId, ticketId);
     const items = await this.db(actor).tx((tx) => this.itemsResponse(tx, actor, ticketId, now));
-    return { ...result, messageId: null, items };
+    const latest = await this.db(actor).client.quoteRevision.findFirst({ where: { id: result.revision.id }, select: { messageId: true } });
+    return { ...result, messageId: latest?.messageId ?? null, items };
   }
 
   /** QA3: phone / in-person decision (optionally first creating a revision from the current lines). */

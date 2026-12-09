@@ -1,0 +1,71 @@
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Redis } from 'ioredis';
+import { CONFIG, type AppConfig } from '../config';
+import { ApiException } from './errors';
+
+/**
+ * Shared fixed-window rate limits in Redis (story SEC2, backlog B32): counters live in Redis so every API instance
+ * sees the same counts. Keys: `{prefix}:{name}:{subject}`; INCR + EXPIRE in one MULTI.
+ *
+ * Redis down → the request is allowed and a warning is logged (availability over a soft limit); the webhook and
+ * token checks that protect data do not depend on it.
+ */
+@Injectable()
+export class RateLimitStore implements OnModuleDestroy {
+  private readonly redis: Redis;
+  private readonly logger = new Logger('RateLimit');
+  private readonly prefix: string;
+
+  constructor(@Inject(CONFIG) config: AppConfig) {
+    this.redis = new Redis(config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1, enableOfflineQueue: true, connectTimeout: 2000 });
+    this.redis.on('error', () => undefined);
+    this.prefix = config.rateLimitPrefix;
+  }
+
+  /** Counts one hit; returns whether it is within `max` per `windowSeconds` and the seconds until the window resets. */
+  async hit(name: string, subject: string, max: number, windowSeconds: number): Promise<{ allowed: boolean; retryAfter: number; count: number }> {
+    const key = `${this.prefix}:${name}:${subject}`;
+    try {
+      const res = await this.redis.multi().incr(key).expire(key, windowSeconds, 'NX').ttl(key).exec();
+      const count = Number(res?.[0]?.[1] ?? 0);
+      const ttl = Number(res?.[2]?.[1] ?? windowSeconds);
+      return { allowed: count <= max, retryAfter: ttl > 0 ? ttl : windowSeconds, count };
+    } catch (err) {
+      this.logger.warn(`Rate limit store unavailable (${err instanceof Error ? err.message : String(err)}); allowing the request`);
+      return { allowed: true, retryAfter: 0, count: 0 };
+    }
+  }
+
+  /** Remaining block time (seconds) of `subject` under `name`, 0 when not blocked. */
+  async blockedFor(name: string, subject: string): Promise<number> {
+    try {
+      const ttl = await this.redis.ttl(`${this.prefix}:block:${name}:${subject}`);
+      return ttl > 0 ? ttl : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  async block(name: string, subject: string, seconds: number): Promise<void> {
+    try {
+      await this.redis.set(`${this.prefix}:block:${name}:${subject}`, '1', 'EX', seconds);
+    } catch {
+      // best effort
+    }
+  }
+
+  /** Throws 429 RATE_LIMITED with Retry-After when over the limit. */
+  async enforce(res: { setHeader(name: string, value: string): unknown }, name: string, subject: string, max: number, windowSeconds: number, message = 'Too many requests, try again in a minute'): Promise<void> {
+    const r = await this.hit(name, subject, max, windowSeconds);
+    if (!r.allowed) throw tooMany(res, r.retryAfter, message);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.redis.disconnect();
+  }
+}
+
+export function tooMany(res: { setHeader(name: string, value: string): unknown }, retryAfter: number, message = 'Too many requests, try again in a minute'): ApiException {
+  res.setHeader('Retry-After', String(Math.max(1, retryAfter)));
+  return new ApiException(429, 'RATE_LIMITED', message);
+}

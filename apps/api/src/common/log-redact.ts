@@ -7,8 +7,13 @@
 
 export const REDACTED = '[REDACTED]';
 
-/** Path prefixes whose next segment is a secret token. */
-const TOKEN_PATH = /(\/api\/invites\/|\/api\/auth\/reset-password\/|\/invite\/)[^/?#\s]+/g;
+/**
+ * Path prefixes whose next segment is a secret token. Sprint 3 (SEC1.6): public status links (`/s/<token>`,
+ * `/api/public/s/<token>`), email unsubscribe (`/u/<token>`, `/api/public/unsubscribe/<token>`) and the per-shop
+ * webhook key (`/api/webhooks/twilio/<key>`).
+ */
+const TOKEN_PATH =
+  /(\/api\/invites\/|\/api\/auth\/reset-password\/|\/invite\/|\/api\/public\/s\/|\/api\/public\/unsubscribe\/|\/api\/webhooks\/twilio\/|(?<![\w-])\/s\/|(?<![\w-])\/u\/)[^/?#\s]+/g;
 /** `token=…` in a query string; Sprint 3: `sig=…` of signed file URLs (local storage adapter). */
 const TOKEN_QUERY = /([?&](?:token|resetToken|sig)=)[^&#\s]*/gi;
 
@@ -19,7 +24,7 @@ export function redactSecrets(text: string): string {
 
 /** True for request URLs that carry a token in their path (their params/query are dropped from logs). */
 export function isTokenUrl(url: string): boolean {
-  return /^\/api\/(invites\/[^/?#]+|auth\/reset-password\/[^/?#]+)/.test(url);
+  return /^\/api\/(invites\/[^/?#]+|auth\/reset-password\/[^/?#]+|public\/(s|unsubscribe)\/[^/?#]+|webhooks\/twilio\/[^/?#]+)/.test(url);
 }
 
 /** Headers never logged: `referer` holds the page URL, which can carry a token. */

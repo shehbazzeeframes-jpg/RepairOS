@@ -18,6 +18,7 @@ export interface OutboxItem {
 interface OutboxFile extends OutboxItem {
   from: string;
   replyTo: string | null;
+  headers?: Record<string, string>;
 }
 
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -61,8 +62,9 @@ export class OutboxEmailProvider implements EmailProvider {
       text: message.text,
       html: message.html,
       createdAt: now.toISOString(),
-      from: this.from,
+      from: message.fromName ? `${message.fromName} <${/<([^>]+)>/.exec(this.from)?.[1] ?? this.from}>` : this.from,
       replyTo: message.replyTo ?? null,
+      ...(message.headers ? { headers: message.headers } : {}),
     };
     await writeFile(join(this.dir, `${id}.json`), JSON.stringify(file, null, 2), { encoding: 'utf8', mode: 0o600 });
     return { id };

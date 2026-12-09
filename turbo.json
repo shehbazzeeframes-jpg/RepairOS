@@ -52,13 +52,43 @@
     "S3_ENDPOINT",
     "S3_REGION",
     "S3_FORCE_PATH_STYLE",
-    "PLAYWRIGHT_BROWSERS_PATH"
+    "PLAYWRIGHT_BROWSERS_PATH",
+    "PUBLIC_WEBHOOK_BASE_URL",
+    "RESEND_WEBHOOK_SECRET",
+    "SMS_SEGMENTS_PLAN",
+    "SMS_SEGMENTS_TRIAL",
+    "MESSAGE_DISPATCH",
+    "RATE_LIMIT_PREFIX"
   ],
   "tasks": {
-    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**", "!.next/cache/**"] },
-    "dev": { "cache": false, "persistent": true },
-    "lint": { "dependsOn": ["^build"] },
-    "typecheck": { "dependsOn": ["^build"] },
-    "test": { "dependsOn": ["^build"] }
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        "dist/**",
+        ".next/**",
+        "!.next/cache/**"
+      ]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "typecheck": {
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "test": {
+      "dependsOn": [
+        "^build"
+      ]
+    }
   }
 }

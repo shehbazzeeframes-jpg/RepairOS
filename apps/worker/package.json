@@ -14,6 +14,8 @@
   "dependencies": {
     "@repairos/contracts": "workspace:*",
     "@repairos/db": "workspace:*",
+    "@repairos/messaging": "workspace:*",
+    "@repairos/notifications": "workspace:*",
     "@repairos/email": "workspace:*",
     "@repairos/storage": "workspace:*",
     "bullmq": "^5.34.0",

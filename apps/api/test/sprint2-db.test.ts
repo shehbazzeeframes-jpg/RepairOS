@@ -326,7 +326,8 @@ describe('erase (A11 + tech lead clarification)', () => {
     const counts = await edb().tx((tx) => eraseCustomer(tx, r.customerId));
     expect(counts).toEqual({ phones: 2, consentEvents: 1, devices: 1, tickets: 1, auditRowsRedacted: 3, textRowsRedacted: expect.any(Number) });
 
-    expect(await findAnywhere(values)).toEqual([]);
+    const leftover = await findAnywhere(values);
+    expect(leftover, JSON.stringify(leftover)).toEqual([]);
 
     const customer = await adminDb.customer.findUniqueOrThrow({ where: { id: r.customerId } });
     expect(customer).toMatchObject({
@@ -407,6 +408,11 @@ describe('FIELD_ENCRYPTION_KEY startup check', () => {
     S3_ACCESS_KEY_ID: 'key',
     S3_SECRET_ACCESS_KEY: 'secret',
     R2_ACCOUNT_ID: 'account',
+    // Sprint 3 B production requirements (not under test here).
+    PUBLIC_WEBHOOK_BASE_URL: 'https://api.repairos.example',
+    RESEND_WEBHOOK_SECRET: 'whsec_dGVzdA==',
+    MESSAGING_SMS_PROVIDER: 'none',
+    MESSAGING_WHATSAPP_PROVIDER: 'none',
   };
   const key = randomBytes(32).toString('base64');
 

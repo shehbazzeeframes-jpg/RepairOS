@@ -3,6 +3,7 @@ export * from './outbox';
 export * from './twilio';
 export * from './meta-whatsapp';
 export * from './webhook-security';
+export * from './resend-webhook';
 export * from './segments';
 export * from './keywords';
 export * from './template';

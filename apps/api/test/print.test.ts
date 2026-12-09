@@ -64,7 +64,8 @@ describe('print data (PR1, PR2, B20)', () => {
     expect(r.quote.lines.map((l) => l.totalMinor)).toEqual(lines.items.map((l) => l.totalMinor));
     expect(r.terms).toMatchObject({ id: terms.id, number: terms.number });
     expect(r.signature).toMatchObject({ signerName: 'Ali Khan', termsVersionNumber: terms.number });
-    expect(r.statusUrl).toBeNull(); // the public link arrives with the messaging side (phase B)
+    // Phase B provides the public link: the receipt QR points at /s/{token}?v=p.
+    expect(r.statusUrl).toMatch(/^http:\/\/localhost:3000\/s\/[A-Za-z0-9_-]{22}\?v=p$/);
     expect(r.settings.paperSize).toBe('LETTER');
   });
 

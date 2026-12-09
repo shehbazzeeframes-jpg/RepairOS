@@ -56,3 +56,7 @@ Tests: `apps/api/test/maintenance.test.ts`, `apps/worker/src/maintenance-jobs.te
 ### Messaging go-live: buy numbers and register WhatsApp senders (launch, needs product-owner approval)
 *Source: Sprint 3 decisions B21–B24.*
 Costs money and needs outside registration with lead time: Twilio account and per-shop subaccounts, a US toll-free number with verification, UK mobile numbers, WhatsApp sender registration and Meta template approval. Until then messaging runs in outbox mode, and shops use email plus WhatsApp click-to-chat.
+
+### Audit SQL functions for the TIMESTAMP(3) vs CURRENT_TIMESTAMP rounding trap (Sprint 3 review)
+*Source: storage clean-up flake root cause.*
+`TIMESTAMP(3)` columns round to the nearest millisecond, while `CURRENT_TIMESTAMP` keeps microseconds for the whole transaction, so a row written with `CURRENT_TIMESTAMP` can compare as "in the future" within the same transaction. Fixed in `app_due_storage_cleanup`/`app_finish_storage_cleanup`; the Sprint 3 code review must check every other SQL function and query that writes and then compares such timestamps in one transaction.

@@ -6,7 +6,20 @@ Like Sprints 1–2, the suite drives a **production build** of the web app again
 
 ## Summary
 
-RESULTS_TABLE
+| Area | Spec | Tests | Pass | Expected fail |
+| --- | --- | --- | --- | --- |
+| Price list: create/edit/archive (UI), duplicates, search/ranking, CSV import with row errors + error CSV, export (BOM, formula injection), per role, parts (§1, §2.2) | `23-price-list` | 8 | 8 | 0 |
+| Quote lines: picker + included parts, quantity, override/discount per role, US/UK/PK totals by hand, lock after Collected/reopen, out of date, estimate → line, check-in lines (§2.1–2.2) | `24-quote-lines` | 8 | 8 | 0 |
+| Quote approval end to end: SMS → outbox link → phone approve, decline, superseded/idempotent/CSRF, phone approval (§2.3) | `25-quote-approval` | 4 | 4 | 0 |
+| Photos: staged + ticket upload, EXIF/GPS stripped on disk and served, type sniffing, 20 limit, visibility on the public page, delete rules, signed URL tamper/expiry (§3) | `26-photos` | 6 | 6 | 0 |
+| Signature, receipt/label printing, print log, Print menu, scan anywhere (§4, §5) | `27-signature-print-scan` | 8 | 6 | 2 (BUG-01, BUG-02) |
+| Notifications: grace delay, revert, quiet hours, STOP via signed webhook, HELP, manual send + segments, PK click-to-chat, quota, email unsubscribe (§6) | `28-notifications` | 5 | 5 | 0 |
+| Public page privacy/headers/rate limits/reset/expiry, export ZIP + erase, role screens, tenant isolation (§6.10, §7, PH6) | `29-public-privacy-isolation` | 6 | 6 | 0 |
+| Edge cases: identical totals on ticket/receipt/public page, expired quote, status rules, templates + segment counts, START/replies/unmatched, first-SMS STOP notice, international SMS, PK tax IDs, stale tab, decision rate limit | `30-sprint3-edges` | 8 | 8 | 0 |
+| axe on every new page/dialog and the public page at 390; layout 1024/1440 | `31-a11y-layout-s3` | 4 | 4 | 0 |
+| **Sprint 3 total** | | **57** | **55** | **2** |
+
+Known bugs are marked `test.fail(true, 'BUG-xx …')`; the suite stays green while they are present and Playwright reports "expected to fail but passed" once fixed (remove the marker then).
 
 **No blockers, no major bugs.** Pricing (all three markets, hand-calculated), the quote approval loop over SMS, photo metadata stripping, the public page's privacy and security headers, webhook signatures, opt-out, quiet hours, quota, export/erase and tenant isolation all hold on the real stack. The bugs are print-content gaps (BUG-01, BUG-02).
 
@@ -37,11 +50,35 @@ Prerequisites: local Postgres and Redis, Chromium from `PLAYWRIGHT_BROWSERS_PATH
 
 ## Bugs (ranked)
 
-BUGS
+### BUG-01: The intake receipt misses four PR1.3 items: "– not a tax invoice", the terms version number, the QR code and "Quote to follow" (minor)
+
+PR1.3 lists the receipt content in order: title "Repair intake receipt – not a tax invoice"; … **quote** (lines + totals, or "Estimate (approximate) $X", or **"Quote to follow"**); **terms & conditions (current version, version number printed)**; …; **QR code** to the public status page with "Track your repair" (if the public page is on; `showQrCode` default on).
+
+- **Steps:** fresh US shop, check in a ticket with no lines and no estimate → Print → Intake receipt (Letter or Thermal).
+- **Expected:** title says "not a tax invoice"; the terms heading shows "version 1"; a QR code next to "Track your repair"; a "Quote to follow" line.
+- **Actual:** title "REPAIR INTAKE RECEIPT"; terms heading "TERMS AND CONDITIONS" with no version (the version is only shown in the customer signing view); no QR code (`packages/print/src/types.ts` documents `statusUrl` as "printed as text (no QR code yet)" and only the barcode SVG is rendered); no quote block at all when the ticket has no quote (`apps/web/src/lib/print-mapping.ts` `quoteFor`: "none → no quote block"). The `showQrCode` setting therefore has no effect. With lines or an estimate the quote block is printed correctly.
+- **Why it matters:** the "not a tax invoice" wording keeps the receipt from being mistaken for a VAT/sales-tax invoice (UK/PK), and the version number ties the customer's signature to the exact terms (SG1.3); the QR code is the main way a walk-in customer finds the status page.
+- **Evidence:** `PR-01b` in `e2e/real/27-signature-print-scan.real.ts` (expected fail; annotation lists the four problems). Screenshot `docs/qa/sprint3/bug-01-receipt-letter.png`; thermal `pr-01-receipt-thermal.png`.
+- **Fix area:** `@repairos/print` receipt template (title, terms version, QR via `bwip-js` as ARCHITECTURE.md says) and `print-mapping.ts` (`quoteFor` none → "Quote to follow", pass `terms.number` and `showQrCode`).
+
+### BUG-02: The device label has no "Urgent" marker for urgent tickets (minor)
+
+PR2.1: the label prints ticket number, barcode, first name + last initial, device, due date, **"Urgent marker if urgent"**.
+
+- **Steps:** check in with priority Urgent → Print → Device label.
+- **Expected:** an "Urgent" mark on the label (technicians pick urgent devices from the shelf).
+- **Actual:** no marker. `print-data` carries `ticket.priority: "URGENT"`, but `labelInput()` in `apps/web/src/lib/print-mapping.ts` doesn't pass it and `DeviceLabelInput` in `packages/print` has no priority field.
+- **Evidence:** `PR-02b` (expected fail). Screenshot `docs/qa/sprint3/bug-02-label-urgent-ticket-no-marker.png`.
 
 ## Observations (not filed)
 
-OBSERVATIONS
+- **Automatic messages are planned by the worker, not in the request.** A status change writes `status_changed` with `notifyPending`; the worker's scheduler tick (15 s) creates the PLANNED message with `createdAt`/`scheduledFor` back-dated to the event. So a message can be invisible in `GET /tickets/:id/messages` for up to 15 s after the change. Sends still respect the 60 s grace delay measured from the change (NT-01 asserts ≥ 59 s). Fine, but the staff UI can't show "Notifies customer at …" until the tick.
+- **Reverted status message is skipped at send time**, not immediately: B's Ready message stays PLANNED until its due time, then becomes SKIPPED (STATUS_CHANGED). Outcome as specified.
+- **"Send updated quote" after an approval with no change.** Once Q1 is approved and nothing changed, the Quote panel header button reads "Send updated quote" (QAP-01 screenshot `qap-01-ticket-after-approval.png`). R15 says the label changes when the quote is out of date; here it isn't. Cosmetic, not filed.
+- **Receipt default format.** US full page is Letter as B19 says, but the shop default receipt format is Thermal 80 mm, so Print → Intake receipt opens the thermal layout until the browser remembers Letter. Matches the seeded `defaultReceiptFormat: THERMAL_80` (contracts), noted because PR-01 first assumed full page.
+- **Export file paths** in the ZIP use the ticket number (`files/T-1001/<id>.jpg`); stored object keys don't (PH4.5), which is the rule that matters.
+- **Truncation:** at 1024 the Notifications → Channels page ellipsises "Not connected yet" (tooltip present). Nothing at 1440. No horizontal page scroll anywhere; axe: no violations on any Sprint 3 page or dialog, nor on the public page at 390.
+- **Quota UI:** after the allowance is used, compose reports `ALLOWANCE_USED_UP` with `overflowRemaining`; the manual 409 SMS_QUOTA_EXCEEDED comes once the overflow is used (NT-04).
 
 ## Known gaps (scheduled; not re-reported)
 
@@ -163,13 +200,22 @@ Legend: ✅ pass · ❌ bug (test marked `test.fail`) · ➖ not tested here (re
 ### Accessibility and layout (DoD)
 | Check | Spec | Result |
 |---|---|---|
-| axe WCAG 2.1 A/AA on Price list (services, parts, New service, Import), Receipts & printing, Notifications (6 tabs), ticket detail with Quote/Photos/Signatures, Send quote, Send update, Record approval, Print menu, receipt and label preview, check-in | A11Y-S3 | AXE_STAFF |
+| axe WCAG 2.1 A/AA on Price list (services, parts, New service, Import), Receipts & printing, Notifications (6 tabs), ticket detail with Quote/Photos/Signatures, Send quote, Send update, Record approval, Print menu, receipt and label preview, check-in | A11Y-S3 | ✅ no violations |
 | axe on the public page at 390 px (pending quote, approve form open, invalid link); no horizontal scroll at 390 and 1024 | A11Y-S3-public | ✅ no violations |
-| 1024 and 1440: no horizontal page scroll on the pages and dialogs above; ellipsised text listed | LAYOUT-S3-1024/1440 | LAYOUT |
+| 1024 and 1440: no horizontal page scroll on the pages and dialogs above; ellipsised text listed | LAYOUT-S3-1024/1440 | ✅ no horizontal scroll; 1024: "Not connected yet" ellipsised on Notifications → Channels (tooltip) |
 
 ## Full real suite (Sprints 1–3)
 
-FULLRUN
+Final run (fresh reset, `REAL_API_LOG` set): **182 tests, all as expected** (180 pass, 2 expected failures BUG-01/BUG-02) in 12.0 min: 125 Sprint 1–2 tests + 57 Sprint 3 tests.
+
+The first full run had 6 Sprint 1–2 failures (+2 not run after CAP-01 in its serial block). **None is a product regression**; five were test assumptions that Sprint 3 legitimately changed, one was my environment. Test-only updates, as in Sprint 2:
+
+| Test | Cause | Change |
+|---|---|---|
+| `PC-05`, `CU-07`, `CU-07b` | Export is now a ZIP (PH6, B17) with `customer.json` (pretty-printed) and `files/`; the tests read the response as JSON text / expected `.json` | Read `customer.json` from the ZIP (`customerJsonFromExport` in `support/sprint3.ts`); expect `customer-<id>-<date>.zip`. `CU-07b` (internal notes in the export, A11-c) passes. |
+| `TZ-01` | Hard-coded due dates Sun/Mon 6–7 Dec 2026 are now in the past (400 "Due date can't be in the past") | Use the next Sunday/Monday |
+| `LAYOUT-S2-1024` | Expected the activity rail to the right at 1024; Sprint 3 moved the two-column breakpoint to 1280 (screens §18) | Check the right-hand rail only at ≥ 1280 |
+| `CAP-01` | My `.env` had `SHOP_OWNED_LIMIT=50`; the test expects the default 3 | Removed the override (not needed by Sprint 3 specs); passes |
 
 ## What wasn't tested, and why
 

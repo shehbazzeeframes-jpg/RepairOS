@@ -17,6 +17,7 @@
     "@heroicons/react": "^2.2.0",
     "@hookform/resolvers": "^5.9.2",
     "@repairos/contracts": "workspace:*",
+    "@repairos/print": "workspace:*",
     "@stylexjs/stylex": "^0.19.2",
     "@tanstack/react-query": "^5.108.4",
     "better-auth": "^1.7.28",

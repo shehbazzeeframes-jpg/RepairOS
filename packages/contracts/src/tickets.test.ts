@@ -271,10 +271,10 @@ describe('Sprint 3 phase A fields (pricing, photos, signatures)', () => {
     expect(optionalOf(TicketDetail.shape, ['pricesIncludeTax', 'quote', 'photoCount', 'signatures'])).toHaveLength(4);
     expect(optionalOf(TicketDetailSprint3.shape, ['notificationsMuted', 'hasUnreadReply', 'lastMessageFailed', 'hasPublicLink'])).toHaveLength(4);
   });
-  it('EraseCustomerResponse counts: files and decisions required; messages and links optional until phase B', () => {
-    const counts = EraseCustomerResponse.shape.counts.shape;
-    expect(optionalOf(counts, ['signaturesDeleted', 'photosDeleted', 'photosKept', 'quoteDecisionsRedacted'])).toEqual([]);
-    expect(optionalOf(counts, ['messagesRedacted', 'publicLinksRevoked'])).toHaveLength(2);
+  it('EraseCustomerResponse has the file/decision counts (sent by the API) and the phase B counts', () => {
+    expect(Object.keys(EraseCustomerResponse.shape.counts.shape)).toEqual(
+      expect.arrayContaining(['signaturesDeleted', 'photosDeleted', 'photosKept', 'quoteDecisionsRedacted', 'messagesRedacted', 'publicLinksRevoked']),
+    );
   });
   it('list item and check-in context fields exist (sent by the API, optional for the e2e fixtures)', () => {
     expect(Object.keys(TicketListItem.shape)).toEqual(expect.arrayContaining(['quoteTotal', 'quoteDeclined']));

@@ -20,6 +20,7 @@ import {
 } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readZip } from '../src/common/zip';
 import { auditOf, ownerWithShop, type OwnerWithShop } from './fixtures';
 import { createTestApp } from './helpers';
 import { checkInNew, imei, statuses, usPhone } from './s2';
@@ -182,15 +183,25 @@ describe('customers (CU1–CU5)', () => {
     expect((await auditOf(adminDb, owner.shopId, 'customer.restored')).filter((a) => a.entityId === t.customer.id)).toHaveLength(1);
   });
 
-  it('export: JSON download without passcodes, with every note (A11-c); audited with counts', async () => {
+  it('export: ZIP download (Sprint 3) without passcodes, with every note (A11-c); audited with counts', async () => {
     const st = await statuses(owner.agent);
     const t = await checkInNew(owner.agent, { firstName: 'Export', passcode: { lockType: 'PIN', value: '987654' } });
     await owner.agent.post(`/api/tickets/${t.id}/notes`).send({ body: 'internal secret note' }).expect(201);
     await owner.agent.post(`/api/tickets/${t.id}/notes`).send({ body: 'Your phone is ready', visibility: 'CUSTOMER' }).expect(201);
     await owner.agent.post(`/api/tickets/${t.id}/status`).send({ statusId: st['Ready for pickup']!.id }).expect(200);
-    const res = await owner.agent.get(`/api/customers/${t.customer.id}/export`).expect(200);
-    expect(res.headers['content-disposition']).toMatch(new RegExp(`attachment; filename="customer-${t.customer.id}-\\d{4}-\\d{2}-\\d{2}\\.json"`));
-    const body = CustomerExport.parse(res.body);
+    const raw = await owner.agent
+      .get(`/api/customers/${t.customer.id}/export`)
+      .buffer(true)
+      .parse(((r: NodeJS.ReadableStream, cb: (e: null, b: Buffer) => void) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      }) as never)
+      .expect(200);
+    expect(raw.headers['content-disposition']).toMatch(new RegExp(`attachment; filename="customer-${t.customer.id}-\\d{4}-\\d{2}-\\d{2}\\.zip"`));
+    const json = (await readZip(raw.body as Buffer)).get('customer.json')!.toString('utf8');
+    const res = { text: json };
+    const body = CustomerExport.parse(JSON.parse(json));
     expect(body.shop.name).toBe('Customer Shop');
     expect(body.devices[0]).toMatchObject({ passcodeOnFile: true, model: 'iPhone 13' });
     expect(body.tickets[0]!.customerVisibleNotes.map((n) => n.body)).toEqual(['Your phone is ready']);
@@ -199,7 +210,7 @@ describe('customers (CU1–CU5)', () => {
     expect(body.tickets[0]!.notes.map((n) => n.visibility)).toEqual(['INTERNAL', 'CUSTOMER']); // A11-c: full subject-access export
     expect(res.text).not.toMatch(/passcodeCiphertext|passcodeIv|passcodeTag/);
     const audit = (await auditOf(adminDb, owner.shopId, 'customer.exported')).find((a) => a.entityId === t.customer.id)!;
-    expect(audit.after).toEqual({ phones: 1, devices: 1, tickets: 1, consentEvents: 0 });
+    expect(audit.after).toEqual({ phones: 1, devices: 1, tickets: 1, consentEvents: 0, files: 0, messages: 0, quoteDecisions: 0 });
   });
 
   it('erase: confirm ERASE, blocked by open tickets, anonymises, keeps tickets as "Erased customer", 404 afterwards', async () => {
@@ -235,7 +246,17 @@ describe('customers (CU1–CU5)', () => {
     expect(byNumber.tickets[0]).toMatchObject({ customerDisplayName: 'Erased customer' });
     // audit: counts only, no personal data anywhere in this customer's/device's audit rows
     const audit = (await auditOf(adminDb, owner.shopId, 'customer.erased')).find((a) => a.entityId === id)!;
-    expect(Object.keys(audit.after as object).sort()).toEqual(['consentEvents', 'devices', 'notesKept', 'phones', 'tickets']);
+    expect(Object.keys(audit.after as object).sort()).toEqual([
+      'consentEvents',
+      'devices',
+      'notesKept',
+      'phones',
+      'photosDeleted',
+      'photosKept',
+      'quoteDecisionsRedacted',
+      'signaturesDeleted',
+      'tickets',
+    ]);
     expect((audit.after as { notesKept: number }).notesKept).toBe(1);
     const allAudit = JSON.stringify(await auditOf(adminDb, owner.shopId));
     for (const pii of ['Erasable', 'erin@erase.me', deviceImei]) expect(allAudit).not.toContain(pii);

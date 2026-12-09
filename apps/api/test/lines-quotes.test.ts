@@ -98,7 +98,7 @@ describe('lines and totals through the engine (LI1–LI3)', () => {
     const currency = country === 'GB' ? 'GBP' : 'PKR';
     const s = await createService(team.owner.agent, { name: 'Screen', price: { amountMinor: price, currency } });
     const p = await createPart(team.owner.agent, { name: 'Battery', sku: 'B1', price: { amountMinor: country === 'PK' ? 250000 : 4999, currency } });
-    const t = await checkInNew(team.owner.agent, { phone: country === 'GB' ? '+447911123456' : '+923001234567' });
+    const t = await checkInNew(team.owner.agent, { phone: country === 'GB' ? '+447833123456' : '+923001234567' });
     await addItem(team.owner.agent, t.id, { item: { kind: 'SERVICE', serviceId: s.id } });
     const r = await addItem(team.owner.agent, t.id, { item: { kind: 'PART', productId: p.id } });
     expect(r.pricesIncludeTax).toBe(country === 'GB');

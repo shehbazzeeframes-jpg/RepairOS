@@ -5,6 +5,8 @@
  *      former@demo.test (Technician, DEACTIVATED), and a pending invite for new.hire@demo.test (Front desk).
  *    Time entries over the last two weeks (one > 14h "Long shift"), and the audit events these actions write.
  *  - "Lahore Mobile Clinic" (PK), owner owner.pk@demo.test (second tenant for isolation testing)
+ *  - Sprint 3: "Camden Phone Fix" (GB), owner owner.uk@demo.test; every shop gets a price list, parts, quote/print
+ *    settings, sample terms v1 and lines on some open tickets (see seed-pricing.ts).
  *  - Sprint 2: default ticket statuses + settings for both shops, and demo customers, devices and tickets across
  *    every status (about three dozen customers for the US shop, eight for the PK shop). See seed-tickets.ts.
  * Every password is Password123!
@@ -13,6 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { type CountryCode, type Prisma, PrismaClient, type Role } from '@prisma/client';
 import { hashPassword } from 'better-auth/crypto';
 import { DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS } from '@repairos/contracts';
+import { seedPricing } from './seed-pricing';
 import { seedCustomersAndTickets } from './seed-tickets';
 
 const PASSWORD = 'Password123!';
@@ -44,6 +47,16 @@ const SHOPS: SeedShop[] = [
     city: 'New York',
     postcode: '10001',
     owner: { id: 'seed_user_us_owner', name: 'Demo Owner', email: 'owner@demo.test' },
+  },
+  {
+    id: 'seed_shop_gb_demo',
+    name: 'Camden Phone Fix',
+    country: 'GB',
+    phone: '+442079460000',
+    addressLine1: '12 Camden High St',
+    city: 'London',
+    postcode: 'NW1 0JH',
+    owner: { id: 'seed_user_gb_owner', name: 'UK Owner', email: 'owner.uk@demo.test' },
   },
   {
     id: 'seed_shop_pk_demo',
@@ -111,6 +124,12 @@ async function seedShop(prisma: PrismaClient, s: SeedShop, passwordHash: string)
       update: { role: 'OWNER', status: 'ACTIVE', deactivatedAt: null, deactivatedByUserId: null },
       create: { userId: owner.id, shopId: s.id, role: 'OWNER' },
     });
+    // Sprint 3 A rows that reference tax rates go first (recreated by seedPricing).
+    await tx.quoteDecision.deleteMany({ where: { shopId: s.id } });
+    await tx.quoteRevision.deleteMany({ where: { shopId: s.id } });
+    await tx.ticketItem.deleteMany({ where: { shopId: s.id } });
+    await tx.servicePart.deleteMany({ where: { shopId: s.id } });
+    await tx.service.deleteMany({ where: { shopId: s.id } });
     await tx.taxRate.deleteMany({ where: { shopId: s.id } });
     await tx.taxRate.createMany({
       data: d.taxRates.map((t) => ({
@@ -323,6 +342,8 @@ async function main() {
           customerCount: 8,
         });
       }
+      // Sprint 3 A: price list, parts, quote/print settings, sample terms, lines on open tickets.
+      await seedPricing(prisma, { id: s.id, name: s.name, country: s.country, currency: MARKET_DEFAULTS[s.country].currency, ownerId: owner.id });
     }
     console.log(`[seed] done. Password for every demo user: ${PASSWORD}`);
   } finally {

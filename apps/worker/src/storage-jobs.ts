@@ -39,7 +39,11 @@ export async function processStorageJob(job: Pick<Job, 'id' | 'name'>, deps: Sto
   let failed = 0;
   const failedIds = new Set<string>();
   for (let i = 0; i < (deps.maxBatches ?? 50); i++) {
-    const rows = (await deps.due(batch)).filter((r) => !failedIds.has(r.id));
+    // Rows that failed earlier in this run stay due (retried next run): ask for that many more so they never hide
+    // the rest of the queue.
+    const want = batch + failedIds.size;
+    const all = await deps.due(want);
+    const rows = all.filter((r) => !failedIds.has(r.id));
     if (rows.length === 0) break;
     const done: string[] = [];
     for (const r of rows) {
@@ -59,7 +63,7 @@ export async function processStorageJob(job: Pick<Job, 'id' | 'name'>, deps: Sto
       }
     }
     deleted += await deps.finish(done);
-    if (rows.length < batch) break;
+    if (all.length < want) break;
   }
   deps.logger.info({ jobId: job.id, job: job.name, deleted, failed }, 'storage clean-up done');
   return { deleted, failed };

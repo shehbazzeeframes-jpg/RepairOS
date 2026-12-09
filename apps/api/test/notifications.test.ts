@@ -84,6 +84,9 @@ describe('automatic status messages (NT1)', () => {
     const again = await smsOutboxTo(phone);
     expect(again).toHaveLength(2);
     expect(again[0]!.text).not.toMatch(/Reply STOP/);
+    // Our own formatting never forces Unicode in SMS (hours "9:00-18:00" with a plain hyphen).
+    const ready = (await messagesOf(adminDb, { ticketId: t.id })).find((x) => x.statusId === st['Ready for pickup']!.id)!;
+    expect(ready.encoding).toBe('GSM7');
   });
 
   it('a quick status revert inside the grace delay skips the wrong message ("Not sent: status changed")', async () => {

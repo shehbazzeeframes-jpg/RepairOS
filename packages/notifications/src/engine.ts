@@ -26,7 +26,7 @@ import {
 } from '@repairos/contracts';
 import { escapeHtml } from '@repairos/email';
 import { type PrismaClient, Prisma, type ScopedTx, tenantDb } from '@repairos/db';
-import { MessagingSendError, type InboundMessageEvent, type MessagingProvider, type StatusUpdateEvent, type WhatsAppTemplateRef } from '@repairos/messaging';
+import { MessagingSendError, toGsmFriendly, type InboundMessageEvent, type MessagingProvider, type StatusUpdateEvent, type WhatsAppTemplateRef } from '@repairos/messaging';
 import type { NotifyConfig } from './config';
 import {
   channelContext,
@@ -631,13 +631,17 @@ export class NotificationEngine {
     const statusUrl = ticket ? publicStatusUrl(this.config.appUrl, token, { via }) : null;
     const approvalUrl = ticket ? publicStatusUrl(this.config.appUrl, token, { via, quote: true, revisionNumber: m.quoteRevisionNumber ?? undefined }) : null;
     const statusName = m.statusId ? ((await tx.ticketStatus.findFirst({ where: { id: m.statusId }, select: { name: true } }))?.name ?? undefined) : undefined;
-    const values: TemplateValues = ticketValues(shop, ticket, customer, {
+    const raw: TemplateValues = ticketValues(shop, ticket, customer, {
       statusName,
       quoteTotalMinor: m.quoteTotalMinor,
       statusUrl,
       approvalUrl,
       now,
     });
+    // SMS: substituted values use GSM-7 look-alikes ("9:00–18:00" → "9:00-18:00"), so our own formatting never forces
+    // UCS-2 (twice the segments). The shop's template text is left as written (the editor highlights it).
+    const values: TemplateValues =
+      chosen.channel === 'SMS' ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, typeof v === 'string' ? toGsmFriendly(v) : v])) : raw;
     const key = m.templateKey ?? 'general_update';
     const tpl = m.customBody ? null : await loadTemplate(tx, shop, key, chosen.channel);
     let body = m.customBody ?? renderText(tpl!.body, values);

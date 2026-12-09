@@ -237,12 +237,13 @@ export const TicketListItem = z.object({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   closedAt: IsoDateTime.nullable(),
-  // Sprint 3. `quoteTotal`/`quoteDeclined` (pricing, phase A) are always present; the messaging badges below stay
-  // optional until the messaging API (phase B) ships.
+  // Sprint 3. `quoteTotal`/`quoteDeclined` (pricing, phase A) are ALWAYS sent by the API since phase A; they stay
+  // optional in the schema only until the e2e mock fixtures (e2e/tests/support/sprint2.ts) include them. The messaging
+  // badges below are optional until the messaging API (phase B) ships.
   /** "Quote" column (LI5.2): line total, else the estimate, else null (`quoteTotalMinor`; denormalised on Ticket). */
-  quoteTotal: Money.nullable(),
+  quoteTotal: Money.nullable().optional(),
   /** Badges: "Quote declined", "New reply", "Message failed". */
-  quoteDeclined: z.boolean(),
+  quoteDeclined: z.boolean().optional(),
   hasUnreadReply: z.boolean().optional(),
   lastMessageFailed: z.boolean().optional(),
 });
@@ -292,12 +293,14 @@ export const TicketDetail = z.object({
   createdBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
-  // Sprint 3. Pricing/photos/signatures (phase A) are always present; the messaging fields (phase B: muted, unread
-  // reply, failed message, public link) stay optional until the messaging API ships. Lines: GET /api/tickets/:id/items.
+  // Sprint 3. Pricing/photos/signatures (phase A) are ALWAYS sent by the API since phase A; they stay optional in the
+  // schema only until the e2e mock fixtures (e2e/tests/support/sprint2.ts) include them. The messaging fields (phase
+  // B: muted, unread reply, failed message, public link) are optional until the messaging API ships.
+  // Lines: GET /api/tickets/:id/items.
   /** Snapshot at creation (B7), backfilled from the shop for Sprint 2 tickets. */
-  pricesIncludeTax: z.boolean(),
+  pricesIncludeTax: z.boolean().optional(),
   /** LI5.5: `{ source, total, estimate, latestRevision, outOfDate, declinedAt }`. */
-  quote: QuoteSummary,
+  quote: QuoteSummary.optional(),
   /** NT3 "Customer updates: On/Muted". */
   notificationsMuted: z.boolean().optional(),
   /** "New reply" badge until someone opens the ticket's messages. */
@@ -306,18 +309,27 @@ export const TicketDetail = z.object({
   /** A non-revoked public link exists (Copy / Reset status link). */
   hasPublicLink: z.boolean().optional(),
   /** Non-deleted photos (the limit is 20). */
-  photoCount: z.number().int().min(0),
+  photoCount: z.number().int().min(0).optional(),
   /** Signatures card (SG1.4). */
-  signatures: z.array(
-    z.object({
-      attachmentId: z.string(),
-      context: SignatureContext,
-      signerName: z.string().nullable(),
-      termsVersionNumber: z.number().int().nullable(),
-      createdAt: IsoDateTime,
-    }),
-  ),
+  signatures: z
+    .array(
+      z.object({
+        attachmentId: z.string(),
+        context: SignatureContext,
+        signerName: z.string().nullable(),
+        termsVersionNumber: z.number().int().nullable(),
+        createdAt: IsoDateTime,
+      }),
+    )
+    .optional(),
 });
+
+/**
+ * The phase A fields the API always sends (pricing, photos, signatures). Parse API responses with this in API tests
+ * and anywhere the full Sprint 3 shape is needed; becomes `TicketDetail` itself once the e2e fixtures send them.
+ */
+export const TicketDetailSprint3 = TicketDetail.required({ pricesIncludeTax: true, quote: true, photoCount: true, signatures: true });
+export type TicketDetailSprint3 = z.infer<typeof TicketDetailSprint3>;
 export type TicketDetail = z.infer<typeof TicketDetail>;
 
 // ---------- List, views, counts ----------

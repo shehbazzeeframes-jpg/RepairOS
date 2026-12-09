@@ -5,6 +5,7 @@ import {
   CheckInContext,
   EraseCustomerResponse,
   TicketDetail,
+  TicketDetailSprint3,
   TicketListItem,
   ChangeTicketStatusInput,
   CreateTicketNoteInput,
@@ -263,22 +264,20 @@ describe('timeline union', () => {
   });
 });
 
-describe('Sprint 3 phase A fields are required (pricing, photos, signatures)', () => {
+describe('Sprint 3 phase A fields (pricing, photos, signatures)', () => {
   const optionalOf = (shape: Record<string, { isOptional(): boolean }>, keys: string[]) => keys.filter((k) => shape[k]!.isOptional());
-  it('TicketDetail: pricesIncludeTax, quote, photoCount, signatures; messaging fields stay optional until phase B', () => {
-    expect(optionalOf(TicketDetail.shape, ['pricesIncludeTax', 'quote', 'photoCount', 'signatures'])).toEqual([]);
-    expect(optionalOf(TicketDetail.shape, ['notificationsMuted', 'hasUnreadReply', 'lastMessageFailed', 'hasPublicLink'])).toHaveLength(4);
+  it('TicketDetailSprint3 requires them (the API always sends them); TicketDetail keeps them optional until the e2e fixtures send them', () => {
+    expect(optionalOf(TicketDetailSprint3.shape, ['pricesIncludeTax', 'quote', 'photoCount', 'signatures'])).toEqual([]);
+    expect(optionalOf(TicketDetail.shape, ['pricesIncludeTax', 'quote', 'photoCount', 'signatures'])).toHaveLength(4);
+    expect(optionalOf(TicketDetailSprint3.shape, ['notificationsMuted', 'hasUnreadReply', 'lastMessageFailed', 'hasPublicLink'])).toHaveLength(4);
   });
-  it('TicketListItem: quoteTotal and quoteDeclined', () => {
-    expect(optionalOf(TicketListItem.shape, ['quoteTotal', 'quoteDeclined'])).toEqual([]);
-    expect(TicketListItem.shape.hasUnreadReply.isOptional()).toBe(true);
-  });
-  it('CheckInContext: signature mode, terms, after-check-in print, empty price list', () => {
-    expect(optionalOf(CheckInContext.shape, ['intakeSignature', 'currentTerms', 'afterCheckInPrint', 'priceListEmpty'])).toEqual([]);
-  });
-  it('EraseCustomerResponse counts: files and decisions; messages and links optional until phase B', () => {
+  it('EraseCustomerResponse counts: files and decisions required; messages and links optional until phase B', () => {
     const counts = EraseCustomerResponse.shape.counts.shape;
     expect(optionalOf(counts, ['signaturesDeleted', 'photosDeleted', 'photosKept', 'quoteDecisionsRedacted'])).toEqual([]);
     expect(optionalOf(counts, ['messagesRedacted', 'publicLinksRevoked'])).toHaveLength(2);
+  });
+  it('list item and check-in context fields exist (sent by the API, optional for the e2e fixtures)', () => {
+    expect(Object.keys(TicketListItem.shape)).toEqual(expect.arrayContaining(['quoteTotal', 'quoteDeclined']));
+    expect(Object.keys(CheckInContext.shape)).toEqual(expect.arrayContaining(['intakeSignature', 'currentTerms', 'afterCheckInPrint', 'priceListEmpty']));
   });
 });

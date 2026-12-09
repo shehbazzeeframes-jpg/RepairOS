@@ -76,9 +76,9 @@ test('QAP-01 send quote by SMS → outbox has the approval link → customer app
   await expect.poll(async () => (await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}`)).status.name).toBe('In repair');
   const revs = (await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}/quote/revisions`)).items as Json[];
   expect(revs[0]).toMatchObject({ number: 1, state: 'APPROVED', sentVia: 'SMS' });
-  expect(revs[0].decision).toMatchObject({ decision: 'APPROVED', channel: 'LINK', via: 'SMS', signerName: 'Rosa Q' });
-  expect(revs[0].decision.ip).toBeTruthy();
-  expect(revs[0].decision.userAgent).toMatch(/iPhone|Mobile/);
+  expect(revs[0]!.decision).toMatchObject({ decision: 'APPROVED', channel: 'LINK', via: 'SMS', signerName: 'Rosa Q' });
+  expect(revs[0]!.decision.ip).toBeTruthy();
+  expect(revs[0]!.decision.userAgent).toMatch(/iPhone|Mobile/);
   const tl = (await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}/timeline`)).items as Json[];
   const types = tl.map((e) => e.type);
   for (const k of ['approval_requested', 'approval_decided', 'message_sent', 'status_changed']) expect(types).toContain(k);

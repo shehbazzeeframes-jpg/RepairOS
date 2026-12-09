@@ -237,12 +237,13 @@ for (const width of [1024, 1440]) {
       if (cut.length) problems.push(`${t.name}: truncated ${JSON.stringify(cut)}`);
       await page.screenshot({ path: shot2(`layout-${width}-${t.name}`) });
     }
-    // Ticket detail: activity rail to the right of the cards at ≥ 1024.
+    // Ticket detail: activity rail to the right of the cards. Sprint 3 (screens §18, tech lead decision) moved the
+    // breakpoint to 1280 px (the quote table needs the width), so at 1024 one column is now correct.
     await page.goto(`/tickets/${ids.ticket}`);
     await h1(/^T-/)(page);
     const cust = await page.getByRole('region', { name: 'Customer' }).boundingBox();
     const act = await page.getByRole('region', { name: 'Activity' }).boundingBox();
-    if (!cust || !act || act.x <= cust.x + cust.width - 1)
+    if (width >= 1280 && (!cust || !act || act.x <= cust.x + cust.width - 1))
       problems.push(
         `ticket-detail: activity not in a right-hand column (customer ${JSON.stringify(cust)}, activity ${JSON.stringify(act)})`,
       );

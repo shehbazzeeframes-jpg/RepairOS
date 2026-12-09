@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { selectOption } from '../tests/support/select';
 import { auditEvents, signInContext, sql, toast } from './support/stack';
+import { customerJsonFromExport } from './support/sprint3';
 import {
   axe,
   call,
@@ -360,8 +361,9 @@ test('CU-07 export: download and inspect (no passcodes, internal notes included 
   await page.getByRole('menuitem', { name: /Export data/ }).click();
   const download = await dl;
   const today = sql(`select (now() at time zone 'Europe/London')::date`);
-  expect(download.suggestedFilename()).toBe(`customer-${t.customer.id}-${today}.json`);
-  const text = readFileSync((await download.path())!, 'utf8');
+  // Sprint 3 (PH6): the export is a ZIP with customer.json + files/.
+  expect(download.suggestedFilename()).toBe(`customer-${t.customer.id}-${today}.zip`);
+  const text = customerJsonFromExport(readFileSync((await download.path())!));
   const json = JSON.parse(text);
   expect(json.shop.name).toBe(s.shop.name);
   expect(json.devices[0].passcodeOnFile).toBe(true);
@@ -400,7 +402,7 @@ test('CU-07b A11-c: the export includes internal ticket notes', async () => {
     body: 'INTERNAL-NOTE-MARKER',
     visibility: 'INTERNAL',
   });
-  const text = await (await s.owner.ctx.get(`/api/customers/${t.customer.id}/export`)).text();
+  const text = customerJsonFromExport(await (await s.owner.ctx.get(`/api/customers/${t.customer.id}/export`)).body());
   expect(text).toContain('INTERNAL-NOTE-MARKER');
 });
 

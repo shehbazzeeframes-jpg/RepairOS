@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { expect, request as pwRequest, test } from '@playwright/test';
-import { apiAs, auditEvents, BASE, signInContext } from './support/stack';
+import { apiAs, auditEvents, BASE, createShopApi, signInContext } from './support/stack';
 import { call, checkIn, freshShop, ok, phone, setStatus, type Json } from './support/sprint2';
 import {
   activateSms,
   addCustom,
+  fixture,
   items,
   noQuietHours,
   postTwilio,
@@ -191,4 +192,46 @@ test('EDGE-07 PK receipt prints NTN and STRN; PKR amounts in whole rupees on the
   expect(html).toMatch(/NTN 1234567-?8/);
   expect(html).toMatch(/STRN 1234567890123/);
   expect(html).not.toMatch(/Rs\.?\s?[\d,]+\.\d\d/);
+});
+
+test('EDGE-08 stale tab: photo upload and line add with the old X-Shop-Id → 409 ACTIVE_SHOP_CHANGED, nothing stored; decisions limited to 5/min per token', async () => {
+  const a = await freshShop('US', 'EDGE8');
+  const t = await checkIn(a.owner.ctx);
+  await addCustom(a.owner.ctx, t.id, 'Fix', 1000, 'USD');
+  const before = sql(`SELECT count(*) FROM attachments WHERE "ticketId"='${t.id}'`);
+  await createShopApi(a.owner.ctx, `QA EDGE8 B ${Date.now().toString(36)}`, 'GB'); // becomes the active shop
+  const up = await a.owner.ctx.post(`/api/tickets/${t.id}/attachments`, {
+    headers: { origin: BASE, 'X-Shop-Id': a.shop.id },
+    multipart: { file: { name: 'p.png', mimeType: 'image/png', buffer: fixture('small.png') } },
+  });
+  expect(up.status()).toBe(409);
+  expect((await up.json()).code).toBe('ACTIVE_SHOP_CHANGED');
+  expect(sql(`SELECT count(*) FROM attachments WHERE "ticketId"='${t.id}'`)).toBe(before);
+  const line = await call(
+    a.owner.ctx,
+    'POST',
+    `/api/tickets/${t.id}/items`,
+    { itemsVersion: 1, item: { kind: 'CUSTOM', description: 'x', unitPrice: { amountMinor: 100, currency: 'USD' } } },
+    { 'X-Shop-Id': a.shop.id },
+  );
+  expect(line.status).toBe(409);
+  expect(line.body.code).toBe('ACTIVE_SHOP_CHANGED');
+
+  // Decision rate limit (SEC2.2: 5/min per token).
+  await ok(a.owner.ctx, 'POST', '/api/me/active-shop', { shopId: a.shop.id });
+  const q = await sendQuote(a.owner.ctx, t.id, { copyOnly: true });
+  const token = tokenOf(q.body.approvalUrl);
+  const pub = await pwRequest.newContext({ baseURL: BASE });
+  const codes: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    const r = await pub.post(`/api/public/s/${token}/quote/${q.body.revision.id}/decision`, {
+      headers: { origin: BASE, 'content-type': 'application/json' },
+      data: { decision: 'APPROVED', accept: true },
+    });
+    codes.push(r.status());
+  }
+  await pub.dispose();
+  test.info().annotations.push({ type: 'decision statuses', description: codes.join(',') });
+  expect(codes.slice(0, 5).every((c) => c === 200)).toBe(true);
+  expect(codes.at(-1)).toBe(429);
 });

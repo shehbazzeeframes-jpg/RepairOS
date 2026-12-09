@@ -215,18 +215,20 @@ test('PR-04 scan anywhere: a fast burst of the ticket number + Enter opens the t
   expect(JSON.stringify(r)).toContain(t.id);
 });
 
-test('PR-01b receipt content per PR1.3: title "– not a tax invoice", terms version number, QR code to the status page', async ({ page }) => {
-  test.fail(true, 'BUG-01 intake receipt misses "not a tax invoice", the terms version number and the QR code (PR1.3)');
+test('PR-01b receipt content per PR1.3: title "– not a tax invoice", terms version number, QR code to the status page, "Quote to follow"', async ({ page }) => {
+  test.fail(true, 'BUG-01 intake receipt misses "not a tax invoice", the terms version number, the QR code and "Quote to follow" (PR1.3)');
   const s = await freshShop('US', 'PR1b');
   const t = await checkIn(s.owner.ctx);
   await signInContext(page, s.owner.email);
   await stubPrint(page);
   await page.goto(`/print/tickets/${t.id}/intake_receipt?format=FULL_PAGE`);
   const html = await printHtml(page);
+  await page.screenshot({ path: shot3('bug-01-receipt-letter'), fullPage: true });
   const problems: string[] = [];
   if (!/not a tax invoice/i.test(html)) problems.push('no "not a tax invoice" in the title');
   if (!/Terms[^<]{0,20}(v|version)\s*1/i.test(html)) problems.push('terms version number not printed');
   if ((html.match(/<svg/g) ?? []).length < 2) problems.push('no QR code (only the barcode SVG)');
+  if (!/Quote to follow/i.test(html)) problems.push('no "Quote to follow" for a ticket without quote or estimate');
   test.info().annotations.push({ type: 'problems', description: problems.join('; ') });
   expect(problems).toEqual([]);
 });
@@ -240,5 +242,6 @@ test('PR-02b device label shows the Urgent marker for urgent tickets (PR2.1)', a
   await stubPrint(page);
   await page.goto(`/print/tickets/${t.id}/device_label`);
   const html = await printHtml(page);
+  await page.screenshot({ path: shot3('bug-02-label-urgent-ticket-no-marker'), fullPage: true });
   expect(html.slice(html.indexOf('<body'))).toMatch(/Urgent/i);
 });

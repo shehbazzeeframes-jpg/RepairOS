@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, request as pwRequest, type APIRequestContext } from '@playwright/test';
 import { BASE, jsonHeaders, sql } from './stack';
 import { call, checkIn, ok, type Json, type Shop2 } from './sprint2';
@@ -272,6 +272,17 @@ export function jpegInfo(buf: Buffer): { apps: string[]; width: number; height: 
     i += 2 + len;
   }
   return { apps, width, height, hasGpsBytes: buf.includes(Buffer.from('QACamMake')) || buf.includes(Buffer.from('QA-Secret-Software')) };
+}
+
+/**
+ * Since Sprint 3 (PH6) the customer export is a ZIP: returns the text of its `customer.json` (unzip via a temp file).
+ */
+export function customerJsonFromExport(zip: Buffer): string {
+  const dir = new URL(`../../test-results/zips/`, import.meta.url).pathname;
+  mkdirSync(dir, { recursive: true });
+  const file = `${dir}${randomBytes(6).toString('hex')}.zip`;
+  writeFileSync(file, zip);
+  return execFileSync('unzip', ['-p', file, 'customer.json'], { encoding: 'utf8' });
 }
 
 export { sql, jsonHeaders };

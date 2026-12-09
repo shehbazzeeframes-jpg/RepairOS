@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AssignTicketInput,
   CancelTicketInput,
+  CheckInContext,
+  EraseCustomerResponse,
+  TicketDetail,
+  TicketListItem,
   ChangeTicketStatusInput,
   CreateTicketNoteInput,
   EstimateInput,
@@ -256,5 +260,25 @@ describe('timeline union', () => {
     expect(TicketTimelineItem.safeParse({ ...base, type: 'payment_recorded', data: { amountMinor: 100 } }).success).toBe(true);
     expect(TicketTimelineItem.safeParse({ ...base, type: 'fields_changed', data: { changes: [] } }).success).toBe(false);
     expect(TicketTimelineItem.safeParse({ ...base, type: 'teleported', data: {} }).success).toBe(false);
+  });
+});
+
+describe('Sprint 3 phase A fields are required (pricing, photos, signatures)', () => {
+  const optionalOf = (shape: Record<string, { isOptional(): boolean }>, keys: string[]) => keys.filter((k) => shape[k]!.isOptional());
+  it('TicketDetail: pricesIncludeTax, quote, photoCount, signatures; messaging fields stay optional until phase B', () => {
+    expect(optionalOf(TicketDetail.shape, ['pricesIncludeTax', 'quote', 'photoCount', 'signatures'])).toEqual([]);
+    expect(optionalOf(TicketDetail.shape, ['notificationsMuted', 'hasUnreadReply', 'lastMessageFailed', 'hasPublicLink'])).toHaveLength(4);
+  });
+  it('TicketListItem: quoteTotal and quoteDeclined', () => {
+    expect(optionalOf(TicketListItem.shape, ['quoteTotal', 'quoteDeclined'])).toEqual([]);
+    expect(TicketListItem.shape.hasUnreadReply.isOptional()).toBe(true);
+  });
+  it('CheckInContext: signature mode, terms, after-check-in print, empty price list', () => {
+    expect(optionalOf(CheckInContext.shape, ['intakeSignature', 'currentTerms', 'afterCheckInPrint', 'priceListEmpty'])).toEqual([]);
+  });
+  it('EraseCustomerResponse counts: files and decisions; messages and links optional until phase B', () => {
+    const counts = EraseCustomerResponse.shape.counts.shape;
+    expect(optionalOf(counts, ['signaturesDeleted', 'photosDeleted', 'photosKept', 'quoteDecisionsRedacted'])).toEqual([]);
+    expect(optionalOf(counts, ['messagesRedacted', 'publicLinksRevoked'])).toHaveLength(2);
   });
 });

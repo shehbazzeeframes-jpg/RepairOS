@@ -769,12 +769,12 @@ export const EraseCustomerResponse = z.object({
     devices: z.number().int(),
     tickets: z.number().int(),
     consentEvents: z.number().int(),
-    // Sprint 3 (optional until the Sprint 3 API ships)
-    signaturesDeleted: z.number().int().optional(),
-    photosDeleted: z.number().int().optional(),
-    photosKept: z.number().int().optional(),
+    // Sprint 3: files and decisions (phase A) always present; messages and links (phase B) optional until it ships.
+    signaturesDeleted: z.number().int(),
+    photosDeleted: z.number().int(),
+    photosKept: z.number().int(),
     messagesRedacted: z.number().int().optional(),
-    quoteDecisionsRedacted: z.number().int().optional(),
+    quoteDecisionsRedacted: z.number().int(),
     publicLinksRevoked: z.number().int().optional(),
   }),
 });

@@ -237,11 +237,12 @@ export const TicketListItem = z.object({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   closedAt: IsoDateTime.nullable(),
-  // Sprint 3 (optional until the Sprint 3 API ships; then always present)
+  // Sprint 3. `quoteTotal`/`quoteDeclined` (pricing, phase A) are always present; the messaging badges below stay
+  // optional until the messaging API (phase B) ships.
   /** "Quote" column (LI5.2): line total, else the estimate, else null (`quoteTotalMinor`; denormalised on Ticket). */
-  quoteTotal: Money.nullable().optional(),
+  quoteTotal: Money.nullable(),
   /** Badges: "Quote declined", "New reply", "Message failed". */
-  quoteDeclined: z.boolean().optional(),
+  quoteDeclined: z.boolean(),
   hasUnreadReply: z.boolean().optional(),
   lastMessageFailed: z.boolean().optional(),
 });
@@ -291,11 +292,12 @@ export const TicketDetail = z.object({
   createdBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
-  // Sprint 3 (optional until the Sprint 3 API ships; then always present). Lines: GET /api/tickets/:id/items.
+  // Sprint 3. Pricing/photos/signatures (phase A) are always present; the messaging fields (phase B: muted, unread
+  // reply, failed message, public link) stay optional until the messaging API ships. Lines: GET /api/tickets/:id/items.
   /** Snapshot at creation (B7), backfilled from the shop for Sprint 2 tickets. */
-  pricesIncludeTax: z.boolean().optional(),
+  pricesIncludeTax: z.boolean(),
   /** LI5.5: `{ source, total, estimate, latestRevision, outOfDate, declinedAt }`. */
-  quote: QuoteSummary.optional(),
+  quote: QuoteSummary,
   /** NT3 "Customer updates: On/Muted". */
   notificationsMuted: z.boolean().optional(),
   /** "New reply" badge until someone opens the ticket's messages. */
@@ -303,19 +305,18 @@ export const TicketDetail = z.object({
   lastMessageFailed: z.boolean().optional(),
   /** A non-revoked public link exists (Copy / Reset status link). */
   hasPublicLink: z.boolean().optional(),
-  photoCount: z.number().int().min(0).optional(),
+  /** Non-deleted photos (the limit is 20). */
+  photoCount: z.number().int().min(0),
   /** Signatures card (SG1.4). */
-  signatures: z
-    .array(
-      z.object({
-        attachmentId: z.string(),
-        context: SignatureContext,
-        signerName: z.string().nullable(),
-        termsVersionNumber: z.number().int().nullable(),
-        createdAt: IsoDateTime,
-      }),
-    )
-    .optional(),
+  signatures: z.array(
+    z.object({
+      attachmentId: z.string(),
+      context: SignatureContext,
+      signerName: z.string().nullable(),
+      termsVersionNumber: z.number().int().nullable(),
+      createdAt: IsoDateTime,
+    }),
+  ),
 });
 export type TicketDetail = z.infer<typeof TicketDetail>;
 

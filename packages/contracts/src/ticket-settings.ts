@@ -102,14 +102,14 @@ export const CheckInContext = z.object({
   defaultTurnaroundDays: z.number().int(),
   numberPrefix: z.string(),
   defaultDue: z.object({ dueAt: IsoDateTime, date: z.string(), dueHasTime: z.literal(false) }),
-  // Sprint 3 (optional until the Sprint 3 API ships; then always present)
+  // Sprint 3
   /** Signature section: OFF hides it, REQUIRED blocks Create without one (SG1). */
-  intakeSignature: z.enum(['OFF', 'OPTIONAL', 'REQUIRED']).optional(),
+  intakeSignature: z.enum(['OFF', 'OPTIONAL', 'REQUIRED']),
   /** Terms shown on the customer view; its id is sent back as `intakeSignature.termsVersionId`. */
-  currentTerms: z.object({ id: z.string(), number: z.number().int(), body: z.string() }).nullable().optional(),
+  currentTerms: z.object({ id: z.string(), number: z.number().int(), body: z.string() }).nullable(),
   /** "After check-in, open" (B35); default NONE. */
-  afterCheckInPrint: z.enum(['NONE', 'RECEIPT', 'LABEL']).optional(),
-  /** Quote section: the picker needs `pricelist` to say "Your price list is empty". */
-  priceListEmpty: z.boolean().optional(),
+  afterCheckInPrint: z.enum(['NONE', 'RECEIPT', 'LABEL']),
+  /** Quote section: the picker needs `pricelist` to say "Your price list is empty" (no ACTIVE service). */
+  priceListEmpty: z.boolean(),
 });
 export type CheckInContext = z.infer<typeof CheckInContext>;

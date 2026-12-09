@@ -13,3 +13,4 @@ test-results/
 .claude/worktrees/
 .outbox/
 .storage/
+dump.rdb

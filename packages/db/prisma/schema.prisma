@@ -310,6 +310,8 @@ model TaxRate {
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
+  /// Sprint 3: target of the composite FKs from services and ticket lines (same-shop references).
+  @@unique([shopId, id])
   @@index([shopId])
   @@map("tax_rates")
 }
@@ -459,7 +461,13 @@ enum TicketEventType {
   item_added
   item_removed
   payment_recorded
-  // Sprint 3 B (messaging/public)
+  // Sprint 3 (§6.12). Added together by migration 20261210090000_sprint3_pricing_attachments_print
+  // (ADD VALUE IF NOT EXISTS, so the messaging migration can list its own kinds again safely).
+  item_changed
+  attachment_deleted
+  attachment_visibility_changed
+  signature_captured
+  printed
   message_received
   public_link_shared
   public_link_revoked
@@ -675,6 +683,15 @@ model ShopTicketSettings {
   /// 0-30 open days.
   defaultTurnaroundDays Int      @default(2)
   deletePasscodeOnClose Boolean  @default(true)
+  // Sprint 3 A (quote & signature settings, §2.5; contract QuoteSettings). Target statuses null = "Don't change status".
+  quoteValidityDays     Int      @default(14)
+  quoteSentStatusId     String?
+  quoteApprovedStatusId String?
+  quoteDeclinedStatusId String?
+  /// OFF | OPTIONAL | REQUIRED (CHECK)
+  intakeSignature       String   @default("OPTIONAL")
+  /// OFF | OPTIONAL | REQUIRED (CHECK)
+  pickupSignature       String   @default("OFF")
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -727,6 +744,14 @@ model Ticket {
   createdByUserId     String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
+  // Sprint 3 A (§2.5). `pricesIncludeTax` is the shop's setting at creation (B7): a BEFORE INSERT trigger copies it
+  // from the shop, whatever the insert says. Lines bump `itemsVersion`, never `version` (B13).
+  pricesIncludeTax    Boolean        @default(false)
+  itemsVersion        Int            @default(0)
+  /// Denormalised "Quote" list column: line total when the ticket has lines, else the estimate, else null.
+  quoteTotalMinor     Int?
+  /// "Quote declined" badge/filter; cleared by a newer revision or an approval.
+  quoteDeclinedAt     DateTime?
 
   issues            TicketIssue[]
   checklistItems    TicketChecklistItem[]
@@ -882,6 +907,361 @@ model TicketIdempotencyKey {
 
   @@unique([shopId, userId, key])
   @@map("ticket_idempotency_keys")
+}
+
+// =====================================================================================================
+// Sprint 3 A: pricing/attachments/print (backend engineer A). Migration 20261210090000_sprint3_pricing_attachments_print.
+// See docs/stories/sprint3-pricing-photos-print-notify.md §1–§5 and packages/db/README.md ("Sprint 3 A data").
+//  - Every table has `shopId` + the tenant RLS policy, and references its parents through composite FKs
+//    (shopId, parentId). The FKs live in the migration SQL only: these models declare no Prisma relations, so the
+//    shared Shop/Ticket models need no back-relation fields (keeps the Sprint 3 B messaging section independent).
+//  - Columns that filtered list queries use under RLS are text + CHECK (leakproof), like Sprint 2.
+//  - Money: integer minor units of the shop currency; amounts on lines are exactly contracts `computeLine` output.
+// =====================================================================================================
+
+enum TaxClass {
+  GOODS
+  SERVICES
+  EXEMPT
+}
+
+enum PartChargeMode {
+  INCLUDED
+  SEPARATE
+}
+
+enum ProductKind {
+  PART
+  ACCESSORY
+}
+
+enum TicketItemKind {
+  SERVICE
+  PART
+  CUSTOM
+}
+
+/// Sprint 4 adds RESERVED | CONSUMED | RETURNED (B11).
+enum StockState {
+  NOT_TRACKED
+}
+
+enum AttachmentVisibility {
+  INTERNAL
+  CUSTOMER
+}
+
+/// Price-list service (PL1). Prices are stored as entered in the shop's display mode and never recalculated (B7).
+/// Unique among ACTIVE services: (shopId, lower(name), deviceType, lower(brand), modelKey) with NULL = "any"
+/// (`services_active_match_key`, raw SQL); code unique per shop case-insensitively (`services_code_key`).
+model Service {
+  id              String      @id @default(cuid())
+  shopId          String
+  /// 1–20 [A-Za-z0-9-_.]
+  code            String?
+  name            String
+  /// null = any type
+  deviceType      DeviceType?
+  brand           String?
+  model           String?
+  /// contracts normaliseModelKey(model)
+  modelKey        String?
+  /// contracts IssueCode
+  issueCode       String?
+  priceMinor      Int
+  taxClass        TaxClass    @default(SERVICES)
+  /// Override rate; null = the shop default for the class. Composite FK (shopId, taxRateId) → tax_rates.
+  taxRateId       String?
+  durationMinutes Int?
+  warrantyDays    Int         @default(90)
+  notes           String?
+  archivedAt      DateTime?
+  version         Int         @default(1)
+  createdByUserId String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  /// contracts buildSearchText(name, code, brand, model), set by the API. Trigram-indexed.
+  searchText      String
+
+  @@unique([shopId, id])
+  @@index([shopId, deviceType, brand, modelKey])
+  @@index([shopId, issueCode])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "services_search_trgm_idx")
+  @@map("services")
+}
+
+/// Default parts linked to a service (0–10; B5).
+model ServicePart {
+  id         String         @id @default(cuid())
+  shopId     String
+  serviceId  String
+  productId  String
+  quantity   Int            @default(1)
+  chargeMode PartChargeMode @default(INCLUDED)
+  position   Int            @default(0)
+
+  @@unique([serviceId, productId])
+  @@index([shopId, serviceId, position])
+  @@map("service_parts")
+}
+
+/// The FINAL Sprint 4 `Product` entity (B11); Sprint 3 creates kind PART only. SKU unique per shop
+/// case-insensitively (`products_sku_key`, raw SQL, archived included).
+model Product {
+  id              String      @id @default(cuid())
+  shopId          String
+  kind            ProductKind @default(PART)
+  name            String
+  sku             String
+  costMinor       Int?
+  priceMinor      Int
+  taxClass        TaxClass    @default(GOODS)
+  deviceType      DeviceType?
+  brand           String?
+  model           String?
+  modelKey        String?
+  archivedAt      DateTime?
+  version         Int         @default(1)
+  createdByUserId String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  searchText      String
+
+  @@unique([shopId, id])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "products_search_trgm_idx")
+  @@map("products")
+}
+
+/// A ticket line (a QUOTE line, not an invoice line). Amounts are the stored `computeLine` result.
+/// Written only while holding the ticket row lock (lock order level 4b).
+model TicketItem {
+  id                  String          @id @default(cuid())
+  shopId              String
+  ticketId            String
+  position            Int
+  kind                TicketItemKind
+  serviceId           String?
+  productId           String?
+  /// Included/separate part → its service line (FK ON DELETE SET NULL ("parentItemId")).
+  parentItemId        String?
+  chargeMode          PartChargeMode?
+  description         String
+  quantity            Int
+  listUnitPriceMinor  Int?
+  unitPriceMinor      Int
+  /// contracts PriceChangeReason code + optional note (≤ 100)
+  priceOverrideReason String?
+  priceOverrideNote   String?
+  discountMinor       Int             @default(0)
+  discountPercentBp   Int?
+  discountReason      String?
+  discountNote        String?
+  taxClass            TaxClass
+  taxRateId           String?
+  taxRateName         String?
+  rateMilliPct        Int
+  grossMinor          Int
+  netMinor            Int
+  taxMinor            Int
+  totalMinor          Int
+  warrantyDays        Int?
+  stockState          StockState      @default(NOT_TRACKED)
+  createdByUserId     String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@unique([shopId, id])
+  @@index([shopId, ticketId, position])
+  @@map("ticket_items")
+}
+
+/// Immutable quote revision ("Q2"). Only `state` (decision/superseded) and the delivery fields (`sentVia`, `sentAt`,
+/// `messageId`, filled by the messaging side) change after insert.
+model QuoteRevision {
+  id               String       @id @default(cuid())
+  shopId           String
+  ticketId         String
+  number           Int
+  /// { lines: QuoteLineSnapshot[], totals: QuoteTotals }
+  snapshot         Json
+  totalMinor       Int
+  currency         CurrencyCode
+  pricesIncludeTax Boolean
+  termsVersionId   String?
+  /// SMS | WHATSAPP | EMAIL | COPIED | NONE (CHECK); null until the message is handed over
+  sentVia          String?
+  /// Channel staff asked for (null = first of pickChannels, decided by the messaging side)
+  requestedChannel String?
+  sentAt           DateTime?
+  messageId        String?
+  expiresAt        DateTime
+  /// PENDING | APPROVED | DECLINED | SUPERSEDED | EXPIRED (CHECK; EXPIRED is normally derived at read time)
+  state            String       @default("PENDING")
+  createdByUserId  String?
+  createdAt        DateTime     @default(now())
+
+  @@unique([shopId, id])
+  @@unique([shopId, ticketId, number])
+  /// "Awaiting approval" filter: WHERE "shopId" = $1 AND "state" = 'PENDING' AND "expiresAt" > now()
+  @@index([shopId, state, expiresAt])
+  @@map("quote_revisions")
+}
+
+/// One decision per revision (append-only; the app role may only blank `ip`/`userAgent`, on customer erase).
+model QuoteDecision {
+  id                    String   @id @default(cuid())
+  shopId                String
+  ticketId              String
+  revisionId            String   @unique
+  /// APPROVED | DECLINED
+  decision              String
+  /// LINK | PHONE | IN_PERSON
+  channel               String
+  /// SMS | WHATSAPP | EMAIL | PRINT | COPIED
+  via                   String?
+  signerName            String?
+  reason                String?
+  ip                    String?  @db.Inet
+  userAgent             String?
+  signatureAttachmentId String?
+  recordedByUserId      String?
+  createdAt             DateTime @default(now())
+
+  @@index([shopId, ticketId])
+  @@map("quote_decisions")
+}
+
+/// Photos, signatures and the shop logo. Stored files are re-encoded (metadata stripped); keys are random.
+/// Deleted rows are tombstones (`deletedAt`); their files are removed after commit.
+model Attachment {
+  id                   String               @id @default(cuid())
+  shopId               String
+  /// null only for the shop logo (CHECK)
+  ticketId             String?
+  /// PHOTO | SIGNATURE | LOGO (CHECK)
+  kind                 String
+  visibility           AttachmentVisibility @default(INTERNAL)
+  caption              String?
+  containsPersonalData Boolean              @default(false)
+  storageKey           String
+  thumbKey             String?
+  /// image/jpeg | image/png
+  contentType          String
+  width                Int
+  height               Int
+  byteSize             Int
+  sha256               String
+  uploadedByUserId     String?
+  /// INTAKE | PICKUP | QUOTE (signatures only, CHECK)
+  signatureContext     String?
+  termsVersionId       String?
+  signerName           String?
+  createdAt            DateTime             @default(now())
+  deletedAt            DateTime?
+  deletedByUserId      String?
+  deleteReason         String?
+  deleteNote           String?
+
+  @@unique([shopId, id])
+  @@index([shopId, ticketId, createdAt])
+  @@map("attachments")
+}
+
+/// A processed upload waiting to be claimed by an action (check-in photos, signatures inside Collect / quote
+/// decision). Owned by its uploader; claimed rows are deleted (their keys move to an Attachment). Expired rows and
+/// their files are purged by the worker's daily `storage-cleanup` job.
+model StagedUpload {
+  id                   String               @id @default(cuid())
+  shopId               String
+  userId               String
+  /// TICKET_PHOTO | SIGNATURE (CHECK)
+  purpose              String
+  storageKey           String
+  thumbKey             String?
+  contentType          String
+  width                Int
+  height               Int
+  byteSize             Int
+  sha256               String
+  visibility           AttachmentVisibility @default(INTERNAL)
+  caption              String?
+  containsPersonalData Boolean              @default(false)
+  expiresAt            DateTime
+  createdAt            DateTime             @default(now())
+
+  @@unique([shopId, id])
+  @@index([shopId, userId])
+  @@index([expiresAt])
+  @@map("staged_uploads")
+}
+
+/// Files to delete from object storage: written BEFORE a file is stored (`ORPHAN_GUARD`, due in 24 h, removed in
+/// the transaction that records the file) and in the transaction that tombstones one (`DELETE`, due now, processed
+/// after commit). Whatever is left when due is deleted by the worker's daily `storage-cleanup` job.
+model StorageCleanup {
+  id        String   @id @default(cuid())
+  shopId    String
+  key       String
+  /// ORPHAN_GUARD | DELETE (CHECK)
+  reason    String
+  notBefore DateTime
+  createdAt DateTime @default(now())
+
+  @@index([shopId, key])
+  @@index([notBefore])
+  @@map("storage_cleanup")
+}
+
+/// Settings → Receipts & printing (one row per shop, created on first use).
+model ShopPrintSettings {
+  id                   String   @id @default(cuid())
+  shopId               String   @unique
+  logoAttachmentId     String?
+  receiptFooter        String?
+  /// A4 | LETTER
+  paperSize            String
+  /// THERMAL_80 | FULL_PAGE
+  defaultReceiptFormat String   @default("THERMAL_80")
+  /// 57x32 | 51x25
+  labelSize            String   @default("57x32")
+  /// NONE | RECEIPT | LABEL
+  afterCheckIn         String   @default("NONE")
+  showQrCode           Boolean  @default(true)
+  vatNumber            String?
+  ntn                  String?
+  strn                 String?
+  version              Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("shop_print_settings")
+}
+
+/// Repair terms & conditions, immutable versions (app role: SELECT/INSERT only). Current = highest number.
+model TermsVersion {
+  id              String   @id @default(cuid())
+  shopId          String
+  number          Int
+  body            String
+  /// null = seeded sample (banner "These are sample terms")
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  @@unique([shopId, id])
+  @@unique([shopId, number])
+  @@map("terms_versions")
+}
+
+/// Per-shop counters other than the ticket number: name 'pricelist' = the price-list version (import previews
+/// are invalidated when it moves; every service write bumps it under its row lock).
+model ShopCounter {
+  id     String @id @default(cuid())
+  shopId String
+  name   String
+  value  Int    @default(0)
+
+  @@unique([shopId, name])
+  @@map("shop_counters")
 }
 
 // =====================================================================================================

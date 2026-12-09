@@ -39,9 +39,19 @@ import { MessagesController, NotificationSettingsController, TicketMessagesContr
 import { MESSAGING_FETCH, NotifyService } from './notifications/notify.service';
 import { PublicController, WebhooksController } from './notifications/public.controller';
 import { PublicService } from './notifications/public.service';
-import { NoPhaseAPublicTicketPort, PublicTicketPort } from './notifications/public-ticket.port';
+import { PublicTicketPort } from './notifications/public-ticket.port';
+import {
+  NotificationsCustomerMessagingData,
+  NotificationsPublicLinks,
+  NotificationsQuoteSendHooks,
+  QuoteSendPreviewService,
+  QuotesPublicTicketPort,
+} from './notifications/phase-a-bridge';
+import { CUSTOMER_MESSAGING_DATA } from './customers/customer-files.service';
+import { PUBLIC_LINKS, QUOTE_SEND_HOOKS } from './quotes/public-links';
 import { TicketMessagingService } from './notifications/ticket-messaging.service';
 import { WebhooksService } from './notifications/webhooks.service';
+import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
@@ -69,6 +79,8 @@ export const CONTROLLERS = [
   MessagesController,
   PublicController,
   WebhooksController,
+  // Sprint 3 A: pricing, lines & quotes, attachments, printing
+  ...SPRINT3A_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -118,9 +130,15 @@ export class AppModule {
         NotifyService,
         MessagingSettingsService,
         TicketMessagingService,
-        { provide: PublicTicketPort, useValue: overrides.publicTicketPort ?? new NoPhaseAPublicTicketPort() },
+        overrides.publicTicketPort ? { provide: PublicTicketPort, useValue: overrides.publicTicketPort } : { provide: PublicTicketPort, useClass: QuotesPublicTicketPort },
         PublicService,
         WebhooksService,
+        ...SPRINT3A_PROVIDERS,
+        // Sprint 3 B implementations of phase A's seams (registered after A's defaults, so these win).
+        { provide: PUBLIC_LINKS, useClass: NotificationsPublicLinks },
+        { provide: CUSTOMER_MESSAGING_DATA, useClass: NotificationsCustomerMessagingData },
+        { provide: QUOTE_SEND_HOOKS, useClass: NotificationsQuoteSendHooks },
+        QuoteSendPreviewService,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

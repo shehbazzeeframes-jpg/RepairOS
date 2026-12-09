@@ -32,16 +32,19 @@ describe('validatePhotoFiles', () => {
       [
         { name: 'a.jpg', size: MB, type: 'image/jpeg' },
         { name: 'b.heic', size: MB, type: '' },
+        { name: 'b2.webp', size: MB, type: '' },
         { name: 'c.pdf', size: MB, type: 'application/pdf' },
         { name: 'd.svg', size: 1, type: 'image/svg+xml' },
         { name: 'e.png', size: 16 * MB, type: 'image/png' },
       ],
       { alreadyOnTicket: 0 },
     );
-    expect(r.accepted.map((f) => f.name)).toEqual(['a.jpg', 'b.heic']);
+    // HEIC is refused by the API (decision log): the web says so before uploading.
+    expect(r.accepted.map((f) => f.name)).toEqual(['a.jpg', 'b2.webp']);
     expect(r.rejected).toEqual([
-      { name: 'c.pdf', reason: 'Only photos (JPEG, PNG, WebP or HEIC)' },
-      { name: 'd.svg', reason: 'Only photos (JPEG, PNG, WebP or HEIC)' },
+      { name: 'b.heic', reason: 'HEIC can’t be used: take it with the camera button' },
+      { name: 'c.pdf', reason: 'Only photos (JPEG, PNG or WebP)' },
+      { name: 'd.svg', reason: 'Only photos (JPEG, PNG or WebP)' },
       { name: 'e.png', reason: 'Larger than 15 MB' },
     ]);
   });

@@ -397,11 +397,17 @@ describe('passcodes at rest (A15)', () => {
 });
 
 describe('FIELD_ENCRYPTION_KEY startup check', () => {
+  // Sprint 3: production also needs S3/R2 storage settings.
   const base = {
     BETTER_AUTH_SECRET: 'x'.repeat(40),
     APP_DATABASE_URL: 'postgresql://repairos_app:pw@localhost/db',
     RESEND_API_KEY: 're_x',
     EMAIL_FROM: 'a@b.c',
+    STORAGE_PROVIDER: 's3',
+    S3_BUCKET: 'bucket',
+    S3_ACCESS_KEY_ID: 'key',
+    S3_SECRET_ACCESS_KEY: 'secret',
+    R2_ACCOUNT_ID: 'account',
     // Sprint 3 B production requirements (not under test here).
     PUBLIC_WEBHOOK_BASE_URL: 'https://api.repairos.example',
     RESEND_WEBHOOK_SECRET: 'whsec_dGVzdA==',

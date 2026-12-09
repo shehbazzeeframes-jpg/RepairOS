@@ -30,7 +30,7 @@ import { RateLimitStore, tooMany } from '../common/rate-limit-store';
 import { ZodValidationPipe } from '../common/zod';
 import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
-import { lockCustomers, lockTickets } from '../repair/locks';
+import { lockCustomers } from '../repair/locks';
 import { NotifyService } from './notify.service';
 import { PublicTicketPort } from './public-ticket.port';
 
@@ -203,8 +203,7 @@ export class PublicService {
     const link = await this.resolve(res, meta.ip, token, 'STATUS');
     const ticketId = link.ticketId as string;
     return tenantDb(this.prisma.base, { shopId: link.shopId }).tx(async (tx) => {
-      await lockTickets(tx, [ticketId], 'update');
-      const ticket = await tx.ticket.findFirstOrThrow({ where: { id: ticketId }, select: { statusCategory: true } });
+      const ticket = await this.port.lockForDecision(tx, ticketId, input.decision);
       const shop = await tx.shop.findFirstOrThrow({ select: { name: true } });
       const latest = await this.port.latestRevision(tx, ticketId);
       if (!latest || latest.id !== revisionId) {

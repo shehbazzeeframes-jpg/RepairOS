@@ -137,6 +137,9 @@ export class InMemoryQuotePort extends PublicTicketPort {
     this.revisions.set(ticketId, list);
     return rev;
   }
+  async lockForDecision(tx: ScopedTx, ticketId: string) {
+    return tx.ticket.findFirstOrThrow({ where: { id: ticketId }, select: { statusCategory: true } });
+  }
   async latestRevision(_tx: ScopedTx, ticketId: string) {
     const list = this.revisions.get(ticketId) ?? [];
     return list[list.length - 1] ?? null;

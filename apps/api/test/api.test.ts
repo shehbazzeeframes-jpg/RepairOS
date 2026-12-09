@@ -370,13 +370,15 @@ describe('security hardening', () => {
     expect(() => loadConfig({ ...base, NODE_ENV: '' })).toThrow(/NODE_ENV/);
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/RESEND_API_KEY and EMAIL_FROM/);
     expect(() => loadConfig({ ...base, NODE_ENV: 'staging', RESEND_API_KEY: 're_x' })).toThrow(/EMAIL_FROM/);
-    const prodEnv = {
+    const key = process.env.FIELD_ENCRYPTION_KEY ?? 'Y2ktb25seS1rZXktMzItYnl0ZXMtbG9uZy0wMDAwMDA=';
+    // Sprint 3 (tech lead): production also refuses to start without S3/R2 storage credentials, like email.
+    const prodBase = {
       ...base,
       NODE_ENV: 'production',
       RESEND_API_KEY: 're_x',
       EMAIL_FROM: 'a@b.c',
       DEV_OUTBOX: '1',
-      FIELD_ENCRYPTION_KEY: process.env.FIELD_ENCRYPTION_KEY ?? 'Y2ktb25seS1rZXktMzItYnl0ZXMtbG9uZy0wMDAwMDA=',
+      FIELD_ENCRYPTION_KEY: key,
       // Sprint 3 B (SEC5): production names its messaging providers and the public webhook URL; Resend needs its
       // webhook secret.
       PUBLIC_WEBHOOK_BASE_URL: 'https://api.repairos.example',
@@ -384,11 +386,15 @@ describe('security hardening', () => {
       MESSAGING_SMS_PROVIDER: 'none',
       MESSAGING_WHATSAPP_PROVIDER: 'none',
     };
+    expect(() => loadConfig(prodBase)).toThrow(/STORAGE_PROVIDER/);
+    expect(() => loadConfig({ ...prodBase, STORAGE_PROVIDER: 'local' })).toThrow(/only allowed in development\/test/);
+    const prodEnv = { ...prodBase, STORAGE_PROVIDER: 's3', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', R2_ACCOUNT_ID: 'acc' };
     expect(() => loadConfig({ ...prodEnv, PUBLIC_WEBHOOK_BASE_URL: '' })).toThrow(/PUBLIC_WEBHOOK_BASE_URL/);
     expect(() => loadConfig({ ...prodEnv, RESEND_WEBHOOK_SECRET: '' })).toThrow(/RESEND_WEBHOOK_SECRET/);
     expect(() => loadConfig({ ...prodEnv, MESSAGING_SMS_PROVIDER: 'outbox' })).toThrow(/outbox is only allowed/);
     expect(() => loadConfig({ ...prodEnv, MESSAGING_SMS_PROVIDER: 'twilio' })).toThrow(/TWILIO_ACCOUNT_SID/);
     const prod = loadConfig(prodEnv);
+    expect(prod.storage.provider).toBe('s3');
     expect(prod.email.provider).toBe('resend');
     expect(prod.devOutbox).toBe(true); // set, but the controller still refuses (see invites.test.ts)
     expect(loadConfig({ ...base, NODE_ENV: 'development' }).devOutbox).toBe(false);

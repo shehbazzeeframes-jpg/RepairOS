@@ -8,6 +8,7 @@ export * from './models';
 export * from './scope-args';
 export * from './retry';
 export * from './search';
+export * from './storage-cleanup';
 export * from './tenant';
 export * from './tickets';
 

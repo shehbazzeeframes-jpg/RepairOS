@@ -1,52 +1,41 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ME_WITH_SHOP, mockApi } from './support/mock-api';
+import { TAX_RATES } from './support/fixtures';
+import { ME_WITH_SHOP } from './support/mock-api';
+import { mockSprint2, type FakeApi } from './support/sprint2';
+import { makeItem, message, photo, publicPage, quoteFor } from './support/sprint3';
 
 /**
- * Sprint 3 prototypes → docs/screens/sprint3/*.png: the quote panel at 1440×900 and 1024×768, the
- * public status page at 390×844 (phone) and 1024×768.
+ * Sprint 3 production screens → docs/screens/sprint3/*.png at 1440×900 and 1024×768; the public
+ * status page at 390×844 (phone) and 1024×768. Mocked API (support/sprint3.ts).
  */
 const OUT_DIR = fileURLToPath(new URL('../../docs/screens/sprint3/', import.meta.url));
-const PHOTO = readFileSync(
-  fileURLToPath(new URL('../../apps/web/public/prototype/front.jpg', import.meta.url)),
-);
+const PHOTO = readFileSync(fileURLToPath(new URL('./support/media/front.jpg', import.meta.url)));
+const TOKEN = 'AbCdEfGhIjKlMnOpQrStUv';
 
 async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(400);
 }
 
-async function openQuote(page: Page) {
-  await mockApi(page, { me: ME_WITH_SHOP });
-  await page.goto('/prototype/quote');
-  await expect(page.getByRole('heading', { level: 1, name: 'FIX-2207' })).toBeVisible();
-}
-
-/** The app shell scrolls its content region: bring the Quote card to the top of the view. */
-async function showQuote(page: Page) {
-  await page
-    .getByRole('heading', { level: 1 })
-    .evaluate((el) => el.scrollIntoView({ block: 'start' }));
-}
-
-async function signOn(page: Page, name: RegExp) {
-  const pad = page.getByRole('img', { name });
-  const box = (await pad.boundingBox())!;
-  await page.mouse.move(box.x + 30, box.y + box.height * 0.7);
-  await page.mouse.down();
-  for (const [x, y] of [
-    [0.15, 0.3],
-    [0.25, 0.75],
-    [0.35, 0.25],
-    [0.45, 0.7],
-    [0.55, 0.35],
-    [0.7, 0.6],
-    [0.85, 0.4],
-  ] as const) {
-    await page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 6 });
-  }
-  await page.mouse.up();
+function seedTicket(api: FakeApi) {
+  const t = api.tickets[0]!;
+  const q = quoteFor(api.s3, t);
+  const svc = makeItem({ id: 'itm_s', description: 'Screen replacement', unitPriceMinor: 12999, serviceId: 'svc_screen13' });
+  q.items = [
+    svc,
+    makeItem({ id: 'itm_p', description: 'LCD iPhone 13', unitPriceMinor: 0, kind: 'PART', parentItemId: 'itm_s', chargeMode: 'INCLUDED', taxClass: 'GOODS', warrantyDays: null }),
+    makeItem({ id: 'itm_c', description: 'Screen protector', unitPriceMinor: 1500, discountMinor: 300, taxClass: 'GOODS', warrantyDays: null, listUnitPriceMinor: 1500 }),
+    makeItem({ id: 'itm_x', description: 'Data transfer', unitPriceMinor: 2000, kind: 'CUSTOM', listUnitPriceMinor: null, warrantyDays: null }),
+  ];
+  q.itemsVersion = 5;
+  api.s3.attachments[t.id] = [
+    photo('att_1', { caption: 'Crack, top left', visibility: 'CUSTOMER' }),
+    photo('att_2', { thumb: { url: 'https://files.test/back-thumb.jpg', expiresAt: new Date(Date.now() + 3e5).toISOString() }, full: { url: 'https://files.test/back.jpg', expiresAt: new Date(Date.now() + 3e5).toISOString() } }),
+    photo('att_3', { containsPersonalData: true, thumb: { url: 'https://files.test/port-thumb.jpg', expiresAt: new Date(Date.now() + 3e5).toISOString() }, full: { url: 'https://files.test/port.jpg', expiresAt: new Date(Date.now() + 3e5).toISOString() } }),
+  ];
+  api.s3.messages[t.id] = [message({ id: 'msg_1', status: 'DELIVERED', deliveredAt: new Date().toISOString() })];
 }
 
 export function sprint3Screenshots() {
@@ -54,118 +43,142 @@ export function sprint3Screenshots() {
     { width: 1440, height: 900 },
     { width: 1024, height: 768 },
   ]) {
-    test.describe(`sprint 3 quote ${viewport.width}x${viewport.height}`, () => {
+    test.describe(`sprint 3 ${viewport.width}x${viewport.height}`, () => {
       test.use({ viewport, deviceScaleFactor: 1 });
       const suffix = `${viewport.width}x${viewport.height}`;
-      const shot = (page: Page, name: string) =>
-        page.screenshot({ path: `${OUT_DIR}${name}-${suffix}.png` });
+      const shot = (page: Page, name: string, fullPage = false) => page.screenshot({ path: `${OUT_DIR}${name}-${suffix}.png`, fullPage });
+      const open = async (page: Page, path: string, setup?: (api: FakeApi) => void) => {
+        const api = await mockSprint2(page, {
+          me: ME_WITH_SHOP,
+          handlers: { 'GET /api/shop/tax-rates': (route) => route.fulfill({ status: 200, json: TAX_RATES }) },
+        });
+        seedTicket(api);
+        setup?.(api);
+        await page.goto(path);
+        return api;
+      };
+      const toQuote = (page: Page) => page.getByRole('heading', { level: 2, name: 'Quote' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
 
-      test('quote: UK, US, PK', async ({ page }) => {
-        await openQuote(page);
-        await showQuote(page);
+      test('ticket quote', async ({ page }) => {
+        await open(page, '/tickets/tkt_1042');
+        await expect(page.getByRole('table', { name: 'Quote items' })).toBeVisible();
+        await toQuote(page);
         await settle(page);
-        await shot(page, 'quote-uk-incl-vat');
-        await page.getByRole('radio', { name: 'US · excl. tax' }).click();
-        await showQuote(page);
-        await settle(page);
-        await shot(page, 'quote-us-excl-tax');
-        await page.getByRole('radio', { name: 'PK · whole rupees' }).click();
-        await showQuote(page);
-        await settle(page);
-        await shot(page, 'quote-pk-two-rates');
+        await shot(page, 'ticket-quote');
       });
 
-      test('quote: suggestions, edit as front desk and manager, send, out of date', async ({
-        page,
-      }) => {
-        await openQuote(page);
-        await page.getByRole('combobox', { name: 'Add a service or part' }).focus();
-        await expect(page.getByRole('option', { name: /Back glass replacement/ })).toBeVisible();
-        await settle(page);
-        await shot(page, 'quote-add-suggestions');
-        await page.keyboard.press('Escape');
-
-        await page
-          .getByRole('button', { name: 'Actions for Battery replacement – Galaxy S23' })
-          .click();
-        await page.getByRole('menuitem', { name: /Edit/ }).click();
-        const edit = page.getByRole('dialog', { name: 'Edit item' });
-        await edit.getByRole('textbox', { name: 'Discount' }).fill('10');
-        await edit.getByRole('radio', { name: '%' }).click();
-        await edit.getByRole('button', { name: 'Save item' }).click();
-        await expect(edit.getByRole('form').getByText('Choose a reason')).toBeVisible();
+      test('quote edit line (manager)', async ({ page }) => {
+        await open(page, '/tickets/tkt_1042');
+        await page.getByRole('button', { name: 'Actions for Screen replacement' }).click();
+        await page.getByRole('menuitem', { name: /Edit…/ }).click();
+        const d = page.getByRole('dialog', { name: 'Edit item' });
+        await d.getByRole('radio', { name: '%' }).click();
+        await d.getByRole('textbox', { name: 'Discount' }).fill('10');
+        await expect(d.getByText('New line total £116.99')).toBeVisible();
         await settle(page);
         await shot(page, 'quote-edit-line-manager');
-        await page.keyboard.press('Escape');
-
-        await page.getByRole('radio', { name: 'Front desk' }).click();
-        await page
-          .getByRole('button', { name: 'Actions for Battery replacement – Galaxy S23' })
-          .click();
-        await page.getByRole('menuitem', { name: /Edit/ }).click();
-        await expect(page.getByText('Only owners and managers can change prices')).toBeVisible();
-        await settle(page);
-        await shot(page, 'quote-edit-line-front-desk');
-        await page.keyboard.press('Escape');
-
-        await page.getByRole('button', { name: 'Send quote' }).click();
-        await expect(page.getByRole('dialog', { name: 'Send quote Q1' })).toBeVisible();
-        await settle(page);
-        await shot(page, 'quote-send-dialog');
-        await page.getByRole('button', { name: 'Send by SMS' }).click();
-        await page
-          .getByRole('spinbutton', { name: 'Quantity of Clean water damage from charging port' })
-          .fill('2');
-        await page.keyboard.press('Enter');
-        await expect(page.getByText('Changed since Q1 was sent')).toBeVisible();
-        await showQuote(page);
-        await settle(page);
-        await shot(page, 'quote-out-of-date');
       });
 
-      test('quote: estimate only, empty, locked', async ({ page }) => {
-        await openQuote(page);
-        await page.getByRole('radio', { name: 'Estimate only' }).click();
-        await showQuote(page);
+      test('quote send dialog', async ({ page }) => {
+        await open(page, '/tickets/tkt_1042');
+        await page.getByRole('button', { name: 'Send quote' }).click();
+        await expect(page.getByRole('dialog', { name: 'Send quote Q1' }).getByText('1 SMS')).toBeVisible();
         await settle(page);
-        await shot(page, 'quote-estimate-only');
-        await page.getByRole('radio', { name: 'Closed' }).click();
-        await showQuote(page);
+        await shot(page, 'quote-send-dialog');
+      });
+
+      test('quote locked', async ({ page }) => {
+        await open(page, '/tickets/tkt_1030', (api) => {
+          quoteFor(api.s3, api.tickets.find((t) => t.id === 'tkt_1030')!).items = [makeItem({ description: 'Battery replacement', unitPriceMinor: 5900 })];
+        });
+        await expect(page.getByText('Pricing is locked')).toBeVisible();
+        await toQuote(page);
         await settle(page);
         await shot(page, 'quote-locked');
       });
 
-      test('quote: record approval in person with a signature', async ({ page }) => {
-        await openQuote(page);
-        await page.getByRole('button', { name: 'Record approval' }).click();
-        const dialog = page.getByRole('dialog', { name: 'Record the customer’s answer' });
-        await dialog.getByRole('radio', { name: 'In person' }).click();
-        await dialog.getByRole('textbox', { name: 'Note' }).fill('Ali approved at the counter');
-        await signOn(page, /Customer signature/);
-        await expect(page.getByRole('img', { name: /signed/ })).toBeVisible();
-        await settle(page);
-        await shot(page, 'quote-record-approval-signature');
-      });
-
-      test('photos: grid, upload progress and a failed upload with Retry', async ({ page }) => {
-        await openQuote(page);
-        await page
-          .getByRole('heading', { name: 'Photos' })
-          .evaluate((el) => el.scrollIntoView({ block: 'start' }));
-        const files = page.locator('input[type="file"]:not([capture])');
-        await files.setInputFiles([
-          { name: 'front.jpg', mimeType: 'image/jpeg', buffer: PHOTO },
-          { name: 'back-fail.jpg', mimeType: 'image/jpeg', buffer: PHOTO },
-          { name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') },
-        ]);
-        await expect(
-          page.getByText('Upload interrupted. Check the Wi-Fi and try again.'),
-        ).toBeVisible();
-        await page
-          .getByRole('list', { name: 'Uploads' })
-          .evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      test('photos with an upload to retry', async ({ page }) => {
+        await open(page, '/tickets/tkt_1042', (api) => {
+          api.s3.failFirstUploadOf = 'fail';
+        });
+        await page.locator('input[type=file][capture]').setInputFiles([{ name: 'fail-port.jpg', mimeType: 'image/jpeg', buffer: PHOTO }]);
+        await expect(page.getByText('Upload interrupted. Check the Wi-Fi and try again.')).toBeVisible();
+        await page.getByRole('heading', { name: /^Photos/ }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
         await settle(page);
         await shot(page, 'photos-upload-retry');
+      });
+
+      test('send update in quiet hours', async ({ page }) => {
+        await open(page, '/tickets/tkt_1042', (api) => {
+          api.s3.quietHoursActive = true;
+        });
+        await page.getByRole('button', { name: 'Send update' }).click();
+        await expect(page.getByText(/quiet hours/).first()).toBeVisible();
+        await settle(page);
+        await shot(page, 'send-update-quiet-hours');
+      });
+
+      test('print preview', async ({ page }) => {
+        await page.addInitScript(() => {
+          window.print = () => undefined;
+        });
+        await open(page, '/print/tickets/tkt_1042/intake_receipt?format=A4');
+        await expect(page.locator('iframe[title="Intake receipt preview"]')).toBeVisible();
+        await settle(page);
+        await shot(page, 'print-preview');
+      });
+
+      test('price list', async ({ page }) => {
+        await open(page, '/settings/price-list');
+        await expect(page.getByRole('table', { name: 'Services' })).toBeVisible();
+        await settle(page);
+        await shot(page, 'price-list');
+        await page.getByRole('button', { name: 'Import' }).click();
+        await page.getByRole('dialog', { name: 'Import services' }).locator('input[type=file]').setInputFiles({ name: 'prices.csv', mimeType: 'text/csv', buffer: Buffer.from('name,price\n') });
+        await expect(page.getByText('Create 2')).toBeVisible();
+        await settle(page);
+        await shot(page, 'price-list-import-check');
+      });
+
+      test('receipts & printing', async ({ page }) => {
+        await open(page, '/settings/printing');
+        await expect(page.getByRole('heading', { level: 1, name: 'Receipts & printing' })).toBeVisible();
+        await settle(page);
+        await shot(page, 'settings-printing');
+      });
+
+      test('notifications', async ({ page }) => {
+        await open(page, '/settings/notifications?tab=channels');
+        await expect(page.getByText("SMS and WhatsApp aren't connected yet")).toBeVisible();
+        await settle(page);
+        await shot(page, 'notifications-channels');
+        await page.goto('/settings/notifications?tab=templates');
+        await page.getByRole('list', { name: 'Templates' }).waitFor();
+        if (viewport.width <= 1024) await page.getByRole('list', { name: 'Templates' }).getByText('Quote ready').click();
+        await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+        await settle(page);
+        await shot(page, 'notifications-templates');
+        await page.goto('/settings/notifications?tab=usage');
+        await expect(page.getByText('212 of 300')).toBeVisible();
+        await settle(page);
+        await shot(page, 'notifications-usage');
+      });
+
+      test('check-in quote and photos', async ({ page }) => {
+        await open(page, '/tickets/new');
+        await page.getByRole('combobox', { name: 'Find customer' }).fill('ali k');
+        await page.getByRole('option', { name: /Ali Khan/ }).click();
+        await page.getByRole('radio', { name: /Apple iPhone 13/ }).press('Enter');
+        await page.keyboard.type('scr');
+        await page.keyboard.press('Enter');
+        await expect(page.getByText('adds Screen replacement to the quote')).toBeVisible();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('list', { name: 'Quote lines' })).toBeVisible();
+        await page.locator('input[type=file][capture]').setInputFiles({ name: 'front.jpg', mimeType: 'image/jpeg', buffer: PHOTO });
+        await expect(page.getByRole('list', { name: 'Photos ready to attach' })).toBeVisible();
+        await page.getByRole('heading', { name: 'Quote, due date and technician' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await settle(page);
+        await shot(page, 'check-in-quote-photos');
       });
     });
   }
@@ -174,55 +187,52 @@ export function sprint3Screenshots() {
     { width: 390, height: 844 },
     { width: 1024, height: 768 },
   ]) {
-    test.describe(`sprint 3 status page ${viewport.width}x${viewport.height}`, () => {
+    test.describe(`sprint 3 public ${viewport.width}x${viewport.height}`, () => {
       test.use({ viewport, deviceScaleFactor: 1 });
       const suffix = `${viewport.width}x${viewport.height}`;
-      const shot = (page: Page, name: string, fullPage = true) =>
-        page.screenshot({ path: `${OUT_DIR}${name}-${suffix}.png`, fullPage });
-      const open = async (page: Page, q: string) => {
-        await page.goto(`/prototype/status?${q}`);
-        await settle(page);
+      const open = async (page: Page, path: string, setup?: (api: FakeApi) => void) => {
+        const api = await mockSprint2(page, { me: ME_WITH_SHOP });
+        api.s3.publicPages[TOKEN] = publicPage();
+        setup?.(api);
+        await page.goto(path);
+        return api;
       };
+      const shot = (page: Page, name: string) => page.screenshot({ path: `${OUT_DIR}${name}-${suffix}.png`, fullPage: true });
 
-      test('status page: quote pending, approve, thanks', async ({ page }) => {
-        await open(page, 'state=pending&market=GB');
-        await shot(page, 'status-quote-pending-uk');
-        await page.getByRole('button', { name: 'Approve quote' }).click();
-        await page.getByRole('button', { name: 'Confirm approval' }).click();
-        await page
-          .getByRole('form', { name: 'Approve quote' })
-          .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      test('status pending', async ({ page }) => {
+        await open(page, `/s/${TOKEN}`);
+        await expect(page.getByRole('button', { name: 'Approve quote' })).toBeVisible();
         await settle(page);
-        await shot(page, 'status-approve-form', false);
-        await page.getByRole('checkbox', { name: /I approve this repair/ }).check();
+        await shot(page, 'status-quote-pending');
+        await page.getByRole('button', { name: 'Approve quote' }).click();
+        await page.getByRole('checkbox', { name: /I approve/ }).check();
+        await settle(page);
+        await shot(page, 'status-approve-form');
         await page.getByRole('button', { name: 'Confirm approval' }).click();
         await expect(page.getByText('Thanks – Fix It Phones has been told.')).toBeVisible();
         await settle(page);
-        await shot(page, 'status-approved-thanks', false);
+        await shot(page, 'status-approved-thanks');
       });
 
-      test('status page: PK, US, other states', async ({ page }) => {
-        await open(page, 'state=pending&market=PK');
-        await shot(page, 'status-quote-pending-pk');
-        await open(page, 'state=pending&market=US');
-        await shot(page, 'status-quote-pending-us');
-        await page.getByRole('button', { name: 'Decline' }).click();
-        await page
-          .getByRole('form', { name: 'Decline quote' })
-          .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      test('status superseded', async ({ page }) => {
+        await open(page, `/s/${TOKEN}?q=1`);
+        await expect(page.getByText('Fix It Phones updated your quote')).toBeVisible();
         await settle(page);
-        await shot(page, 'status-decline-form', false);
-        for (const state of [
-          'ready',
-          'superseded',
-          'expired',
-          'collected',
-          'link-expired',
-          'invalid',
-        ]) {
-          await open(page, `state=${state}&market=GB`);
-          await shot(page, `status-${state}`);
-        }
+        await shot(page, 'status-superseded');
+      });
+
+      test('status expired quote and invalid link', async ({ page }) => {
+        await open(page, `/s/${TOKEN}`, (api) => {
+          const p = api.s3.publicPages[TOKEN]!;
+          api.s3.publicPages[TOKEN] = { ...p, quote: { ...p.quote!, state: 'EXPIRED' } };
+        });
+        await expect(page.getByText(/This quote expired/)).toBeVisible();
+        await settle(page);
+        await shot(page, 'status-expired');
+        await page.goto('/s/ZZZZZZZZZZZZZZZZZZZZZZ');
+        await expect(page.getByRole('heading', { name: 'This link is no longer valid' })).toBeVisible();
+        await settle(page);
+        await shot(page, 'status-invalid');
       });
     });
   }

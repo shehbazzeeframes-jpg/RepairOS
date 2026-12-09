@@ -266,7 +266,8 @@ export class NotificationEngine {
       where: { ticketId: ticket.id, trigger: 'STATUS', status: 'PLANNED', createdAt: { gte: new Date(row.createdAt.getTime() - GRACE_DELAY_SECONDS * 1000) } },
       data: { status: 'SKIPPED', skipReason: 'SUPERSEDED', scheduledFor: null },
     });
-    const pick = await this.pick(tx, shop, customer, { purpose: 'manual', content: 'template', key: 'quote_ready', now });
+    // Quote messages are charged like automatic ones (no overflow: chargeSmsSegments('QUOTE')).
+    const pick = await this.pick(tx, shop, customer, { purpose: 'automatic', content: 'template', key: 'quote_ready', now });
     const chosen = (requested && pick.usable.find((u) => u.channel === requested)) || pick.usable[0];
     const totalMinor = numberOf(d.totalMinor) ?? numberOf((d.total as { amountMinor?: unknown } | undefined)?.amountMinor);
     const base = {
@@ -288,6 +289,10 @@ export class NotificationEngine {
       return { toSend: [], created: [id] };
     }
     const id = await this.insertMessage(tx, shop, { ...base, channel: chosen.channel, delivery: chosen.delivery, to: chosen.to, status: 'PLANNED', scheduledFor: row.createdAt });
+    // quote_revisions.sentVia / messageId (phase A table); sentAt is set when the message is handed over.
+    if (base.quoteRevisionId) {
+      await tx.quoteRevision.updateMany({ where: { id: base.quoteRevisionId, ticketId: ticket.id }, data: { sentVia: chosen.channel, messageId: id } });
+    }
     const r = await this.advanceInTx(tx, id, now);
     return { toSend: r === 'send' ? [id] : [], created: [id] };
   }
@@ -410,6 +415,9 @@ export class NotificationEngine {
 
   private async toQueued(tx: ScopedTx, m: MessageRow, chosen: UsableChannel, r: Rendered, quietHoursOverride: boolean, now: Date): Promise<void> {
     const manual = chosen.delivery === 'MANUAL';
+    if (m.trigger === 'QUOTE' && m.quoteRevisionId) {
+      await tx.quoteRevision.updateMany({ where: { id: m.quoteRevisionId }, data: { sentVia: chosen.channel, sentAt: now, messageId: m.fallbackOfMessageId ? m.id : undefined } });
+    }
     await tx.message.update({
       where: { id: m.id },
       data: {

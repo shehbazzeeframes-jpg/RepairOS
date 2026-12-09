@@ -56,7 +56,8 @@ export async function ensureTicketDefaults(tx: RawSqlTx, shopId: string): Promis
 export interface TicketEventDataByType {
   created: { statusId: string; warrantyOfTicketId: string | null };
   /** `TicketEvent.noteId` holds the note when one was required/added with the change. */
-  status_changed: { fromStatusId: string; toStatusId: string; notifyPending: boolean };
+  /** `reason` (Sprint 3): set on SYSTEM moves caused by a quote ("Status changed by system: quote sent"). */
+  status_changed: { fromStatusId: string; toStatusId: string; notifyPending: boolean; reason?: 'quote_sent' | 'quote_approved' | 'quote_declined' };
   assigned: { fromUserId: string | null; toUserId: string | null };
   /** field ∈ contracts TICKET_EDITABLE_FIELDS; checklist changes are listed per item ("checklist.SCREEN"). */
   fields_changed: { changes: { field: string; before: unknown; after: unknown }[] };
@@ -71,17 +72,65 @@ export interface TicketEventDataByType {
   reopened: { fromStatusId: string; toStatusId: string; reason: string; passcodeWasDeleted: boolean };
   warranty_linked: { ticketId: string; role: 'warranty' | 'original' };
   passcode_deleted: { reason: 'closed' };
-  /** Reserved (Sprint 3 photos). */
-  attachment_added: { attachmentId: string; kind: 'photo'; fileName: string | null };
+  /**
+   * Sprint 3 A (photos): ONE event per uploader per ticket per 60 s batch (PH1.6). Events are append-only, so the
+   * batch is derived at read time: the uploader's photos on the ticket created in [event.createdAt, +60 s).
+   */
+  attachment_added: { firstAttachmentId: string };
   /** Sprint 3 B: points at the message (rendered with its current status). */
   message_sent: { messageId: string };
   message_received: { messageId: string };
   public_link_shared: { via: 'COPIED' | 'MESSAGE' | 'PRINT' };
   public_link_revoked: { reason: 'staff_reset' | 'customer_erased' };
-  approval_requested: Record<string, unknown>;
-  approval_decided: Record<string, unknown>;
-  item_added: Record<string, unknown>;
-  item_removed: Record<string, unknown>;
+  /**
+   * Sprint 3 A: a quote revision was created to be sent. This row IS the hand-off to the messaging side, which
+   * delivers it (`channel` = the channel staff asked for, null = first usable; `copyOnly` = no message) and fills
+   * `quote_revisions.sentVia/sentAt/messageId`. `total` is Money.
+   */
+  approval_requested: {
+    revisionId: string;
+    revisionNumber: number;
+    total: { amountMinor: number; currency: string };
+    sentVia: string | null;
+    channel: string | null;
+    messageId: string | null;
+    expiresAt: string;
+    copyOnly: boolean;
+    sendAt: 'now' | 'quiet_end';
+  };
+  /** Sprint 3 A (staff decisions) and B (public page decisions, actor null). */
+  approval_decided: {
+    revisionId: string;
+    revisionNumber: number;
+    decision: 'APPROVED' | 'DECLINED';
+    channel: 'LINK' | 'PHONE' | 'IN_PERSON';
+    via: string | null;
+    reason: string | null;
+    signerName: string | null;
+  };
+  /** Sprint 3 A lines; `total` is the line's Money. */
+  item_added: {
+    itemId: string;
+    kind: 'SERVICE' | 'PART' | 'CUSTOM';
+    description: string;
+    quantity: number;
+    total: { amountMinor: number; currency: string };
+    parentItemId: string | null;
+    isCustom: boolean;
+  };
+  item_removed: {
+    itemId: string;
+    kind: 'SERVICE' | 'PART' | 'CUSTOM';
+    description: string;
+    total: { amountMinor: number; currency: string };
+    removedIncludedCount: number;
+  };
   payment_recorded: Record<string, unknown>;
+  item_changed: { itemId: string; description: string; changes: { field: string; before: unknown; after: unknown }[]; reason: string | null };
+  attachment_deleted: { attachmentId: string; kind: 'PHOTO' | 'SIGNATURE' | 'LOGO'; reason: string };
+  attachment_visibility_changed: { attachmentId: string; from: 'INTERNAL' | 'CUSTOMER'; to: 'INTERNAL' | 'CUSTOMER' };
+  signature_captured: { attachmentId: string; context: 'INTAKE' | 'PICKUP' | 'QUOTE'; signerName: string | null; termsVersionNumber: number | null };
+  /** "Printed intake receipt" / "Reprinted intake receipt (copy 2)". */
+  printed: { document: 'intake_receipt' | 'device_label'; format: string; copy: number; copies: number };
 }
 export type TicketEventKind = keyof TicketEventDataByType;

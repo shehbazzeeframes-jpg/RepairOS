@@ -111,6 +111,9 @@ export function TicketTable({
           </Link>
           {t.isWarranty ? <Badge variant="info" label="Warranty" /> : null}
           {isNarrow && t.priority === 'URGENT' ? <Badge variant="warning" label="Urgent" /> : null}
+          {t.hasUnreadReply ? <Badge variant="info" label="New reply" /> : null}
+          {t.lastMessageFailed ? <Badge variant="error" label="Message failed" /> : null}
+          {t.quoteDeclined ? <Badge variant="error" label="Quote declined" /> : null}
         </VStack>
       ),
     },

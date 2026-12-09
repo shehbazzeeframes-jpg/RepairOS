@@ -76,6 +76,20 @@ See `.env.example` → "File storage": `STORAGE_PROVIDER` (local | s3), `STORAGE
 `S3_SECRET_ACCESS_KEY`, `R2_ACCOUNT_ID` or `S3_ENDPOINT`, `S3_REGION` (default `auto`), `S3_FORCE_PATH_STYLE`.
 Production requires `s3` with bucket and keys; `local` is refused outside development/test.
 
+## Bucket CORS (R2 / S3)
+
+The bucket stays private (signed URLs only), but the web app loads print images (shop logo, signatures on the
+intake receipt) and photo thumbnails from signed URLs in the browser, so the bucket needs a CORS rule allowing
+**GET and HEAD from the web origin** (`APP_URL`, e.g. `https://app.repairos.com`; add the staging origin too).
+Cloudflare dashboard → R2 → bucket → Settings → CORS policy:
+
+```json
+[{ "AllowedOrigins": ["https://app.repairos.com"], "AllowedMethods": ["GET", "HEAD"], "AllowedHeaders": ["*"], "MaxAgeSeconds": 3600 }]
+```
+
+No PUT/POST/DELETE: uploads go through the API, never straight from the browser. The local-disk adapter serves files
+same-origin through the API (`/api/files/local`), so it needs nothing.
+
 ## Manual sandbox checklist (Cloudflare R2)
 
 1. Create a private bucket (e.g. `repairos-staging`); R2 API token with Object Read & Write on that bucket only.

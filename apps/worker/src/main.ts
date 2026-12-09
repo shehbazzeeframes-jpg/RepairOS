@@ -1,10 +1,22 @@
 /**
  * RepairOS worker: processes the `default` queue (ping), the `email` queue (invites, password resets), the
- * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, scheduled here) and,
- * Sprint 3 B, the `message-scheduler` (outbox consumer + due messages, every 15 s) and `messages` (sending) queues.
+ * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, scheduled here), the
+ * Sprint 3 A `storage-maintenance` queue (daily object-storage clean-up) and the Sprint 3 B `message-scheduler`
+ * (outbox consumer + due messages, every 15 s) and `messages` (sending) queues.
  */
 import { IDEMPOTENCY_WINDOW_MINUTES } from '@repairos/contracts';
-import { assertAppRole, createPrismaClient, type PrismaClient, purgeExpiredIdempotencyKeys, sweepUnusedPasscodes, tenantDb } from '@repairos/db';
+import {
+  assertAppRole,
+  createPrismaClient,
+  dueStorageCleanup,
+  finishStorageCleanup,
+  type PrismaClient,
+  purgeExpiredIdempotencyKeys,
+  sweepUnusedPasscodes,
+  tenantDb,
+} from '@repairos/db';
+import { createStorageProvider, loadStorageConfig } from '@repairos/storage';
+import { processStorageJob, scheduleStorageJobs, STORAGE_QUEUE } from './storage-jobs';
 import { createEmailProvider, EMAIL_QUEUE, type InviteEmailTracking, type SendEmailJobData } from '@repairos/email';
 import { Queue, Worker } from 'bullmq';
 import { pino } from 'pino';
@@ -104,6 +116,28 @@ async function main() {
   } else {
     logger.warn('APP_DATABASE_URL is not set: daily maintenance jobs are not scheduled (development/test only)');
   }
+
+  // Sprint 3 A: daily object-storage clean-up (expired staged uploads, failed deletes, orphans).
+  let storageQueue: Queue | null = null;
+  if (prisma) {
+    const db = prisma;
+    const storage = createStorageProvider(loadStorageConfig(process.env));
+    storageQueue = new Queue(STORAGE_QUEUE, { connection });
+    await scheduleStorageJobs(storageQueue);
+    workers.push(
+      new Worker(
+        STORAGE_QUEUE,
+        (job) =>
+          processStorageJob(job, {
+            due: (batch) => dueStorageCleanup(db, batch),
+            finish: (ids) => finishStorageCleanup(db, ids),
+            deleteObject: (key) => storage.delete(key),
+            logger,
+          }),
+        { connection },
+      ),
+    );
+  }
   for (const w of workers) {
     w.on('ready', () => logger.info({ queue: w.name, provider: provider.name }, 'worker ready'));
     // Never log job.data: email jobs carry invite links.
@@ -116,6 +150,7 @@ async function main() {
     await maintenanceQueue?.close();
     await messagesQueue?.close();
     await schedulerQueue?.close();
+    await storageQueue?.close();
     await prisma?.$disconnect();
     process.exit(0);
   }

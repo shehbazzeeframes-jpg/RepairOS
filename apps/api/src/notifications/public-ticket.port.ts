@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { PublicQuote, PublicStatusPage, QuoteDecisionValue, QuoteDecisionVia, QuoteRevisionState, QuoteTotals, SignedFileUrl } from '@repairos/contracts';
 import type { ScopedTx } from '@repairos/db';
+import { lockTickets } from '../repair/locks';
 
 /**
  * What the public status page needs from phase A (quotes, photos, logo) — those tables belong to backend engineer A
@@ -37,6 +38,8 @@ export interface LinkDecisionInput {
 }
 
 export abstract class PublicTicketPort {
+  /** Takes the decision's locks (lock order: statuses → customer → ticket) and returns the locked ticket. */
+  abstract lockForDecision(tx: ScopedTx, ticketId: string, decision: QuoteDecisionValue): Promise<{ statusCategory: string }>;
   /** Newest revision of the ticket, or null when no quote was ever sent. */
   abstract latestRevision(tx: ScopedTx, ticketId: string): Promise<PublicRevision | null>;
   /** Whether `revisionId` is any revision of this ticket (an older one → 409 QUOTE_REVISION_SUPERSEDED, else 404). */
@@ -49,9 +52,13 @@ export abstract class PublicTicketPort {
   abstract shopLogo(tx: ScopedTx): Promise<SignedFileUrl | null>;
 }
 
-/** Default until phase A is merged: no quotes, no photos, no logo. */
+/** Without phase A data (tests of the public module alone): no quotes, no photos, no logo. */
 @Injectable()
 export class NoPhaseAPublicTicketPort extends PublicTicketPort {
+  async lockForDecision(tx: ScopedTx, ticketId: string): Promise<{ statusCategory: string }> {
+    await lockTickets(tx, [ticketId], 'update');
+    return tx.ticket.findFirstOrThrow({ where: { id: ticketId }, select: { statusCategory: true } });
+  }
   async latestRevision(): Promise<PublicRevision | null> {
     return null;
   }

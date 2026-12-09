@@ -14,6 +14,8 @@ import {
   type NotificationTemplate,
   type NotificationTemplateListResponse,
   type PublicLinkResponse,
+  type QuoteSendPreview,
+  QuoteSendPreviewQuery,
   RequestMessagingAccountInput,
   type ResetPublicLinkResponse,
   RetryMessageInput,
@@ -35,6 +37,7 @@ import { type Actor, CurrentActor, RequirePermission, ShopScoped } from '../auth
 import { forbidden, notFound } from '../common/errors';
 import { ZodBody, ZodQuery, ZodValidationPipe } from '../common/zod';
 import { MessagingSettingsService } from './messaging-settings.service';
+import { QuoteSendPreviewService } from './phase-a-bridge';
 import { TicketMessagingService } from './ticket-messaging.service';
 
 function parseKeyChannel(key: string, channel: string): { key: string; channel: MessageChannel } {
@@ -127,7 +130,10 @@ export class NotificationSettingsController {
 /** Ticket messages, Send update, mute, public link copy/reset (§6.13, PS2). */
 @Controller('tickets/:id')
 export class TicketMessagesController {
-  constructor(@Inject(TicketMessagingService) private readonly svc: TicketMessagingService) {}
+  constructor(
+    @Inject(TicketMessagingService) private readonly svc: TicketMessagingService,
+    @Inject(QuoteSendPreviewService) private readonly preview: QuoteSendPreviewService,
+  ) {}
 
   @RequirePermission('tickets.view')
   @Get('messages')
@@ -152,6 +158,13 @@ export class TicketMessagesController {
   ): Promise<TicketMessage> {
     const input = new ZodValidationPipe(SendTicketMessageInput).transform(body) as { templateKey?: string; customBody?: string; channel?: MessageChannel; sendAt: 'now' | 'quiet_end' };
     return this.svc.send(actor, id, input, res);
+  }
+
+  /** QA1.1 Send quote dialog: lines, totals, validity, channels and the rendered "Quote ready" message. */
+  @RequirePermission('tickets.edit')
+  @Get('quote/send-preview')
+  sendPreview(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodQuery(QuoteSendPreviewQuery) q: QuoteSendPreviewQuery): Promise<QuoteSendPreview> {
+    return this.preview.preview(actor, id, q.channel);
   }
 
   @RequirePermission('tickets.edit')

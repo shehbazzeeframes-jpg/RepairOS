@@ -17,7 +17,7 @@ import {
   ExclamationCircleIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useReducer, useRef, useState, type Ref } from 'react';
 import { isTypingTarget } from '@/lib/focus';
 import {
   PHOTO_ACCEPT,
@@ -83,6 +83,15 @@ export interface UploadDropzoneProps<R> {
   prepare?: (file: File) => Promise<Blob>;
   /** Called whenever unfinished work starts/stops, so the page can guard navigation. */
   onBusyChange?: (busy: boolean) => void;
+  /** Check-in: hand the files that are not uploaded yet to the ticket's background queue on Create. */
+  controlRef?: Ref<UploadDropzoneControl>;
+  /** Text after "n of 20 left". */
+  hint?: string;
+}
+
+export interface UploadDropzoneControl {
+  /** Stops and removes every unfinished upload and returns its file (failed ones included). */
+  takeUnfinished(): File[];
 }
 
 /**
@@ -98,12 +107,33 @@ export function UploadDropzone<R>({
   isDisabled,
   prepare = preparePhoto,
   onBusyChange,
+  controlRef,
+  hint = 'JPEG, PNG or WebP up to 15 MB',
 }: UploadDropzoneProps<R>) {
   const [items, dispatch] = useReducer(uploadReducer<R>, []);
   const [slots, bump] = useReducer((n: number) => n + 1, 0);
   const [rejected, setRejected] = useState<RejectedFile[]>([]);
   const files = useRef(new Map<string, File>());
   const running = useRef(new Set<string>());
+  const controllers = useRef(new Map<string, AbortController>());
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  });
+  useImperativeHandle(controlRef, () => ({
+    takeUnfinished() {
+      const out: File[] = [];
+      for (const i of itemsRef.current) {
+        if (i.status === 'done') continue;
+        controllers.current.get(i.id)?.abort();
+        const f = files.current.get(i.id);
+        if (f) out.push(f);
+        files.current.delete(i.id);
+        dispatch({ type: 'remove', id: i.id });
+      }
+      return out;
+    },
+  }));
   const cameraRef = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
 
@@ -147,13 +177,24 @@ export function UploadDropzone<R>({
       const file = files.current.get(item.id);
       if (!file) continue;
       running.current.add(item.id);
+      const controller = new AbortController();
+      controllers.current.set(item.id, controller);
       void (async () => {
         const body = await prepare(file);
-        await runUpload({ ...item, type: file.type }, body, transport, (a) => {
-          dispatch(a);
-          if (a.type === 'done')
-            onUploaded?.(a.result, { ...item, status: 'done', result: a.result });
-        });
+        if (!controller.signal.aborted)
+          await runUpload(
+            { ...item, type: file.type },
+            body,
+            transport,
+            (a) => {
+              if (controller.signal.aborted) return;
+              dispatch(a);
+              if (a.type === 'done')
+                onUploaded?.(a.result, { ...item, status: 'done', result: a.result });
+            },
+            controller.signal,
+          );
+        controllers.current.delete(item.id);
         running.current.delete(item.id);
         bump(); // a slot is free: look for the next queued item
       })();
@@ -217,7 +258,7 @@ export function UploadDropzone<R>({
         <Text type="supporting" color="secondary">
           {atLimit
             ? `${PHOTOS_PER_TICKET} photos per ticket`
-            : `${room} of ${PHOTOS_PER_TICKET} left · JPEG, PNG, WebP or HEIC up to 15 MB`}
+            : `${room} of ${PHOTOS_PER_TICKET} left · ${hint}`}
         </Text>
       </HStack>
       <FileInput

@@ -102,6 +102,26 @@ const MARKETS: Partial<Record<CountryCode, MarketData>> = {
       { type: 'WATCH', brand: 'Apple', model: 'Apple Watch Series 8' },
     ],
   },
+  // Sprint 3: UK demo shop (London). +44 7833 numbers are valid UK mobiles for libphonenumber.
+  GB: {
+    firstNames: ['Oliver', 'Amelia', 'Harry', 'Isla', 'George', 'Ava', 'Noah', 'Mia', 'Priya', 'Callum'],
+    lastNames: ['Smith', 'Jones', 'Taylor', 'Brown', 'Wilson', 'Evans', 'Patel', 'Hughes'],
+    businesses: ['Camden Market Traders', 'Islington Dental Practice'],
+    phone: (rng) => `+447833${String(rng.int(100000, 999999))}`,
+    streets: ['Camden High St', 'Upper St', 'Kentish Town Rd', 'Holloway Rd'],
+    city: 'London',
+    region: null,
+    postcodes: ['NW1 8NH', 'N1 2XF', 'NW5 2AA', 'N7 6PA'],
+    emailDomains: ['gmail.com', 'outlook.com', 'btinternet.com'],
+    devices: [
+      { type: 'PHONE', brand: 'Apple', model: 'iPhone 13' },
+      { type: 'PHONE', brand: 'Apple', model: 'iPhone 14 Pro' },
+      { type: 'PHONE', brand: 'Samsung', model: 'Galaxy S23' },
+      { type: 'PHONE', brand: 'Google', model: 'Pixel 8' },
+      { type: 'TABLET', brand: 'Apple', model: 'iPad (10th generation)' },
+      { type: 'LAPTOP', brand: 'Apple', model: 'MacBook Air M2' },
+    ],
+  },
   PK: {
     firstNames: ['Ali', 'Ayesha', 'Usman', 'Fatima', 'Hamza', 'Zainab', 'Bilal', 'Sana', 'Imran', 'Hira'],
     lastNames: ['Khan', 'Ahmed', 'Malik', 'Butt', 'Chaudhry', 'Qureshi', 'Sheikh', 'Raza'],
@@ -118,6 +138,7 @@ const MARKETS: Partial<Record<CountryCode, MarketData>> = {
       { type: 'PHONE', brand: 'Tecno', model: 'Spark 10 Pro' },
       { type: 'PHONE', brand: 'Xiaomi', model: 'Redmi Note 12' },
       { type: 'PHONE', brand: 'Apple', model: 'iPhone 11' },
+      { type: 'PHONE', brand: 'Apple', model: 'iPhone 13' },
       { type: 'PHONE', brand: 'Vivo', model: 'Y36' },
       { type: 'LAPTOP', brand: 'HP', model: 'EliteBook 840 G5' },
     ],
@@ -172,7 +193,7 @@ interface SeedDevice {
 export async function seedCustomersAndTickets(prisma: PrismaClient, shop: SeedTicketShop): Promise<void> {
   const m = MARKETS[shop.country];
   if (!m) return;
-  const rng = prng(shop.country === 'US' ? 20261201 : 92001);
+  const rng = prng(shop.country === 'US' ? 20261201 : shop.country === 'GB' ? 44001 : 92001);
   const keyring = keyringFromEnv();
   const now = Date.now();
   const creator = shop.staff[0]!;

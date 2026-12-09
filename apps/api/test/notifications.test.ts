@@ -8,6 +8,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { type ComposeContext, type CustomerUpdateChannel, type MessagingSettings, type NotificationTemplateListResponse, type SmsUsageResponse, type TemplatePreview, type TicketMessage, type TicketTimelineItem, type ToSendResponse } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readZip } from '../src/common/zip';
 import { addMember, ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, createTestApp } from './helpers';
 import { statuses, usPhone } from './s2';
@@ -666,7 +667,16 @@ describe('customer erase and export (B17, messaging part)', () => {
     await tick(app, afterGrace()); // Received SMS sent
     const link = (await us.agent.post(`/api/tickets/${t.id}/public-link/copy`).expect(200)).body as { url: string };
     const token = link.url.match(/\/s\/([A-Za-z0-9_-]{22})/)![1]!;
-    const exp = (await us.agent.get(`/api/customers/${t.customer.id}/export`).expect(200)).body;
+    const zipRes = await us.agent
+      .get(`/api/customers/${t.customer.id}/export`)
+      .buffer(true)
+      .parse((r, cb) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c: Buffer) => chunks.push(c));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    const exp = JSON.parse((await readZip(zipRes.body as Buffer)).get('customer.json')!.toString('utf8'));
     expect(exp.messages).toEqual([expect.objectContaining({ direction: 'OUTBOUND', channel: 'SMS', to: phone, status: 'SENT', body: expect.stringContaining('Hi Erin') })]);
     await us.agent.post(`/api/tickets/${t.id}/cancel`).send({ reason: 'CREATED_BY_MISTAKE' }).expect(200);
     await agentFor(app).get(`/api/public/s/${token}`).expect(200);

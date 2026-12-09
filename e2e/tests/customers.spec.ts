@@ -167,13 +167,13 @@ test('erase needs ERASE typed, then shows the erased state', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'This customer was erased.' })).toBeVisible();
 });
 
-test('export downloads the JSON file', async ({ page }) => {
+test('export downloads the ZIP file (Sprint 3, B17)', async ({ page }) => {
   await mockSprint2(page, { me: ME_WITH_SHOP });
   await page.goto(`/customers/${ALI.id}`);
   await page.getByRole('button', { name: 'More actions' }).click();
   const download = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /Export data/ }).click();
-  expect((await download).suggestedFilename()).toBe(`customer-${ALI.id}-2026-11-25.json`);
+  expect((await download).suggestedFilename()).toBe(`customer-${ALI.id}-2026-11-25.zip`);
   await expect(toast(page, 'Export downloaded')).toBeVisible();
 });
 

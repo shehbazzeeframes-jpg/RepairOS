@@ -19,12 +19,20 @@ describe('settings nav by permission', () => {
       'Business hours',
       'Ticket statuses',
       'Tickets',
+      'Price list',
+      'Receipts & printing',
+      'Notifications',
       'Staff',
       'Timesheets',
       'Audit log',
     ];
     expect(labels(permissionsFor('OWNER'))).toEqual(all);
     expect(labels(permissionsFor('MANAGER'))).toEqual(all);
+  });
+
+  it('shows Price list to a parts manager without pricelist.manage (Sprint 3)', () => {
+    expect(labels(['inventory.manage'])).toEqual(['Price list']);
+    expect(labels(['pricelist.manage'])).toEqual(['Price list']);
   });
 
   it('hides settings from front desk and technicians', () => {

@@ -27,6 +27,7 @@ import {
   type IssueCode,
   type LockType,
   type PasscodeInput,
+  type TicketItemSource,
   type TicketPriority,
 } from '@repairos/contracts';
 import { z } from 'zod';
@@ -98,6 +99,19 @@ export interface CheckInState {
   priority: TicketPriority;
   assignee: string;
   warrantyOfTicketId: string | null;
+  /** Sprint 3 Quote section: lines at list price (sent as `CreateTicketInput.items`). */
+  items: CheckInLine[];
+  /** Sprint 3 NT3: "Don't send updates" mutes the new ticket. */
+  notificationsMuted: boolean;
+}
+
+/** A check-in line: what the picker gave, shown with its list price (the API prices it on create). */
+export interface CheckInLine {
+  key: string;
+  source: TicketItemSource;
+  label: string;
+  unitPriceMinor: number;
+  quantity: number;
 }
 
 export const EMPTY_LOCK: LockDraft = { lockType: 'NONE', secret: '', pattern: [] };
@@ -134,6 +148,8 @@ export function emptyCheckIn(defaultDue: string): CheckInState {
     priority: 'NORMAL',
     assignee: '',
     warrantyOfTicketId: null,
+    items: [],
+    notificationsMuted: false,
   };
 }
 
@@ -152,7 +168,18 @@ export function passcodeOf(lock: LockDraft): PasscodeInput {
 }
 
 /** The POST /api/tickets body (sent with `Idempotency-Key` and `X-Shop-Id`). */
-export function buildCreateTicketInput(s: CheckInState, currency: CurrencyCode): CreateTicketInput {
+export interface CheckInExtras {
+  /** Photos already staged (`POST /api/attachments/staged`) when Create is pressed. */
+  stagedAttachmentIds?: string[];
+  intakeSignature?: { stagedId: string; termsVersionId: string; signerName: string } | null;
+}
+
+export function buildCreateTicketInput(
+  s: CheckInState,
+  currency: CurrencyCode,
+  extras: CheckInExtras = {},
+): CreateTicketInput {
+  const lines = s.items ?? [];
   const nc = s.newCustomer;
   const nd = s.newDevice;
   const estimateMinor = s.estimate.trim() ? parseMajorAmount(s.estimate, currency) : null;
@@ -203,19 +230,34 @@ export function buildCreateTicketInput(s: CheckInState, currency: CurrencyCode):
     conditionNotes: s.conditionNotes.trim() || null,
     accessories: s.accessories,
     accessoriesOther: s.accessories.includes('OTHER') ? s.accessoriesOther.trim() || null : null,
-    estimate: estimateMinor === null ? null : { amountMinor: estimateMinor, currency },
+    estimate: estimateMinor === null || lines.length > 0 ? null : { amountMinor: estimateMinor, currency },
     dueDate: s.due,
     dueTime: s.dueTime || null,
     priority: s.priority,
     assigneeUserId: s.assignee || null,
     ...(s.warrantyOfTicketId ? { warrantyOfTicketId: s.warrantyOfTicketId } : {}),
+    ...(lines.length ? { items: lines.map((l) => ({ item: l.source, quantity: l.quantity })) } : {}),
+    ...(extras.stagedAttachmentIds?.length ? { stagedAttachmentIds: extras.stagedAttachmentIds } : {}),
+    ...(extras.intakeSignature ? { intakeSignature: extras.intakeSignature } : {}),
+    ...(s.notificationsMuted ? { notificationsMuted: true } : {}),
   };
 }
 
-export type ProblemKey = 'customer' | 'device' | 'issues';
+/** Collapsed Quote summary: "Screen replacement + 1 more · £205.98" (list prices; the API prices it). */
+export function checkInQuoteSummary(lines: readonly CheckInLine[], money: (n: number) => string): string {
+  if (lines.length === 0) return 'Quote · optional';
+  const total = lines.reduce((sum, l) => sum + l.unitPriceMinor * l.quantity, 0);
+  const first = lines[0]!.label;
+  return `${first}${lines.length > 1 ? ` + ${lines.length - 1} more` : ''} · ${money(total)}`;
+}
+
+export type ProblemKey = 'customer' | 'device' | 'issues' | 'signature';
 
 /** What blocks Create, in page order ("Before creating: …"). */
-export function checkInProblems(s: CheckInState): { key: ProblemKey; text: string }[] {
+export function checkInProblems(
+  s: CheckInState,
+  opts: { signatureRequired?: boolean; hasSignature?: boolean } = {},
+): { key: ProblemKey; text: string }[] {
   const out: { key: ProblemKey; text: string }[] = [];
   if (!s.customerDone) {
     out.push({
@@ -226,6 +268,9 @@ export function checkInProblems(s: CheckInState): { key: ProblemKey; text: strin
   if (!s.deviceDone) out.push({ key: 'device', text: 'Choose a device' });
   if (s.issues.length === 0 && !s.description.trim()) {
     out.push({ key: 'issues', text: 'Pick an issue or describe the problem' });
+  }
+  if (opts.signatureRequired && !opts.hasSignature) {
+    out.push({ key: 'signature', text: "Get the customer's signature" });
   }
   return out;
 }
@@ -266,7 +311,8 @@ export function isWorthDrafting(s: CheckInState): boolean {
     s.description.trim() ||
     s.conditionNotes.trim() ||
     s.accessories.length ||
-    s.estimate.trim()
+    s.estimate.trim() ||
+    s.items?.length
   );
 }
 

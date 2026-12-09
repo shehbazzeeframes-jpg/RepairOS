@@ -23,6 +23,7 @@ Every demo user's password is `Password123!`.
 |---|---|---|
 | Demo Phone Repair | US | `owner@demo.test` (Owner), `manager@demo.test` (Manager), `frontdesk@demo.test` (Front desk), `tech@demo.test` (Technician), `former@demo.test` (Technician, **deactivated**: sees the "access removed" state) |
 | Lahore Mobile Clinic | PK | `owner.pk@demo.test` (Owner) |
+| Camden Phone Fix | GB | `owner.uk@demo.test` (Owner) — Sprint 3 |
 
 The US shop also gets a pending invite for `new.hire@demo.test` (its token is random and unknown: use
 "Resend" or "Copy invite link" to get a working link), about two weeks of time entries (one 14h45m
@@ -38,6 +39,11 @@ with issues, checklists, accessories, notes and timeline events. US phones are f
 phones `+92 3xx`. With a valid `FIELD_ENCRYPTION_KEY`, PIN/pattern devices get an encrypted passcode (try "Show
 passcode" on an open ticket). **Re-running replaces all customers, devices and tickets of these two shops** and
 resets their ticket counter to 1001.
+
+Sprint 3 A (`src/seed-pricing.ts`): every demo shop gets a realistic price list (e.g. iPhone 13 screen $199 / £179 incl.
+VAT / Rs 24,999), parts with costs and linked default parts, quote and print settings, sample terms v1, and lines on
+its first open tickets (amounts from the contracts tax engine, as the API stores them). The US shop also has one quote
+(Q1, copied link) awaiting approval. Re-running replaces the price list, parts and lines of these shops.
 
 ## Two database roles
 
@@ -279,6 +285,32 @@ Status races left behind the status lock (a ticket write hitting the status FK o
 `CONFLICT` ("This status was changed at the same time…"); the status update maps its CHECK violations to
 `STATUS_IN_USE`. Tests: `apps/api/test/lock-order.test.ts` (each race made deterministic) and
 `apps/api/test/stress-races.test.ts` (50 rounds of mixed concurrent writes on one customer).
+
+### Sprint 3 A lock order additions (pricing, lines, quotes, attachments, printing)
+
+Migration `20261210090000_sprint3_pricing_attachments_print`. The Sprint 2 order is extended (story: shop → status →
+customer → ticket → ticket items / quote / attachments → device → counters):
+
+| # | Rows | Mode | Taken by |
+|---|---|---|---|
+| 1b | `shop_counters` row `pricelist` | `INSERT … ON CONFLICT DO UPDATE` (row lock), first statement | every service create/edit/archive/restore and the CSV import commit (they take no other lock; an import preview's version is checked under it) |
+| 4b | `ticket_items`, `quote_revisions`, `quote_decisions`, a ticket's `attachments`, `staged_uploads` being claimed (`FOR UPDATE`, sorted by id) | written only while holding the ticket's row lock (level 4) | line add/edit/remove, estimate → line, quote send/decision, photo upload/edit/delete, signatures, print log, check-in, Collect with a pickup signature |
+| — | `storage_cleanup` | plain inserts/deletes, never waited on | the orphan guard (own committed transaction before a file is stored) and deletions (after commit); the worker uses `app_due_storage_cleanup` (`SKIP LOCKED` on staged uploads) |
+| — | `shop_print_settings` row | `FOR UPDATE` | terms publishing (serialises publishers of a shop; no other lock) |
+
+| Path | Locks |
+|---|---|
+| Line write | ticket (`FOR NO KEY UPDATE`; `itemsVersion` checked under it) |
+| Quote send / staff decision | target + current status (`FOR SHARE`) → customer → ticket → (staged signature) |
+| Photo upload / edit / delete, signature, print log | ticket |
+| Check-in (Sprint 3) | key → INITIAL status → customer → warranty tickets → staged uploads → device → number |
+| Collect with a pickup signature | statuses → customer → ticket → staged signature → device |
+| Erase (Sprint 3 part) | after `app_erase_customer` (customer → tickets → devices): the customer's attachments and decisions. Safe although after the devices: every writer of those rows holds the ticket lock, which erase already holds |
+
+Grants: `quote_revisions` has no DELETE; `quote_decisions` is append-only except `UPDATE ("ip", "userAgent")` (erase);
+`terms_versions` is SELECT/INSERT only. `tickets.pricesIncludeTax` is set by a BEFORE INSERT trigger from the shop (B7).
+Functions: `app_ensure_quote_defaults(shopId)`, `app_due_storage_cleanup(limit)` / `app_finish_storage_cleanup(ids)`
+(DEFINER, worker).
 
 ### Rules built into the schema
 

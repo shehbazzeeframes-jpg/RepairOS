@@ -9,7 +9,10 @@ describe('model classification', () => {
   });
 
   it('derives tenant models from the shopId field', () => {
-    expect([...TENANT_MODELS].sort()).toEqual([
+    // Sprint 3 A tables are listed separately below (phase B adds its messaging tables to its own list).
+    const SPRINT3A = ['Attachment', 'Product', 'QuoteDecision', 'QuoteRevision', 'Service', 'ServicePart', 'ShopCounter', 'ShopPrintSettings', 'StagedUpload', 'StorageCleanup', 'TermsVersion', 'TicketItem'];
+    expect(SPRINT3A.every((m) => TENANT_MODELS.includes(m))).toBe(true);
+    expect([...TENANT_MODELS].filter((m) => !SPRINT3A.includes(m)).sort()).toEqual([
       'AuditLog',
       'BusinessHours',
       'Customer',

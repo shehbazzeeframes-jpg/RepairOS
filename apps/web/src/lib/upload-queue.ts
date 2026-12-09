@@ -4,17 +4,26 @@
  * validate → (downsize) → presign → PUT with progress → commit → thumbnail; failures keep the file and
  * offer Retry; nothing here ever blocks creating a ticket.
  *
- * The transport is an interface: the real one calls the API (contracts pending, see R3); the
- * prototype and the tests use `createMockTransport`.
+ * The transport is an interface: the real one posts multipart to the API (R3, lib/photo-transport); the
+ * tests use `createMockTransport`.
  */
 
-export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
+import {
+  PHOTO_ACCEPT as CONTRACT_PHOTO_ACCEPT,
+  PHOTO_MAX_EDGE_PX,
+  PHOTO_MAX_INPUT_BYTES,
+  MAX_PHOTOS_PER_TICKET,
+} from '@repairos/contracts';
+
+/** JPEG, PNG, WebP (contracts). HEIC is refused by the API (decision log), so iOS converts on pick. */
+export const PHOTO_ACCEPT = CONTRACT_PHOTO_ACCEPT;
 const ACCEPTED_TYPES = new Set(PHOTO_ACCEPT.split(','));
-const ACCEPTED_EXT = /\.(jpe?g|png|webp|heic|heif)$/i;
-export const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
-export const PHOTOS_PER_TICKET = 20;
+const ACCEPTED_EXT = /\.(jpe?g|png|webp)$/i;
+const HEIC = /\.(heic|heif)$/i;
+export const PHOTO_MAX_BYTES = PHOTO_MAX_INPUT_BYTES;
+export const PHOTOS_PER_TICKET = MAX_PHOTOS_PER_TICKET;
 /** The browser downsizes to this long edge before upload (the server re-encodes anyway, PH4). */
-export const PHOTO_MAX_EDGE = 2560;
+export const PHOTO_MAX_EDGE = PHOTO_MAX_EDGE_PX;
 export const UPLOAD_MAX_ATTEMPTS_AUTO = 1;
 
 export type UploadStatus = 'queued' | 'uploading' | 'processing' | 'done' | 'failed';
@@ -134,9 +143,11 @@ export function validatePhotoFiles<F extends FileLike>(
   const rejected: RejectedFile[] = [];
   for (const f of files) {
     // iOS sometimes sends HEIC with an empty type: fall back to the extension.
-    const typeOk =
-      ACCEPTED_TYPES.has(f.type.toLowerCase()) || (!f.type && ACCEPTED_EXT.test(f.name));
-    if (!typeOk) rejected.push({ name: f.name, reason: 'Only photos (JPEG, PNG, WebP or HEIC)' });
+    const type = f.type.toLowerCase();
+    const typeOk = ACCEPTED_TYPES.has(type) || (!type && ACCEPTED_EXT.test(f.name));
+    if (type === 'image/heic' || type === 'image/heif' || (!type && HEIC.test(f.name)))
+      rejected.push({ name: f.name, reason: 'HEIC can’t be used: take it with the camera button' });
+    else if (!typeOk) rejected.push({ name: f.name, reason: 'Only photos (JPEG, PNG or WebP)' });
     else if (f.size > maxBytes) rejected.push({ name: f.name, reason: 'Larger than 15 MB' });
     else if (room === 0) rejected.push({ name: f.name, reason: `${limit} photos per ticket` });
     else {
@@ -157,11 +168,14 @@ export function fitWithin(width: number, height: number, max = PHOTO_MAX_EDGE) {
 
 // ---------- Transport ----------
 
-/** What the API hands back before the bytes go up (presigned PUT to a `tmp/` key, R3). */
+/**
+ * Where the bytes go. R3 (decision log): MVP uploads are multipart POSTs THROUGH THE API, so
+ * `presign` is local (no request) and `put` posts the form; a presigned PUT can drop in later.
+ */
 export interface PresignedUpload {
   uploadId: string;
   url: string;
-  method: 'PUT';
+  method: 'PUT' | 'POST';
   headers: Record<string, string>;
 }
 
@@ -193,11 +207,17 @@ export const UPLOAD_ERROR_COPY: Record<string, { message: string; isRetryable: b
     message: 'This file isn’t a photo we can use. Take the photo again with the camera button.',
     isRetryable: false,
   },
+  HEIC_UNSUPPORTED: {
+    message: 'This photo format (HEIC) can’t be used. Take the photo again with the camera button.',
+    isRetryable: false,
+  },
   FILE_TOO_LARGE: { message: 'Larger than 15 MB.', isRetryable: false },
   IMAGE_UNREADABLE: { message: 'This photo can’t be read. Take it again.', isRetryable: false },
   ATTACHMENT_LIMIT_REACHED: { message: '20 photos per ticket.', isRetryable: false },
   STORAGE_UNAVAILABLE: { message: 'Photo storage isn’t responding. Try again.', isRetryable: true },
   RATE_LIMITED: { message: 'Too many uploads. Wait a minute and try again.', isRetryable: true },
+  UPLOAD_EXPIRED: { message: 'This upload expired (24 hours). Add it again.', isRetryable: false },
+  ACTIVE_SHOP_CHANGED: { message: 'You switched shop in another tab.', isRetryable: false },
   NETWORK: { message: 'Upload interrupted. Check the Wi-Fi and try again.', isRetryable: true },
 };
 
@@ -263,7 +283,7 @@ export function xhrPut(
   });
 }
 
-// ---------- Mock transport (prototype and tests) ----------
+// ---------- Mock transport (tests) ----------
 
 export interface MockTransportOptions {
   /** Progress steps per PUT. */

@@ -137,6 +137,22 @@ import {
   useCustomerDevices,
 } from '@/lib/sprint2-queries';
 import { formatDateTime, formatLocalDate, todayInZone } from '@/lib/timezone';
+import type { StagedUpload } from '@repairos/contracts';
+import { Thumbnail } from '@astryxdesign/core/Thumbnail';
+import { CustomerSignatureView } from '@/components/signature/CustomerSignatureView';
+import type { UploadDropzoneControl } from '@/components/ui/UploadDropzone';
+import { printViewHref, useOpenPrint } from '@/components/print/PrintMenu';
+import { enqueueTicketPhotos } from '@/lib/background-uploads';
+import { formatMoney } from '@/lib/format';
+import { uploadStagedSignature } from '@/lib/photo-transport';
+import { priceModeLabel } from '@/lib/quote';
+import {
+  CheckInPhotos,
+  CheckInQuote,
+  UpdatesLine,
+  lineFromOption,
+  useCheckInSuggestions,
+} from './CheckInSprint3';
 
 // ---------- Types ----------
 
@@ -401,7 +417,23 @@ function CheckInForm({
   const customerRef = useRef<HTMLElement>(null);
   const deviceRef = useRef<HTMLElement>(null);
   const issuesRef = useRef<HTMLElement>(null);
+  const signatureRef = useRef<HTMLElement>(null);
+  const photosControl = useRef<UploadDropzoneControl>(null);
   const focusDevicesOnLoad = useRef(false);
+  const openPrint = useOpenPrint();
+  // Sprint 3: photos staged before the ticket exists (R3), the intake signature, the estimate link.
+  const [staged, setStaged] = useState<StagedUpload[]>([]);
+  const [photosBusy, setPhotosBusy] = useState(false);
+  const [signature, setSignature] = useState<{
+    stagedId: string;
+    termsVersionId: string;
+    termsNumber: number;
+    signerName: string;
+    thumbUrl: string;
+    signedAt: string;
+  } | null>(null);
+  const [signing, setSigning] = useState(false);
+  const [showEstimate, setShowEstimate] = useState(() => !!state.estimate.trim());
 
   // ----- Data for the chosen customer -----
   const customerDetail = useCustomer(state.customer?.id ?? null);
@@ -476,8 +508,33 @@ function CheckInForm({
           ctx.timezone,
         )
       : null;
-  const effective: CheckInState = { ...state, deviceChoice, device: devicePickNow, due };
-  const problems = checkInProblems(effective);
+  const effective: CheckInState = {
+    ...state,
+    items: state.items ?? [],
+    deviceChoice,
+    device: devicePickNow,
+    due,
+  };
+  const intakeMode = ctx?.intakeSignature ?? 'OFF';
+  const problems = checkInProblems(effective, {
+    signatureRequired: intakeMode === 'REQUIRED',
+    hasSignature: !!signature,
+  });
+  const lines = state.items ?? [];
+  const money = (m: number) => formatMoney(m, { currency, locale: ctx?.locale ?? shop.locale });
+  const quoteDevice = devicePickNow
+    ? {
+        id: devicePickNow.id,
+        type: devicePickNow.type,
+        brand: devicePickNow.brand,
+        model: devicePickNow.model,
+      }
+    : isNewDevice && nd.model
+      ? { id: null, type: nd.type, brand: nd.brand, model: nd.model }
+      : null;
+  const suggestions = useCheckInSuggestions(quoteDevice, state.issues);
+  const topSuggestion = suggestions.data?.[0] ?? null;
+  const canAddTop = !!topSuggestion && !lines.some((l) => l.label === topSuggestion.label);
   const field = (path: string) => serverIssues[path];
   const assigneeName = assignees.data?.items.find((a) => a.userId === state.assignee)?.name;
 
@@ -518,18 +575,44 @@ function CheckInForm({
       }),
     onSuccess: (t) => {
       clearDraft(me.user.id, shop.id);
+      // Photos still uploading go on in the background, straight to the new ticket (§4.2, R18).
+      const pendingFiles = photosControl.current?.takeUnfinished() ?? [];
+      const queued = pendingFiles.length ? enqueueTicketPhotos(t.id, pendingFiles) : 0;
+      if (ctx?.afterCheckInPrint === 'RECEIPT') openPrint(printViewHref(t.id, 'intake_receipt'));
+      else if (ctx?.afterCheckInPrint === 'LABEL') openPrint(printViewHref(t.id, 'device_label'));
       void queryClient.invalidateQueries({ queryKey: qk.ticketsAll(shop.id) });
       void queryClient.invalidateQueries({ queryKey: qk.customersAll(shop.id) });
       router.push(`/tickets/${t.id}`);
       showToast({
-        body: `Ticket ${t.numberLabel} created`,
-        endContent: t.customer.erased ? undefined : (
-          <Button
-            size="sm"
-            variant="ghost"
-            label={`Check in another device for ${t.customer.displayName}`}
-            href={`/tickets/new?customerId=${t.customer.id}`}
-          />
+        body: (
+          <VStack gap={1}>
+            <Text>{`Ticket ${t.numberLabel} created`}</Text>
+            {queued ? (
+              <Text type="supporting">{`${queued} ${queued === 1 ? 'photo' : 'photos'} still uploading – they'll attach when done`}</Text>
+            ) : null}
+            <HStack gap={1} wrap="wrap">
+              <Button
+                size="sm"
+                variant="ghost"
+                label="Print receipt"
+                onClick={() => openPrint(printViewHref(t.id, 'intake_receipt'))}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                label="Print label"
+                onClick={() => openPrint(printViewHref(t.id, 'device_label'))}
+              />
+              {t.customer.erased ? null : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label={`Check in another device for ${t.customer.displayName}`}
+                  href={`/tickets/new?customerId=${t.customer.id}`}
+                />
+              )}
+            </HStack>
+          </VStack>
         ),
       });
     },
@@ -558,7 +641,12 @@ function CheckInForm({
   };
 
   // ----- Actions -----
-  const sectionRefs = { customer: customerRef, device: deviceRef, issues: issuesRef };
+  const sectionRefs = {
+    customer: customerRef,
+    device: deviceRef,
+    issues: issuesRef,
+    signature: signatureRef,
+  };
   const submit = () => {
     if (create.isPending || create.isSuccess) return; // double ⌘↵ is ignored
     if (!ctx) return;
@@ -572,7 +660,16 @@ function CheckInForm({
       setShowErrors(true);
       return;
     }
-    const body = buildCreateTicketInput(effective, ctx.currency);
+    const body = buildCreateTicketInput(effective, ctx.currency, {
+      stagedAttachmentIds: staged.map((x) => x.stagedId),
+      intakeSignature: signature
+        ? {
+            stagedId: signature.stagedId,
+            termsVersionId: signature.termsVersionId,
+            signerName: signature.signerName,
+          }
+        : null,
+    });
     const parsed = createTicketSchema(ctx.country).safeParse(body);
     if (!parsed.success) {
       applyIssues(parsed.error.issues);
@@ -1428,6 +1525,10 @@ function CheckInForm({
                 if (issueFilter.trim() && first) {
                   toggleIssue(first);
                   setIssueFilter('');
+                } else if (!issueFilter.trim() && topSuggestion && canAddTop) {
+                  // Sprint 3 §13: ↵ on the empty box adds the service suggested for these issues.
+                  set({ items: [...lines, lineFromOption(topSuggestion)], estimate: '' });
+                  showToast({ body: `Added ${topSuggestion.label}` });
                 }
               } else if (e.key === 'Escape' && issueFilter) {
                 e.preventDefault();
@@ -1469,6 +1570,9 @@ function CheckInForm({
               ))}
             </ToggleButtonGroup>
           </RovingGroup>
+          {!issueFilter.trim() && topSuggestion && canAddTop ? (
+            <ShortcutHint keys="enter" label={`adds ${topSuggestion.label} to the quote`} />
+          ) : null}
           {issueFilter.trim() && filteredIssues[0] ? (
             <ShortcutHint
               keys="enter"
@@ -1604,36 +1708,64 @@ function CheckInForm({
         )}
       </SectionCard>
 
-      {/* 6. Estimate, due, priority, technician */}
-      <SectionCard index={6} title="Estimate, due date and technician">
-        <Grid columns={{ minWidth: 200, max: 2 }} gap={4}>
-          <InputGroup
-            label="Estimate (approximate)"
-            isOptional
-            description={`${(ctx?.pricesIncludeTax ?? shop.pricesIncludeTax) ? 'incl. tax' : 'excl. tax'} · itemised quotes come with the price list`}
-            status={
-              field('estimate.amountMinor')
-                ? { type: 'error', message: field('estimate.amountMinor') }
-                : state.estimate.trim() && estimateMinor === null
-                  ? { type: 'error', message: 'Enter an amount' }
-                  : undefined
-            }
-          >
-            <InputGroupText>{CURRENCY_PREFIX[currency]}</InputGroupText>
-            <TextInput
-              label="Amount"
-              isLabelHidden
-              inputMode="decimal"
-              value={state.estimate}
-              onChange={(estimate) => set({ estimate })}
-              onBlur={() => {
-                // PKR rounds to whole rupees as you leave the field.
-                if (currency === 'PKR' && estimateMinor !== null)
-                  set({ estimate: String(estimateMinor / 100) });
+      {/* 6. Quote (replaces Estimate), due, priority, technician */}
+      <SectionCard index={6} title="Quote, due date and technician">
+        <VStack gap={3} as="section" aria-label="Quote">
+          <CheckInQuote
+            lines={lines}
+            onChange={(items) => set({ items, ...(items.length ? { estimate: '' } : {}) })}
+            device={quoteDevice}
+            issues={state.issues}
+            canSeeParts={can('inventory.view')}
+            money={money}
+            priceMode={priceModeLabel(
+              ctx?.pricesIncludeTax ?? shop.pricesIncludeTax,
+              ctx?.country ?? shop.country,
+            )}
+          />
+          {lines.length === 0 && !showEstimate ? (
+            <Link
+              href="#"
+              type="supporting"
+              onClick={(e) => {
+                e.preventDefault();
+                setShowEstimate(true);
               }}
-              placeholder={currency === 'PKR' ? '0' : '0.00'}
-            />
-          </InputGroup>
+            >
+              Or enter a rough estimate
+            </Link>
+          ) : null}
+        </VStack>
+        <Grid columns={{ minWidth: 200, max: 2 }} gap={4}>
+          {lines.length === 0 && showEstimate ? (
+            <InputGroup
+              label="Estimate (approximate)"
+              isOptional
+              description={`${(ctx?.pricesIncludeTax ?? shop.pricesIncludeTax) ? 'incl. tax' : 'excl. tax'} · customers approve an itemised quote later`}
+              status={
+                field('estimate.amountMinor')
+                  ? { type: 'error', message: field('estimate.amountMinor') }
+                  : state.estimate.trim() && estimateMinor === null
+                    ? { type: 'error', message: 'Enter an amount' }
+                    : undefined
+              }
+            >
+              <InputGroupText>{CURRENCY_PREFIX[currency]}</InputGroupText>
+              <TextInput
+                label="Amount"
+                isLabelHidden
+                inputMode="decimal"
+                value={state.estimate}
+                onChange={(estimate) => set({ estimate })}
+                onBlur={() => {
+                  // PKR rounds to whole rupees as you leave the field.
+                  if (currency === 'PKR' && estimateMinor !== null)
+                    set({ estimate: String(estimateMinor / 100) });
+                }}
+                placeholder={currency === 'PKR' ? '0' : '0.00'}
+              />
+            </InputGroup>
+          ) : null}
           <VStack gap={1}>
             {ctx ? (
               <DateInput
@@ -1710,6 +1842,94 @@ function CheckInForm({
         </Grid>
       </SectionCard>
 
+      {/* 7. Photos */}
+      <SectionCard index={7} title="Photos" isOptional>
+        <CheckInPhotos
+          staged={staged}
+          onStaged={(x) => setStaged((list) => [...list, x])}
+          onRemove={(id) => setStaged((list) => list.filter((x) => x.stagedId !== id))}
+          onBusyChange={setPhotosBusy}
+          controlRef={photosControl}
+        />
+      </SectionCard>
+
+      {/* 8. Signature (hidden when the shop has it off) */}
+      {intakeMode !== 'OFF' ? (
+        <SectionCard
+          index={8}
+          title="Signature"
+          isOptional={intakeMode === 'OPTIONAL'}
+          isDone={!!signature}
+          sectionRef={signatureRef}
+        >
+          {signature ? (
+            <HStack gap={3} vAlign="center" wrap="wrap">
+              <Thumbnail
+                src={signature.thumbUrl}
+                alt={`Signature of ${signature.signerName}`}
+                label="Signature"
+              />
+              <Text>{`Signed by ${signature.signerName} · Terms v${signature.termsNumber} · ${formatDateTime(signature.signedAt, shop)}`}</Text>
+              <Button
+                label="Sign again"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSigning(true)}
+              />
+              <Button label="Remove" variant="ghost" size="sm" onClick={() => setSignature(null)} />
+            </HStack>
+          ) : (
+            <HStack gap={3} vAlign="center" wrap="wrap">
+              <Button
+                label="Hand to customer"
+                variant="primary"
+                isDisabled={!customerName}
+                tooltip={!customerName ? 'Choose the customer first' : undefined}
+                onClick={() => setSigning(true)}
+              />
+              <Text type="supporting" color="secondary">
+                {intakeMode === 'REQUIRED'
+                  ? 'Required by your shop settings.'
+                  : 'The customer reads the repair terms and signs on this screen.'}
+              </Text>
+            </HStack>
+          )}
+          {showErrors && intakeMode === 'REQUIRED' && !signature ? (
+            <Text type="supporting">
+              Get the customer&apos;s signature before creating the ticket.
+            </Text>
+          ) : null}
+        </SectionCard>
+      ) : null}
+      {signing ? (
+        <CustomerSignatureView
+          shopName={shop.name}
+          heading={deviceName || 'Your device'}
+          facts={[
+            state.issues.map((c) => ISSUE_LABELS[c]).join(', '),
+            lines.length
+              ? `Quote at list price ${money(lines.reduce((sum, l) => sum + l.unitPriceMinor * l.quantity, 0))}`
+              : estimateMinor !== null
+                ? `Estimate (approximate) ${money(estimateMinor)}`
+                : 'Quote to follow',
+          ].filter(Boolean)}
+          terms={ctx?.currentTerms ?? null}
+          defaultSigner={customerName}
+          onDone={async (r) => {
+            const up = await uploadStagedSignature(r.png);
+            setSignature({
+              stagedId: up.stagedId,
+              termsVersionId: r.termsVersionId,
+              termsNumber: ctx?.currentTerms?.number ?? 0,
+              signerName: r.signerName,
+              thumbUrl: up.thumb.url,
+              signedAt: new Date().toISOString(),
+            });
+          }}
+          onClose={() => setSigning(false)}
+        />
+      ) : null}
+
       {/* Footer: pinned summary + create. The one inline style: sticky positioning (as in the
           Astryx payment-form template's summary column), with a spacing token. */}
       <Card padding={4} elevation="med" style={{ position: 'sticky', bottom: 'var(--spacing-4)' }}>
@@ -1779,6 +1999,17 @@ function CheckInForm({
               />
             </HStack>
           </HStack>
+          {photosBusy ? (
+            <Text type="supporting" aria-live="polite">
+              Photos are still uploading – they&apos;ll attach when done. Keep this tab open until
+              they finish.
+            </Text>
+          ) : null}
+          <UpdatesLine
+            customerId={state.customer?.id ?? null}
+            muted={!!state.notificationsMuted}
+            onMutedChange={(notificationsMuted) => set({ notificationsMuted })}
+          />
           <Text type="supporting" color="secondary">
             Drafts are kept on this device for 24 hours, without the passcode.
           </Text>

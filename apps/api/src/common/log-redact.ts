@@ -14,8 +14,8 @@ export const REDACTED = '[REDACTED]';
  */
 const TOKEN_PATH =
   /(\/api\/invites\/|\/api\/auth\/reset-password\/|\/invite\/|\/api\/public\/s\/|\/api\/public\/unsubscribe\/|\/api\/webhooks\/twilio\/|(?<![\w-])\/s\/|(?<![\w-])\/u\/)[^/?#\s]+/g;
-/** `token=…` in a query string. */
-const TOKEN_QUERY = /([?&](?:token|resetToken)=)[^&#\s]*/gi;
+/** `token=…` in a query string; Sprint 3: `sig=…` of signed file URLs (local storage adapter). */
+const TOKEN_QUERY = /([?&](?:token|resetToken|sig)=)[^&#\s]*/gi;
 
 /** Masks invite/reset tokens in a URL or any free text that may contain one. */
 export function redactSecrets(text: string): string {

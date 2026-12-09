@@ -92,7 +92,7 @@ export class TicketMessagingService {
     });
   }
 
-  async compose(actor: Actor, ticketId: string, q: ComposeQuery, now = new Date()): Promise<ComposeContext> {
+  async compose(actor: Actor, ticketId: string, q: ComposeQuery, now = new Date(), purpose: 'manual' | 'automatic' = 'manual'): Promise<ComposeContext> {
     return rethrowApi(
       this.db(actor).tx(async (tx) => {
         const shop = await loadShopCtx(tx, this.config.notify);
@@ -101,7 +101,7 @@ export class TicketMessagingService {
         if (!customer || customer.erased) throw notFound();
         const templates = await this.templateChoices(tx, ticket);
         const key = q.templateKey ?? templates[0]?.key ?? 'general_update';
-        const pick = await this.engine.pick(tx, shop, customer, { purpose: 'manual', content: 'template', key, now });
+        const pick = await this.engine.pick(tx, shop, customer, { purpose, content: 'template', key, now });
         const chosen = (q.channel && pick.usable.find((u) => u.channel === q.channel)) || pick.usable[0] || null;
         const quiet = quietState(shop, now);
         const quota = await loadQuota(tx, shop, now);

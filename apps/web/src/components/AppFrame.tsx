@@ -37,7 +37,10 @@ import {
   PlusIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline';
-import { API_ERROR_MESSAGES } from '@repairos/contracts';
+import { API_ERROR_MESSAGES, GLOBAL_SEARCH_PATH, GlobalSearchResponse } from '@repairos/contracts';
+import { apiFetch } from '@/lib/api';
+import { resolveScan, ticketIdFromPath } from '@/lib/scan';
+import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { ClockControl } from './ClockControl';
@@ -183,6 +186,30 @@ export function AppFrame({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const hidden = hiddenMainNav(me.permissions);
   const canCreate = can(me.permissions, 'tickets.create');
+  const showToast = useToast();
+  // Scan anywhere (spec sprint3 §8): never looks at keys aimed at a field, off while a dialog or
+  // menu is open; single-key shortcuts still arrive (at most 60 ms late).
+  useBarcodeScanner({
+    isEnabled: can(me.permissions, 'tickets.view'),
+    onScan: (value) => {
+      void resolveScan(
+        value,
+        (q) => apiFetch(`${GLOBAL_SEARCH_PATH}?q=${encodeURIComponent(q)}&limit=5`, GlobalSearchResponse),
+        ticketIdFromPath(pathname),
+      )
+        .then((r) => {
+          if (r.kind === 'open') {
+            router.push(`/tickets/${encodeURIComponent(r.ticketId)}`);
+            showToast({ body: `Opened ${r.label} (scanned)` });
+          } else if (r.kind === 'already-open') showToast({ body: `${r.label} is already open` });
+          else if (r.kind === 'not-found') {
+            showToast({ body: `No ticket ${r.label}. Search for it here.`, type: 'error' });
+            setSearchOpen(true);
+          } else setSearchOpen(true);
+        })
+        .catch(() => showToast({ body: `Couldn't look up ${value}. Try again.`, type: 'error' }));
+    },
+  });
   useHotkeys([
     { keys: 'mod+k', allowInInputs: true, onPress: () => setSearchOpen(true) },
     {

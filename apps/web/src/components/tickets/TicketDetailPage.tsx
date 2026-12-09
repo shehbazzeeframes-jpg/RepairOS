@@ -31,7 +31,19 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
-import { DevicePhoneMobileIcon, PrinterIcon } from '@heroicons/react/24/outline';
+import { DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+import { Switch } from '@astryxdesign/core/Switch';
+import { useToast } from '@astryxdesign/core/Toast';
+import { MESSAGING_PATHS, TicketNotificationsInput } from '@repairos/contracts';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { QuotePanel, useMoney } from '@/components/quote/QuotePanel';
+import { PhotosCard, SignaturesCard } from '@/components/photos/PhotosCard';
+import { PrintMenu } from '@/components/print/PrintMenu';
+import { SendUpdateDialog } from '@/components/notifications/SendUpdateDialog';
+import { CustomerSignatureView } from '@/components/signature/CustomerSignatureView';
+import { apiFetch } from '@/lib/api';
+import { uploadIntakeSignature } from '@/lib/photo-transport';
+import { apiPath, qk3, useCurrentTerms } from '@/lib/sprint3-queries';
 import {
   CHECKLIST_ITEMS_BY_DEVICE_TYPE,
   CHECKLIST_RESULT_LABELS,
@@ -58,6 +70,7 @@ import { ShortcutHint } from '@/components/ui/ShortcutHint';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { addRecent, removeRecent } from '@/lib/recent-items';
+import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useTicket, useTicketStatuses } from '@/lib/sprint2-queries';
 import { formatDateTime } from '@/lib/timezone';
@@ -67,7 +80,7 @@ import { PasscodeReveal } from './PasscodeReveal';
 import { TicketTimeline } from './TicketTimeline';
 import { collectBlockedReason, statusMenuTargets, useStatusChanger } from './status-change';
 
-type DialogKind = 'assign' | 'cancel' | 'reopen' | 'edit' | null;
+type DialogKind = 'assign' | 'cancel' | 'reopen' | 'edit' | 'update' | 'signature' | null;
 
 const RESULT_VARIANT: Record<ChecklistResult, 'error' | 'success' | 'neutral'> = {
   FAIL: 'error',
@@ -194,8 +207,26 @@ export function TicketDetailPage({ id }: { id: string }) {
   const isWide = useMediaQuery('(min-width: 1000px)');
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [updateChannel, setUpdateChannel] = useState<string | null>(null);
   const composerRef = useRef<HTMLElement>(null);
   const ticket = query.data;
+  const showToast = useToast();
+  const client = useQueryClient();
+  const money = useMoney();
+  const terms = useCurrentTerms(can('tickets.edit'));
+  const mute = useMutation({
+    mutationFn: (muted: boolean) =>
+      apiFetch(apiPath(MESSAGING_PATHS.ticketNotifications, { id }), TicketNotificationsInput, {
+        method: 'PATCH',
+        json: { muted },
+      }),
+    onSuccess: (r) => {
+      showToast({ body: r.muted ? 'Updates muted for this ticket' : 'Customer updates on' });
+      void client.invalidateQueries({ queryKey: qk.ticket(shop.id, id) });
+    },
+    onError: (err) => showToast({ body: errorMessage(err), type: 'error' }),
+  });
 
   useEffect(() => {
     if (ticket)
@@ -210,6 +241,7 @@ export function TicketDetailPage({ id }: { id: string }) {
   }, [query.error, me.user.id, shop.id, id]);
 
   const isClosed = ticket?.status.category === 'CLOSED';
+  const hasIntakeSignature = !!ticket?.signatures?.some((x) => x.context === 'INTAKE');
   const canEdit = can('tickets.edit');
   const focusComposer = () =>
     composerRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
@@ -225,6 +257,20 @@ export function TicketDetailPage({ id }: { id: string }) {
       isDisabled: !ticket || dialog !== null,
     },
     { keys: 'm', onPress: focusComposer, isDisabled: !ticket || dialog !== null || !canEdit },
+    { keys: 'p', onPress: () => setPrintOpen(true), isDisabled: !ticket || dialog !== null },
+    {
+      keys: 'u',
+      onPress: () => {
+        setUpdateChannel(null);
+        setDialog('update');
+      },
+      isDisabled: !ticket || dialog !== null || !canEdit || !!ticket?.customer.erased,
+    },
+    {
+      keys: 'g',
+      onPress: () => setDialog('signature'),
+      isDisabled: !ticket || dialog !== null || !canEdit || hasIntakeSignature,
+    },
   ]);
 
   if (query.isPending) return <DetailSkeleton />;
@@ -245,6 +291,7 @@ export function TicketDetailPage({ id }: { id: string }) {
   }
 
   const allStatuses = statuses.data?.items ?? [];
+  const c0 = ticket.customer;
   const canReopen =
     isClosed &&
     can('tickets.cancel') &&
@@ -261,6 +308,8 @@ export function TicketDetailPage({ id }: { id: string }) {
       onClick: () => setDialog('cancel'),
     });
   if (canReopen) moreItems.push({ label: 'Reopen…', onClick: () => setDialog('reopen') });
+  if (canEdit && !hasIntakeSignature && !c0.erased)
+    moreItems.push({ label: 'Get signature', description: 'Shortcut G', onClick: () => setDialog('signature') });
   if (ticket.status.systemRole === 'COLLECTED' && can('tickets.create'))
     moreItems.push({
       label: 'Create warranty ticket',
@@ -464,6 +513,9 @@ export function TicketDetailPage({ id }: { id: string }) {
           </MetadataList>
         </VStack>
       </CardSection>
+      <QuotePanel ticket={ticket} isDialogOpen={dialog !== null} onCancelTicket={() => setDialog('cancel')} />
+      <PhotosCard ticket={ticket} canEdit={canEdit} />
+      <SignaturesCard ticket={ticket} canCapture={canEdit && !c.erased} onGetSignature={() => setDialog('signature')} />
       {!isWide ? details : null}
     </VStack>
   );
@@ -471,7 +523,16 @@ export function TicketDetailPage({ id }: { id: string }) {
   const rail = (
     <VStack gap={5}>
       {isWide ? details : null}
-      <TicketTimeline ticketId={ticket.id} canWrite={canEdit} composerRef={composerRef} />
+      <TicketTimeline
+        ticketId={ticket.id}
+        canWrite={canEdit}
+        composerRef={composerRef}
+        customerFirstName={c.erased ? null : c.displayName.split(' ')[0]}
+        onSendAnotherWay={() => {
+          setUpdateChannel(null);
+          setDialog('update');
+        }}
+      />
     </VStack>
   );
 
@@ -483,6 +544,9 @@ export function TicketDetailPage({ id }: { id: string }) {
           <Heading level={1}>{ticket.numberLabel}</Heading>
           <StatusBadge {...ticket.status} />
           {ticket.priority === 'URGENT' ? <Badge variant="warning" label="Urgent" /> : null}
+          {ticket.hasUnreadReply ? <Badge variant="info" label="New reply" /> : null}
+          {ticket.lastMessageFailed ? <Badge variant="error" label="Message failed" /> : null}
+          {ticket.quote?.declinedAt ? <Badge variant="error" label="Quote declined" /> : null}
           {ticket.warrantyOf ? (
             <Link
               href={`/tickets/${ticket.warrantyOf.id}`}
@@ -522,19 +586,16 @@ export function TicketDetailPage({ id }: { id: string }) {
             <Button label="Assign" onClick={() => setDialog('assign')} />
           ) : null}
           {canEdit ? <Button label="Add note" variant="ghost" onClick={focusComposer} /> : null}
-          <DropdownMenu
-            button={{
-              label: 'Print',
-              variant: 'ghost',
-              icon: <Icon icon={PrinterIcon} />,
-              isDisabled: true,
-              tooltip: 'Coming in Sprint 3',
-            }}
-            items={[
-              { label: 'Intake receipt', isDisabled: true },
-              { label: 'Device label', isDisabled: true },
-            ]}
-          />
+          {canEdit && !c.erased ? (
+            <Button
+              label="Send update"
+              onClick={() => {
+                setUpdateChannel(null);
+                setDialog('update');
+              }}
+            />
+          ) : null}
+          <PrintMenu ticket={ticket} isOpen={printOpen} onOpenChange={setPrintOpen} />
           {moreItems.length ? (
             <MoreMenu
               label={`More actions for ${ticket.numberLabel}`}
@@ -547,9 +608,20 @@ export function TicketDetailPage({ id }: { id: string }) {
               <ShortcutHint keys="s" label="Status" />
               <ShortcutHint keys="a" label="Assign" />
               <ShortcutHint keys="m" label="Note" />
+              <ShortcutHint keys="u" label="Update" />
+              <ShortcutHint keys="p" label="Print" />
             </HStack>
           ) : null}
         </HStack>
+        {canEdit && !c0.erased && ticket.notificationsMuted !== undefined ? (
+          <Switch
+            label="Customer updates"
+            value={!ticket.notificationsMuted}
+            isDisabled={mute.isPending}
+            description={ticket.notificationsMuted ? 'Muted: no automatic messages for this ticket' : 'On'}
+            onChange={(on) => mute.mutate(!on)}
+          />
+        ) : null}
         {isClosed ? (
           <Text color="secondary">
             {canReopen && ticket.reopenableUntil
@@ -591,6 +663,30 @@ export function TicketDetailPage({ id }: { id: string }) {
       ) : null}
       {dialog === 'edit' ? (
         <EditDetailsDialog ticket={ticket} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog === 'update' ? (
+        <SendUpdateDialog ticket={ticket} initialChannel={updateChannel} onClose={() => setDialog(null)} />
+      ) : null}
+      {dialog === 'signature' ? (
+        <CustomerSignatureView
+          shopName={shop.name}
+          heading={`${deviceLabel(d)} · Ticket ${ticket.numberLabel}`}
+          facts={[
+            ticket.issues.map((i) => i.label).join(', '),
+            ticket.quote?.total
+              ? `${ticket.quote.source === 'estimate' ? 'Estimate (approximate)' : 'Quote'} ${money(ticket.quote.total.amountMinor)}`
+              : 'Quote to follow',
+          ].filter(Boolean)}
+          terms={terms.data ? { id: terms.data.id, number: terms.data.number, body: terms.data.body } : null}
+          defaultSigner={c.displayName}
+          onDone={async (r) => {
+            await uploadIntakeSignature(ticket.id, r.png, { termsVersionId: r.termsVersionId, signerName: r.signerName });
+            void client.invalidateQueries({ queryKey: qk3.attachments(shop.id, ticket.id) });
+            void client.invalidateQueries({ queryKey: qk.ticket(shop.id, ticket.id) });
+            showToast({ body: 'Signature saved' });
+          }}
+          onClose={() => setDialog(null)}
+        />
       ) : null}
       {changer.dialogs}
     </VStack>

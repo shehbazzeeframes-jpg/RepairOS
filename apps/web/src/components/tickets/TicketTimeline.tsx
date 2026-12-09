@@ -42,6 +42,10 @@ import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useTimeline } from '@/lib/sprint2-queries';
 import { asItem, timelineSentence } from '@/lib/timeline-text';
+import { MessageTimelineItem } from '@/components/notifications/MessageTimelineItem';
+import { useTicketMessages } from '@/lib/sprint3-queries';
+import { Thumbnail } from '@astryxdesign/core/Thumbnail';
+import type { TicketMessage } from '@repairos/contracts';
 
 function Actor({ name }: { name: string | null }) {
   return name ? (
@@ -161,6 +165,7 @@ function NoteRow({
 function EventRow({ item }: { item: TicketTimelineItem }) {
   const { shop } = useSession();
   const status = asItem(item, 'status_changed');
+  const photos = asItem(item, 'attachment_added');
   return (
     <HStack gap={3} vAlign="start" role="listitem">
       <Actor name={item.actor?.name ?? null} />
@@ -175,6 +180,19 @@ function EventRow({ item }: { item: TicketTimelineItem }) {
         ) : (
           <Text wordBreak="break-word">{timelineSentence(item, shop)}</Text>
         )}
+        {photos && photos.data.photos.some((p) => p.thumb) ? (
+          <HStack gap={1.5} wrap="wrap" vAlign="center">
+            {photos.data.photos
+              .filter((p) => p.thumb)
+              .slice(0, 4)
+              .map((p, i) => (
+                <Thumbnail key={p.attachmentId} src={p.thumb!.url} alt={`Photo ${i + 1}`} label={`Photo ${i + 1}`} />
+              ))}
+            {photos.data.photos.length > 4 ? (
+              <Text type="supporting" color="secondary">{`+${photos.data.photos.length - 4}`}</Text>
+            ) : null}
+          </HStack>
+        ) : null}
         {status?.data.notifyPending ? (
           <Text type="supporting" color="secondary">
             Customer will be notified
@@ -190,11 +208,19 @@ export function TicketTimeline({
   ticketId,
   canWrite,
   composerRef,
+  customerFirstName,
+  onSendAnotherWay,
 }: {
   ticketId: string;
   canWrite: boolean;
   composerRef?: Ref<HTMLElement>;
+  customerFirstName?: string | null;
+  /** Failed message → the Send update dialog on another channel. */
+  onSendAnotherWay?: (m: TicketMessage) => void;
 }) {
+  const messages = useTicketMessages(ticketId);
+  const fresh = (id: string, fallback: TicketMessage | null) =>
+    messages.data?.items.find((m) => m.id === id) ?? fallback;
   const { shop } = useSession();
   const queryClient = useQueryClient();
   const showToast = useToast();
@@ -244,6 +270,7 @@ export function TicketTimeline({
           <SegmentedControlItem value="all" label="All" />
           <SegmentedControlItem value="notes" label="Notes" />
           <SegmentedControlItem value="status" label="Status changes" />
+          <SegmentedControlItem value="messages" label="Messages" />
         </SegmentedControl>
       </HStack>
       {timeline.isPending ? (
@@ -277,6 +304,20 @@ export function TicketTimeline({
           ) : (
             items.map((item) => {
               const note = asItem(item, 'note_added');
+              const msgItem = asItem(item, 'message_sent') ?? asItem(item, 'message_received');
+              if (msgItem) {
+                const m = fresh(msgItem.data.messageId, msgItem.data.message);
+                if (m)
+                  return (
+                    <MessageTimelineItem
+                      key={item.id}
+                      message={m}
+                      customerFirstName={customerFirstName}
+                      canAct={canWrite}
+                      onSendAnotherWay={onSendAnotherWay ? () => onSendAnotherWay(m) : undefined}
+                    />
+                  );
+              }
               return note ? (
                 <NoteRow
                   key={item.id}
@@ -334,7 +375,7 @@ export function TicketTimeline({
             </SegmentedControl>
             {visibility === 'CUSTOMER' ? (
               <Text type="supporting" color="secondary">
-                Customers will see this on their repair status page (from Sprint 3).
+                Customers will see this on their repair status page.
               </Text>
             ) : null}
             <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">

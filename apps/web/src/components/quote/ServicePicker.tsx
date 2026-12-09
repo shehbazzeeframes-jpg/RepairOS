@@ -104,6 +104,9 @@ export function ServicePicker({
   width = 420,
 }: ServicePickerProps) {
   const issuesKey = issueCodes.join(',');
+  const deviceType = device?.type;
+  const deviceBrand = device?.brand;
+  const deviceModel = device?.model;
   const source = useMemo(
     () => ({
       bootstrap: async (): Promise<PickerOption[]> => {
@@ -112,9 +115,9 @@ export function ServicePicker({
           const r = await apiFetch(
             apiPath(PRICING_PATHS.serviceSuggestions, {}, {
               deviceId: deviceId ?? undefined,
-              deviceType: deviceId ? undefined : device?.type,
-              brand: deviceId ? undefined : device?.brand,
-              model: deviceId ? undefined : device?.model,
+              deviceType: deviceId ? undefined : deviceType,
+              brand: deviceId ? undefined : deviceBrand,
+              model: deviceId ? undefined : deviceModel,
               issueCode: issuesKey,
             }),
             ServiceListResponse,
@@ -135,7 +138,7 @@ export function ServicePicker({
         return mergePickerResults(services.items, parts.items);
       },
     }),
-    [deviceId, device?.type, device?.brand, device?.model, issuesKey, canSeeParts],
+    [deviceId, deviceType, deviceBrand, deviceModel, issuesKey, canSeeParts],
   );
   return (
     <Typeahead<PickerOption>

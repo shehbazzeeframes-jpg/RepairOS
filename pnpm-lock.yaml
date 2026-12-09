@@ -132,6 +132,9 @@ importers:
       '@repairos/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@repairos/print':
+        specifier: workspace:*
+        version: link:../../packages/print
       '@stylexjs/stylex':
         specifier: ^0.19.2
         version: 0.19.2

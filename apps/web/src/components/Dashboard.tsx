@@ -6,6 +6,7 @@
  * welcome card.
  */
 
+import { DashboardUsageBanner, ToSendCard } from './notifications/ToSendCard';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -199,6 +200,7 @@ export function Dashboard() {
     <VStack gap={6}>
       <title>Dashboard · RepairOS</title>
       {header}
+      <DashboardUsageBanner />
       <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
         <Tile
           label="Open tickets"
@@ -235,6 +237,7 @@ export function Dashboard() {
         />
       </Grid>
 
+      <ToSendCard />
       <Card padding={5}>
         <VStack gap={4} as="section" aria-labelledby="queue-title">
           <HStack gap={3} hAlign="between" vAlign="center">

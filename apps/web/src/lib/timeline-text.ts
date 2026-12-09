@@ -11,8 +11,12 @@ import {
   CHECKLIST_RESULT_LABELS,
   ChecklistResult,
   CurrencyCode,
+  ATTACHMENT_DELETE_REASON_LABELS,
+  PRINT_DOCUMENT_LABELS,
+  SIGNATURE_CONTEXT_LABELS,
   TICKET_PRIORITY_LABELS,
   TicketPriority,
+  type Money,
   type TicketTimelineItem,
 } from '@repairos/contracts';
 import { formatMoney } from './format';
@@ -99,6 +103,18 @@ export function asItem<K extends TicketTimelineItem['type']>(
   return item.type === type ? (item as TimelineItemOf<K>) : null;
 }
 
+const ITEM_FIELD_LABELS: Record<string, string> = {
+  quantity: 'quantity',
+  description: 'description',
+  unitPriceMinor: 'price',
+  discountMinor: 'discount',
+  totalMinor: 'total',
+};
+
+function money(m: Money, shop: { locale: string }): string {
+  return formatMoney(m.amountMinor, { currency: m.currency, locale: shop.locale });
+}
+
 /** Plain sentence for every non-note, non-status item (status rows render badges). */
 export function timelineSentence(
   item: TicketTimelineItem,
@@ -160,6 +176,65 @@ export function timelineSentence(
     }
     case 'passcode_deleted':
       return 'Passcode deleted on close';
+    // ---- Sprint 3
+    case 'item_added': {
+      const it = item as TimelineItemOf<'item_added'>;
+      const qty = it.data.quantity > 1 ? ` × ${it.data.quantity}` : '';
+      return `${actor} added ${it.data.isCustom ? 'a custom line ' : ''}${it.data.description}${qty} (${money(it.data.total, shop)})`;
+    }
+    case 'item_changed': {
+      const it = item as TimelineItemOf<'item_changed'>;
+      const fields = it.data.changes.map((c) => ITEM_FIELD_LABELS[c.field] ?? c.field).join(', ');
+      return `${actor} changed ${it.data.description}: ${fields}${it.data.reason ? ` (${it.data.reason.toLowerCase().replace(/_/g, ' ')})` : ''}`;
+    }
+    case 'item_removed': {
+      const it = item as TimelineItemOf<'item_removed'>;
+      const extra = it.data.removedIncludedCount ? ` and ${it.data.removedIncludedCount} included ${it.data.removedIncludedCount === 1 ? 'part' : 'parts'}` : '';
+      return `${actor} removed ${it.data.description}${extra}`;
+    }
+    case 'approval_requested': {
+      const it = item as TimelineItemOf<'approval_requested'>;
+      const via = it.data.sentVia === 'COPIED' ? 'copied the approval link' : it.data.sentVia === 'NONE' ? 'created' : `sent by ${it.data.channel ? it.data.channel.toLowerCase().replace('whatsapp', 'WhatsApp').replace('sms', 'SMS') : it.data.sentVia.toLowerCase()}`;
+      return `Quote Q${it.data.revisionNumber} (${money(it.data.total, shop)}) ${via}`;
+    }
+    case 'approval_decided': {
+      const it = item as TimelineItemOf<'approval_decided'>;
+      const who = item.actor ? actor : 'The customer';
+      const how = it.data.channel === 'LINK' ? 'on the status page' : it.data.channel === 'PHONE' ? 'by phone' : 'in person';
+      const verb = it.data.decision === 'APPROVED' ? 'approved' : 'declined';
+      return `${who} ${item.actor ? `recorded that the customer ${verb}` : verb} Q${it.data.revisionNumber} ${how}${it.data.reason ? `: ${it.data.reason}` : ''}`;
+    }
+    case 'attachment_added': {
+      const it = item as TimelineItemOf<'attachment_added'>;
+      return `${actor} added ${it.data.count === 1 ? 'a photo' : `${it.data.count} photos`}`;
+    }
+    case 'attachment_deleted': {
+      const it = item as TimelineItemOf<'attachment_deleted'>;
+      return `${it.data.kind === 'SIGNATURE' ? 'Signature' : 'Photo'} deleted by ${actor} (${ATTACHMENT_DELETE_REASON_LABELS[it.data.reason]})`;
+    }
+    case 'attachment_visibility_changed': {
+      const it = item as TimelineItemOf<'attachment_visibility_changed'>;
+      return it.data.to === 'CUSTOMER' ? `${actor} showed a photo to the customer` : `${actor} hid a photo from the customer`;
+    }
+    case 'signature_captured': {
+      const it = item as TimelineItemOf<'signature_captured'>;
+      return `${SIGNATURE_CONTEXT_LABELS[it.data.context]} signature${it.data.signerName ? ` by ${it.data.signerName}` : ''}${it.data.termsVersionNumber ? ` (terms v${it.data.termsVersionNumber})` : ''}`;
+    }
+    case 'printed': {
+      const it = item as TimelineItemOf<'printed'>;
+      const doc = PRINT_DOCUMENT_LABELS[it.data.document].toLowerCase();
+      return it.data.copy > 1 ? `${actor} reprinted the ${doc} (copy ${it.data.copy})` : `${actor} printed the ${doc}`;
+    }
+    case 'public_link_shared':
+      return `${actor} shared the status link`;
+    case 'public_link_revoked': {
+      const it = item as TimelineItemOf<'public_link_revoked'>;
+      return it.data.reason === 'customer_erased' ? 'Status link revoked (customer erased)' : `${actor} reset the status link`;
+    }
+    case 'message_sent':
+      return `${actor} sent a message`;
+    case 'message_received':
+      return 'The customer replied';
     default:
       return 'Activity';
   }

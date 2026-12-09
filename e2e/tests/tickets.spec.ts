@@ -81,7 +81,7 @@ test.describe('ticket detail', () => {
     await expect(page.getByText('IMEI •••• 3809')).toBeVisible();
     await expect(page.getByText('Ordered a new screen, arrives tomorrow.')).toBeVisible();
     await expect(page.getByText('Visible to customer').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Print' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Print' })).toBeEnabled();
 
     await page.keyboard.press('m');
     await expect(page.getByRole('textbox', { name: 'Add a note' })).toBeFocused();

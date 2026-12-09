@@ -34,6 +34,7 @@ import {
   type TicketView,
 } from '@repairos/contracts';
 import { SHOP, USER, apiError, mockApi, type MockApiState } from './mock-api';
+import { newSprint3World, routeMedia, sprint3Handlers, type Sprint3World } from './sprint3';
 
 /**
  * A small in-memory fake of the Sprint 2 API for the mocked e2e suite. Every fixture and every
@@ -492,6 +493,8 @@ export interface FakeApi {
   writes: { method: string; path: string; shopId: string | null }[];
   /** The shop the "session" is in (for ACTIVE_SHOP_CHANGED). */
   activeShopId: string;
+  /** Sprint 3 state (quotes, photos, messages, settings, public pages). */
+  s3: Sprint3World;
 }
 
 export interface FakeOptions {
@@ -514,6 +517,7 @@ export function newWorld(me: MeResponse, tickets = defaultTickets()): FakeApi {
     created: [],
     writes: [],
     activeShopId: me.activeShop?.id ?? SHOP.id,
+    s3: newSprint3World(),
   };
 }
 
@@ -812,10 +816,10 @@ export async function mockSprint2(page: Page, options: FakeOptions): Promise<Fak
       route.fulfill({
         status: 200,
         headers: {
-          'Content-Type': 'application/json',
-          'Content-Disposition': `attachment; filename="customer-${idOf(req)}-2026-11-25.json"`,
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="customer-${idOf(req)}-2026-11-25.zip"`,
         },
-        body: JSON.stringify({ exportedAt: new Date().toISOString() }),
+        body: Buffer.from('PK\u0005\u0006' + '\u0000'.repeat(18), 'latin1'),
       }),
 
     // ---- Devices ----
@@ -1138,9 +1142,18 @@ export async function mockSprint2(page: Page, options: FakeOptions): Promise<Fak
         }),
       );
     },
+    // Sprint 3: lines, photos, print, messages, settings, public page.
+    ...sprint3Handlers({
+      s3: world.s3,
+      json,
+      guard,
+      findTicket,
+      permissions: () => world.me.permissions,
+    }),
     ...options.handlers,
   };
 
+  await routeMedia(page);
   world.state = await mockApi(page, { me: world.me, handlers });
   return world;
 }

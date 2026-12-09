@@ -12,11 +12,20 @@ import { isTypingTarget } from './focus';
 /** A dialog, alert dialog, open menu or the command palette is showing (PR3.3: scanning is off then). */
 export function defaultIsModalOpen(): boolean {
   if (typeof document === 'undefined') return false;
-  return (
-    document.querySelector(
-      '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]',
-    ) !== null
+  // Astryx keeps closed menus and dialogs mounted (hidden popovers, <dialog> without `open`), so
+  // only a visible one counts.
+  const nodes = document.querySelectorAll<HTMLElement>(
+    'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"]',
   );
+  for (const el of nodes) {
+    if (el instanceof HTMLDialogElement && !el.open) continue;
+    const visible =
+      typeof el.checkVisibility === 'function'
+        ? el.checkVisibility()
+        : el.getClientRects().length > 0;
+    if (visible) return true;
+  }
+  return false;
 }
 
 export interface UseBarcodeScannerOptions extends Partial<BurstOptions> {

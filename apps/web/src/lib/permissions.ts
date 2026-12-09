@@ -5,6 +5,8 @@ export interface SettingsNavItem {
   label: string;
   /** Permission needed to see the page at all. */
   permission: Permission;
+  /** Also shown with any of these (Price list: services or parts managers). */
+  orPermissions?: readonly Permission[];
 }
 
 /** Settings → secondary nav, in display order. */
@@ -14,6 +16,14 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/hours', label: 'Business hours', permission: 'settings.view' },
   { href: '/settings/statuses', label: 'Ticket statuses', permission: 'statuses.manage' },
   { href: '/settings/tickets', label: 'Tickets', permission: 'settings.view' },
+  {
+    href: '/settings/price-list',
+    label: 'Price list',
+    permission: 'pricelist.manage',
+    orPermissions: ['inventory.manage'],
+  },
+  { href: '/settings/printing', label: 'Receipts & printing', permission: 'settings.view' },
+  { href: '/settings/notifications', label: 'Notifications', permission: 'notifications.manage' },
   { href: '/settings/staff', label: 'Staff', permission: 'staff.view' },
   { href: '/settings/timesheets', label: 'Timesheets', permission: 'timesheet.view' },
   { href: '/settings/audit', label: 'Audit log', permission: 'audit.view' },
@@ -25,7 +35,11 @@ export function can(permissions: readonly Permission[], permission: Permission):
 }
 
 export function visibleSettingsNav(permissions: readonly Permission[]): SettingsNavItem[] {
-  return SETTINGS_NAV.filter((item) => can(permissions, item.permission));
+  return SETTINGS_NAV.filter(
+    (item) =>
+      can(permissions, item.permission) ||
+      (item.orPermissions ?? []).some((p) => can(permissions, p)),
+  );
 }
 
 /** Where `/settings` should land, or null when no settings page is visible. */

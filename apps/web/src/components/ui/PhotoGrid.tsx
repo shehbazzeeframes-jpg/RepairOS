@@ -14,6 +14,7 @@ import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import { EyeIcon, LockClosedIcon, PhotoIcon, UserIcon } from '@heroicons/react/24/outline';
@@ -51,7 +52,9 @@ export interface PhotoGridProps {
   canEdit: boolean;
   onVisibilityChange?: (id: string, v: PhotoVisibility) => void;
   onPersonalDataChange?: (id: string, value: boolean) => void;
-  onDelete?: (id: string, reason: PhotoDeleteReason | null) => void;
+  onDelete?: (id: string, reason: PhotoDeleteReason | null, note?: string | null) => void;
+  /** "Edit caption…" (≤ 120 characters). */
+  onCaptionChange?: (id: string, caption: string | null) => void;
   /** Public status page: no filter, no menus, no badges. */
   isPublic?: boolean;
   emptyText?: string;
@@ -70,6 +73,7 @@ export function PhotoGrid({
   onVisibilityChange,
   onPersonalDataChange,
   onDelete,
+  onCaptionChange,
   isPublic = false,
   emptyText = 'No photos yet',
 }: PhotoGridProps) {
@@ -77,9 +81,13 @@ export function PhotoGrid({
   const [deleting, setDeleting] = useState<PhotoTile | null>(null);
   const [reason, setReason] = useState<PhotoDeleteReason | ''>('');
   const [reasonMissing, setReasonMissing] = useState(false);
+  const [note, setNote] = useState('');
+  const [captioning, setCaptioning] = useState<PhotoTile | null>(null);
+  const [captionText, setCaptionText] = useState('');
   const close = () => {
     setDeleting(null);
     setReason('');
+    setNote('');
     setReasonMissing(false);
   };
   const shown = useMemo(
@@ -118,6 +126,17 @@ export function PhotoGrid({
       description: 'Deleted if the customer asks to be erased',
       onClick: () => onPersonalDataChange?.(p.id, !p.containsPersonalData),
     },
+    ...(onCaptionChange
+      ? [
+          {
+            label: 'Edit caption…',
+            onClick: () => {
+              setCaptionText(p.caption ?? '');
+              setCaptioning(p);
+            },
+          },
+        ]
+      : []),
     ...(p.deletion !== 'none'
       ? ([
           { type: 'divider' },
@@ -222,21 +241,63 @@ export function PhotoGrid({
             value={reason}
             onChange={(v) => setReason((v ?? '') as PhotoDeleteReason | '')}
             options={PHOTO_DELETE_REASONS.map((r) => ({ value: r.value, label: r.label }))}
-            status={reasonMissing ? { type: 'error', message: 'Choose a reason' } : undefined}
+            status={
+              reasonMissing && !reason ? { type: 'error', message: 'Choose a reason' } : undefined
+            }
           />
+          {reason === 'OTHER' ? (
+            <TextInput
+              label="Why?"
+              value={note}
+              onChange={setNote}
+              status={
+                reasonMissing && !note.trim() ? { type: 'error', message: 'Say why' } : undefined
+              }
+            />
+          ) : null}
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="secondary" onClick={close} />
             <Button
               label="Delete photo"
               variant="destructive"
               onClick={() => {
-                if (!reason) return setReasonMissing(true);
-                if (deleting) onDelete?.(deleting.id, reason);
+                if (!reason || (reason === 'OTHER' && !note.trim())) return setReasonMissing(true);
+                if (deleting) onDelete?.(deleting.id, reason, note.trim() || null);
                 close();
               }}
             />
           </HStack>
         </VStack>
+      </Dialog>
+      <Dialog
+        isOpen={captioning !== null}
+        onOpenChange={(o) => !o && setCaptioning(null)}
+        purpose="form"
+        width={440}
+      >
+        <DialogHeader title="Edit caption" onOpenChange={(o) => !o && setCaptioning(null)} />
+        <form
+          noValidate
+          aria-label="Edit caption"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (captioning) onCaptionChange?.(captioning.id, captionText.trim() || null);
+            setCaptioning(null);
+          }}
+        >
+          <VStack gap={4} padding={6}>
+            <TextInput
+              label="Caption"
+              isOptional
+              value={captionText}
+              onChange={setCaptionText}
+            />
+            <HStack gap={2} hAlign="end">
+              <Button label="Cancel" variant="secondary" onClick={() => setCaptioning(null)} />
+              <Button label="Save caption" variant="primary" type="submit" />
+            </HStack>
+          </VStack>
+        </form>
       </Dialog>
     </VStack>
   );

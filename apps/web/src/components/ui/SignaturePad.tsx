@@ -6,7 +6,16 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { ExclamationCircleIcon } from '@heroicons/react/24/outline';
-import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type CSSProperties, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from 'react';
 import {
   SIGNATURE_EXPORT,
   addPoint,
@@ -71,7 +80,9 @@ function drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[], 
       continue;
     }
     ctx.beginPath();
-    s.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x * scale, p.y * scale) : ctx.lineTo(p.x * scale, p.y * scale)));
+    s.forEach((p, i) =>
+      i === 0 ? ctx.moveTo(p.x * scale, p.y * scale) : ctx.lineTo(p.x * scale, p.y * scale),
+    );
     ctx.stroke();
   }
 }
@@ -80,7 +91,14 @@ function drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[], 
  * Finger, stylus and mouse signature (spec sprint3 §7): pointer events with pointer capture, so a
  * stroke that leaves the pad keeps drawing; Clear; exports a PNG for upload.
  */
-export function SignaturePad({ label, description, height = 200, onChange, hasError, handleRef }: SignaturePadProps) {
+export function SignaturePad({
+  label,
+  description,
+  height = 200,
+  onChange,
+  hasError,
+  handleRef,
+}: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokes = useRef<Stroke[]>([]);
   const size = useRef({ width: 0, height });
@@ -115,7 +133,10 @@ export function SignaturePad({ label, description, height = 200, onChange, hasEr
   const notify = () => {
     const empty = strokes.current.length === 0;
     setIsEmpty(empty);
-    onChange?.({ isEmpty: empty, isLongEnough: isSignatureLongEnough(strokes.current, size.current) });
+    onChange?.({
+      isEmpty: empty,
+      isLongEnough: isSignatureLongEnough(strokes.current, size.current),
+    });
   };
 
   const pointAt = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
@@ -167,7 +188,10 @@ export function SignaturePad({ label, description, height = 200, onChange, hasEr
           const all = strokes.current;
           const last = all[all.length - 1] ?? [];
           // Coalesced events give smooth lines on fast strokes (Apple Pencil, 120 Hz screens).
-          const events = typeof e.nativeEvent.getCoalescedEvents === 'function' ? e.nativeEvent.getCoalescedEvents() : [];
+          const events =
+            typeof e.nativeEvent.getCoalescedEvents === 'function'
+              ? e.nativeEvent.getCoalescedEvents()
+              : [];
           const rect = e.currentTarget.getBoundingClientRect();
           let next = last;
           for (const ev of events.length ? events : [e.nativeEvent]) {

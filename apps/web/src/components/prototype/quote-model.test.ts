@@ -35,17 +35,31 @@ describe('inline tax mock follows the LI3.8 vectors', () => {
   });
 
   it('UK 20% inclusive £129.99 → net 108.33, VAT 21.66', () => {
-    expect(computeLineMock(line(12999, 20000), incl)).toMatchObject({ netMinor: 10833, taxMinor: 2166, totalMinor: 12999 });
+    expect(computeLineMock(line(12999, 20000), incl)).toMatchObject({
+      netMinor: 10833,
+      taxMinor: 2166,
+      totalMinor: 12999,
+    });
   });
 
   it('PK Rs 4,999 × 16% = 799.84 → Rs 800 (whole rupees)', () => {
-    expect(computeLineMock(line(499900, 16000), pkr)).toMatchObject({ taxMinor: 80000, totalMinor: 579900 });
+    expect(computeLineMock(line(499900, 16000), pkr)).toMatchObject({
+      taxMinor: 80000,
+      totalMinor: 579900,
+    });
   });
 
   it('discount, quantity 3, 0% and inclusive 100% discount', () => {
-    expect(computeLineMock(line(1000, 20000, 3, 500), excl)).toMatchObject({ netMinor: 2500, taxMinor: 500 });
+    expect(computeLineMock(line(1000, 20000, 3, 500), excl)).toMatchObject({
+      netMinor: 2500,
+      taxMinor: 500,
+    });
     expect(computeLineMock(line(1000, 0, 1), excl).taxMinor).toBe(0);
-    expect(computeLineMock(line(5000, 20000, 1, 5000), incl)).toMatchObject({ netMinor: 0, taxMinor: 0, totalMinor: 0 });
+    expect(computeLineMock(line(5000, 20000, 1, 5000), incl)).toMatchObject({
+      netMinor: 0,
+      taxMinor: 0,
+      totalMinor: 0,
+    });
   });
 });
 
@@ -81,6 +95,8 @@ describe('scenarios', () => {
   it('a quote signature changes when a line changes (QA4)', () => {
     const lines = SCENARIOS.US.lines();
     const before = quoteSignature(lines);
-    expect(quoteSignature(lines.map((l, i) => (i === 0 ? { ...l, quantity: 2 } : l)))).not.toBe(before);
+    expect(quoteSignature(lines.map((l, i) => (i === 0 ? { ...l, quantity: 2 } : l)))).not.toBe(
+      before,
+    );
   });
 });

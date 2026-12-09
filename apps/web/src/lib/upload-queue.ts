@@ -72,7 +72,12 @@ export function uploadReducer<R>(state: UploadItem<R>[], action: UploadAction<R>
     case 'processing':
       return patch(action.id, (i) => ({ ...i, status: 'processing', progress: 1 }));
     case 'done':
-      return patch(action.id, (i) => ({ ...i, status: 'done', progress: 1, result: action.result }));
+      return patch(action.id, (i) => ({
+        ...i,
+        status: 'done',
+        progress: 1,
+        result: action.result,
+      }));
     case 'fail':
       return patch(action.id, (i) => ({
         ...i,
@@ -129,7 +134,8 @@ export function validatePhotoFiles<F extends FileLike>(
   const rejected: RejectedFile[] = [];
   for (const f of files) {
     // iOS sometimes sends HEIC with an empty type: fall back to the extension.
-    const typeOk = ACCEPTED_TYPES.has(f.type.toLowerCase()) || (!f.type && ACCEPTED_EXT.test(f.name));
+    const typeOk =
+      ACCEPTED_TYPES.has(f.type.toLowerCase()) || (!f.type && ACCEPTED_EXT.test(f.name));
     if (!typeOk) rejected.push({ name: f.name, reason: 'Only photos (JPEG, PNG, WebP or HEIC)' });
     else if (f.size > maxBytes) rejected.push({ name: f.name, reason: 'Larger than 15 MB' });
     else if (room === 0) rejected.push({ name: f.name, reason: `${limit} photos per ticket` });
@@ -183,7 +189,10 @@ export interface UploadTransport<R> {
 
 /** Plain-language copy for the API's upload error codes (story §3 Errors). */
 export const UPLOAD_ERROR_COPY: Record<string, { message: string; isRetryable: boolean }> = {
-  UNSUPPORTED_FILE_TYPE: { message: 'This file isn’t a photo we can use. Take the photo again with the camera button.', isRetryable: false },
+  UNSUPPORTED_FILE_TYPE: {
+    message: 'This file isn’t a photo we can use. Take the photo again with the camera button.',
+    isRetryable: false,
+  },
   FILE_TOO_LARGE: { message: 'Larger than 15 MB.', isRetryable: false },
   IMAGE_UNREADABLE: { message: 'This photo can’t be read. Take it again.', isRetryable: false },
   ATTACHMENT_LIMIT_REACHED: { message: '20 photos per ticket.', isRetryable: false },
@@ -210,7 +219,12 @@ export async function runUpload<R>(
   dispatch({ type: 'start', id: item.id });
   try {
     const target = await transport.presign(item, signal);
-    await transport.put(target, body, (p) => dispatch({ type: 'progress', id: item.id, progress: p }), signal);
+    await transport.put(
+      target,
+      body,
+      (p) => dispatch({ type: 'progress', id: item.id, progress: p }),
+      signal,
+    );
     dispatch({ type: 'processing', id: item.id });
     const result = await transport.commit(target, signal);
     dispatch({ type: 'done', id: item.id, result });
@@ -236,7 +250,13 @@ export function xhrPut(
     xhr.onload = () =>
       xhr.status >= 200 && xhr.status < 300
         ? resolve()
-        : reject(new UploadError(xhr.status === 503 ? 'STORAGE_UNAVAILABLE' : 'NETWORK', 'Upload failed', true));
+        : reject(
+            new UploadError(
+              xhr.status === 503 ? 'STORAGE_UNAVAILABLE' : 'NETWORK',
+              'Upload failed',
+              true,
+            ),
+          );
     xhr.onerror = () => reject(new UploadError('NETWORK', 'Upload failed', true));
     signal?.addEventListener('abort', () => xhr.abort());
     xhr.send(body);
@@ -262,7 +282,9 @@ export interface MockAttachment {
   name: string;
 }
 
-export function createMockTransport(opts: MockTransportOptions = {}): UploadTransport<MockAttachment> {
+export function createMockTransport(
+  opts: MockTransportOptions = {},
+): UploadTransport<MockAttachment> {
   const steps = opts.steps ?? 4;
   const wait = opts.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const attempts = new Map<string, number>();
@@ -272,7 +294,12 @@ export function createMockTransport(opts: MockTransportOptions = {}): UploadTran
     async presign(file) {
       const uploadId = `upl_${++n}`;
       names.set(uploadId, file.name);
-      return { uploadId, url: `https://storage.invalid/tmp/${uploadId}`, method: 'PUT', headers: { 'Content-Type': 'image/jpeg' } };
+      return {
+        uploadId,
+        url: `https://storage.invalid/tmp/${uploadId}`,
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg' },
+      };
     },
     async put(target, _body, onProgress, signal) {
       const name = names.get(target.uploadId) ?? '';

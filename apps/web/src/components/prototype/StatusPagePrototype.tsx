@@ -36,6 +36,9 @@ import { PhotoGrid } from '@/components/ui/PhotoGrid';
 import { formatMoney } from '@/lib/format';
 import { PROGRESS_STEPS, type PublicPageData } from './status-page-model';
 
+/** Ticket numbers never break at their hyphen ("FIX-\n2207"): use a non-breaking hyphen. */
+const nb = (n: string) => n.replace(/-/g, '\u2011');
+
 const logoStyle: CSSProperties = {
   width: 'var(--spacing-10)',
   height: 'var(--spacing-10)',
@@ -70,7 +73,7 @@ function ContactCard({ d }: { d: PublicPageData }) {
         <Heading level={2} id="contact-heading">
           Questions?
         </Heading>
-        <Text>{`Call ${d.shop.name}${d.shop.whatsappE164 ? ' or message us on WhatsApp' : ''}. Have your ticket number ready: ${d.ticketNumber}.`}</Text>
+        <Text>{`Call ${d.shop.name}${d.shop.whatsappE164 ? ' or message us on WhatsApp' : ''}. Have your ticket number ready: ${nb(d.ticketNumber)}.`}</Text>
         <VStack gap={2}>
           <Button
             label={`Call ${d.shop.phoneDisplay}`}
@@ -109,12 +112,25 @@ function DeadEnd({ d }: { d: PublicPageData }) {
     d.state === 'rate-limited'
       ? { title: 'Too many requests', description: 'Please wait a minute, then refresh this page.' }
       : d.state === 'link-expired'
-        ? { title: 'This link has expired', description: `Contact ${d.shop.name} for an update on your repair.` }
+        ? {
+            title: 'This link has expired',
+            description: `Contact ${d.shop.name} for an update on your repair.`,
+          }
         : { title: 'This link is no longer valid', description: 'Ask the shop for a new link.' };
   return (
     <VStack gap={6}>
       {d.state === 'invalid' ? null : <ShopHeader d={d} />}
-      <EmptyState headingLevel={1} icon={<Icon icon={d.state === 'rate-limited' ? ClockIcon : LinkSlashIcon} size="lg" color="secondary" />} {...copy} />
+      <EmptyState
+        headingLevel={1}
+        icon={
+          <Icon
+            icon={d.state === 'rate-limited' ? ClockIcon : LinkSlashIcon}
+            size="lg"
+            color="secondary"
+          />
+        }
+        {...copy}
+      />
       {d.state === 'link-expired' ? <ContactCard d={d} /> : null}
     </VStack>
   );
@@ -122,7 +138,8 @@ function DeadEnd({ d }: { d: PublicPageData }) {
 
 export function StatusPagePrototype({ data }: { data: PublicPageData }) {
   const d = data;
-  const money = (minor: number) => formatMoney(minor, { currency: d.shop.currency, locale: d.shop.locale });
+  const money = (minor: number) =>
+    formatMoney(minor, { currency: d.shop.currency, locale: d.shop.locale });
   const [quoteState, setQuoteState] = useState(d.quote?.state ?? 'PENDING');
   const [mode, setMode] = useState<'idle' | 'approve' | 'decline'>('idle');
   const [accepted, setAccepted] = useState(false);
@@ -135,15 +152,23 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
 
   if (d.state === 'invalid' || d.state === 'link-expired' || d.state === 'rate-limited') {
     return (
-      <Layout height="auto" contentWidth={560} padding={4}>
-        <DeadEnd d={d} />
+      <Layout height="auto" contentWidth={592}>
+        <VStack padding={4}>
+          <DeadEnd d={d} />
+        </VStack>
       </Layout>
     );
   }
 
   const q = d.quote;
-  const statusTone = thanks === 'APPROVED' ? 'info' : thanks === 'DECLINED' ? 'neutral' : d.status.tone;
-  const statusLabel = thanks === 'APPROVED' ? 'Approved – repair starting' : thanks === 'DECLINED' ? 'Quote declined' : d.status.label;
+  const statusTone =
+    thanks === 'APPROVED' ? 'info' : thanks === 'DECLINED' ? 'neutral' : d.status.tone;
+  const statusLabel =
+    thanks === 'APPROVED'
+      ? 'Approved – repair starting'
+      : thanks === 'DECLINED'
+        ? 'Quote declined'
+        : d.status.label;
   const step = thanks === 'APPROVED' ? 1 : d.status.step;
 
   const submit = (decision: 'APPROVED' | 'DECLINED') => {
@@ -163,14 +188,14 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
   };
 
   return (
-    <Layout height="auto" contentWidth={560} padding={4}>
-      <VStack gap={5}>
+    <Layout height="auto" contentWidth={592}>
+      <VStack gap={5} padding={4}>
         <ShopHeader d={d} />
 
         <VStack gap={1}>
           <Text color="secondary">{`Hi ${d.firstName},`}</Text>
           <Heading level={1}>{`Your ${d.device} repair`}</Heading>
-          <Text type="supporting" color="secondary">{`Ticket ${d.ticketNumber}`}</Text>
+          <Text type="supporting" color="secondary">{`Ticket ${nb(d.ticketNumber)}`}</Text>
         </VStack>
 
         <Card padding={4}>
@@ -182,16 +207,37 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <Badge
                   variant={statusTone}
-                  icon={<Icon icon={statusTone === 'success' ? CheckCircleIcon : statusTone === 'warning' ? ClockIcon : WrenchScrewdriverIcon} />}
+                  icon={
+                    <Icon
+                      icon={
+                        statusTone === 'success'
+                          ? CheckCircleIcon
+                          : statusTone === 'warning'
+                            ? ClockIcon
+                            : WrenchScrewdriverIcon
+                      }
+                    />
+                  }
                   label={statusLabel}
                 />
                 <Text type="supporting" color="secondary">
                   {d.status.sinceText}
                 </Text>
               </HStack>
-              <Text aria-live="polite">{thanks === 'APPROVED' ? 'Thanks for approving. We’ll start the repair shortly.' : thanks === 'DECLINED' ? 'You declined the quote. We’ll be in touch about collecting your device.' : d.status.plain}</Text>
+              <Text aria-live="polite">
+                {thanks === 'APPROVED'
+                  ? 'Thanks for approving. We’ll start the repair shortly.'
+                  : thanks === 'DECLINED'
+                    ? 'You declined the quote. We’ll be in touch about collecting your device.'
+                    : d.status.plain}
+              </Text>
             </VStack>
-            <Stepper activeStep={step} label="Repair progress" density="compact" horizontalOptions={{ minimumStepWidth: 72, collapsedVariant: 'withLabel' }}>
+            <Stepper
+              activeStep={step}
+              label="Repair progress"
+              density="compact"
+              horizontalOptions={{ minimumStepWidth: 112, collapsedVariant: 'withLabel' }}
+            >
               {PROGRESS_STEPS.map((label, i) => (
                 <Step key={label} step={i} label={label} />
               ))}
@@ -214,7 +260,9 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
                   Your quote
                 </Heading>
                 <Text type="supporting" color="secondary">
-                  {quoteState === 'PENDING' ? `Valid until ${q.validUntilText}` : `Quote ${q.number}`}
+                  {quoteState === 'PENDING'
+                    ? `Valid until ${q.validUntilText}`
+                    : `Quote ${q.number}`}
                 </Text>
               </HStack>
 
@@ -222,21 +270,40 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
                 <Banner
                   status="success"
                   title={`Thanks – ${d.shop.name} has been told.`}
-                  description={thanks === 'APPROVED' ? 'We’ll start the repair and let you know when it’s ready.' : 'They’ll contact you about what happens next.'}
+                  description={
+                    thanks === 'APPROVED'
+                      ? 'We’ll start the repair and let you know when it’s ready.'
+                      : 'They’ll contact you about what happens next.'
+                  }
                 />
-              ) : quoteState === 'SUPERSEDED' ? (
-                <Banner status="info" title="This quote was updated" description="The latest quote is below. Earlier versions can no longer be approved." />
+              ) : q.wasSuperseded && quoteState === 'PENDING' ? (
+                <Banner
+                  status="info"
+                  title={`${d.shop.name} updated your quote`}
+                  description={`This is quote ${q.number}, the latest. The earlier one can no longer be approved.`}
+                />
               ) : quoteState === 'EXPIRED' ? (
-                <Banner status="warning" title={q.decidedText ?? 'This quote has expired'} description={`Contact ${d.shop.name} for an updated price.`} />
+                <Banner
+                  status="warning"
+                  title={q.decidedText ?? 'This quote has expired'}
+                  description={`Contact ${d.shop.name} for an updated price.`}
+                />
               ) : quoteState !== 'PENDING' && q.decidedText ? (
-                <Banner status={quoteState === 'APPROVED' ? 'success' : 'info'} title={q.decidedText} />
+                <Banner
+                  status={quoteState === 'APPROVED' ? 'success' : 'info'}
+                  title={q.decidedText}
+                />
               ) : null}
 
               <List density="compact" hasDividers aria-label="Quote items">
                 {q.lines.map((l, i) => (
                   <ListItem
                     key={i}
-                    label={<Text>{l.quantity > 1 ? `${l.description} × ${l.quantity}` : l.description}</Text>}
+                    label={
+                      <Text>
+                        {l.quantity > 1 ? `${l.description} × ${l.quantity}` : l.description}
+                      </Text>
+                    }
                     description={
                       l.warrantyDays || l.discountMinor || l.isIncluded ? (
                         <Text type="supporting" color="secondary">
@@ -250,7 +317,11 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
                         </Text>
                       ) : undefined
                     }
-                    endContent={<Text hasTabularNumbers>{l.isIncluded ? '—' : l.totalMinor === 0 ? 'Free' : money(l.totalMinor)}</Text>}
+                    endContent={
+                      <Text hasTabularNumbers>
+                        {l.isIncluded ? '—' : l.totalMinor === 0 ? 'Free' : money(l.totalMinor)}
+                      </Text>
+                    }
                   />
                 ))}
               </List>
@@ -265,7 +336,9 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
                 {q.totals.taxLines.map((t) => (
                   <HStack key={t.name} hAlign="between" gap={4}>
                     <Text color={q.pricesIncludeTax ? 'secondary' : undefined}>
-                      {q.pricesIncludeTax ? `Includes ${t.name} (${t.rateMilliPct / 1000}%)` : `${t.name} (${t.rateMilliPct / 1000}%)`}
+                      {q.pricesIncludeTax
+                        ? `Includes ${t.name} (${t.rateMilliPct / 1000}%)`
+                        : `${t.name} (${t.rateMilliPct / 1000}%)`}
                     </Text>
                     <Text hasTabularNumbers color={q.pricesIncludeTax ? 'secondary' : undefined}>
                       {money(t.amountMinor)}
@@ -283,7 +356,10 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
                 </HStack>
               </VStack>
 
-              <Collapsible defaultIsOpen={false} trigger={<Text weight="medium">{`Repair terms (version ${q.termsVersion})`}</Text>}>
+              <Collapsible
+                defaultIsOpen={false}
+                trigger={<Text weight="medium">{`Repair terms (version ${q.termsVersion})`}</Text>}
+              >
                 <VStack gap={2}>
                   {q.terms.split('\n').map((line, i) => (
                     <Text key={i} type="supporting" color="secondary">
@@ -311,11 +387,27 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
                           setAccepted(v);
                           setShowError(false);
                         }}
-                        status={showError ? { type: 'error', message: 'Tick the box to approve' } : undefined}
+                        status={
+                          showError
+                            ? { type: 'error', message: 'Tick the box to approve' }
+                            : undefined
+                        }
                       />
                       <TextInput label="Your name" isOptional value={name} onChange={setName} />
-                      <Button label="Confirm approval" variant="primary" type="submit" isLoading={busy} width="100%" size="lg" />
-                      <Button label="Back" variant="ghost" onClick={() => setMode('idle')} width="100%" />
+                      <Button
+                        label="Confirm approval"
+                        variant="primary"
+                        type="submit"
+                        isLoading={busy}
+                        width="100%"
+                        size="lg"
+                      />
+                      <Button
+                        label="Back"
+                        variant="ghost"
+                        onClick={() => setMode('idle')}
+                        width="100%"
+                      />
                     </VStack>
                   </form>
                 ) : mode === 'decline' ? (
@@ -336,16 +428,41 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
                         onChange={setReason}
                         maxLength={500}
                       />
-                      <Button label="Decline quote" variant="destructive" type="submit" isLoading={busy} width="100%" size="lg" />
-                      <Button label="Back" variant="ghost" onClick={() => setMode('idle')} width="100%" />
+                      <Button
+                        label="Decline quote"
+                        variant="destructive"
+                        type="submit"
+                        isLoading={busy}
+                        width="100%"
+                        size="lg"
+                      />
+                      <Button
+                        label="Back"
+                        variant="ghost"
+                        onClick={() => setMode('idle')}
+                        width="100%"
+                      />
                     </VStack>
                   </form>
                 ) : (
                   <VStack gap={2}>
-                    <Button label="Approve quote" variant="primary" size="lg" width="100%" onClick={() => setMode('approve')} />
-                    <Button label="Decline" variant="secondary" size="lg" width="100%" onClick={() => setMode('decline')} />
+                    <Button
+                      label="Approve quote"
+                      variant="primary"
+                      size="lg"
+                      width="100%"
+                      onClick={() => setMode('approve')}
+                    />
+                    <Button
+                      label="Decline"
+                      variant="secondary"
+                      size="lg"
+                      width="100%"
+                      onClick={() => setMode('decline')}
+                    />
                     <Text type="supporting" color="secondary">
-                      Not sure? Call us before you decide. Nothing is charged until you collect your device.
+                      Not sure? Call us before you decide. Nothing is charged until you collect your
+                      device.
                     </Text>
                   </VStack>
                 )
@@ -361,7 +478,15 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
             </Heading>
             <List density="compact" hasDividers aria-label="Updates">
               {d.notes.map((n, i) => (
-                <ListItem key={i} label={<Text>{n.text}</Text>} description={<Text type="supporting" color="secondary">{n.whenText}</Text>} />
+                <ListItem
+                  key={i}
+                  label={<Text>{n.text}</Text>}
+                  description={
+                    <Text type="supporting" color="secondary">
+                      {n.whenText}
+                    </Text>
+                  }
+                />
               ))}
             </List>
           </VStack>
@@ -375,7 +500,14 @@ export function StatusPagePrototype({ data }: { data: PublicPageData }) {
             <PhotoGrid
               isPublic
               canEdit={false}
-              photos={d.photos.map((p) => ({ ...p, uploadedBy: '', uploadedAtText: '', visibility: 'CUSTOMER', containsPersonalData: false, deletion: 'none' }))}
+              photos={d.photos.map((p) => ({
+                ...p,
+                uploadedBy: '',
+                uploadedAtText: '',
+                visibility: 'CUSTOMER',
+                containsPersonalData: false,
+                deletion: 'none',
+              }))}
             />
           </VStack>
         ) : null}

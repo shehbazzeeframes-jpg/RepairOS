@@ -48,17 +48,32 @@ export interface PublicPageData {
   firstName: string;
   ticketNumber: string;
   device: string;
-  status: { label: string; plain: string; sinceText: string; step: number; tone: 'info' | 'warning' | 'success' | 'neutral' };
+  status: {
+    label: string;
+    plain: string;
+    sinceText: string;
+    step: number;
+    tone: 'info' | 'warning' | 'success' | 'neutral';
+  };
   dueText: string | null;
   closedText: string | null;
   quote: null | {
     number: number;
     validUntilText: string;
-    state: 'PENDING' | 'APPROVED' | 'DECLINED' | 'EXPIRED' | 'SUPERSEDED';
+    state: 'PENDING' | 'APPROVED' | 'DECLINED' | 'EXPIRED';
+    /** The link pointed at an older revision (QA2.6): show the latest, still approvable. */
+    wasSuperseded: boolean;
     decidedText?: string;
     pricesIncludeTax: boolean;
     taxWord: string;
-    lines: { description: string; quantity: number; totalMinor: number; discountMinor: number; warrantyDays?: number; isIncluded: boolean }[];
+    lines: {
+      description: string;
+      quantity: number;
+      totalMinor: number;
+      discountMinor: number;
+      warrantyDays?: number;
+      isIncluded: boolean;
+    }[];
     totals: ReturnType<typeof computeTotalsMock>;
     termsVersion: number;
     terms: string;
@@ -74,9 +89,39 @@ const TERMS = `1. We repair the fault described on your receipt. The warranty co
 5. If we find more damage, we will ask you before doing extra work.`;
 
 const SHOPS = {
-  GB: { name: 'Fix It Phones', phoneDisplay: '020 7123 4567', phoneE164: '+442071234567', whatsappE164: null, address: '12 High Street, London SW1A 1AA', hoursToday: 'Open today 9:00–18:00', locale: 'en-GB', currency: 'GBP' as const, firstName: 'Ali' },
-  US: { name: 'Brooklyn Phone Repair', phoneDisplay: '(718) 555-0142', phoneE164: '+17185550142', whatsappE164: null, address: '410 Atlantic Ave, Brooklyn, NY 11217', hoursToday: 'Open today 10:00 AM–7:00 PM', locale: 'en-US', currency: 'USD' as const, firstName: 'Maria' },
-  PK: { name: 'Hafeez Mobile Clinic', phoneDisplay: '0300 1234567', phoneE164: '+923001234567', whatsappE164: '+923001234567', address: 'Shop 14, Hafeez Centre, Gulberg III, Lahore', hoursToday: 'Open today 11:00–21:00', locale: 'en-GB', currency: 'PKR' as const, firstName: 'Bilal' },
+  GB: {
+    name: 'Fix It Phones',
+    phoneDisplay: '020 7123 4567',
+    phoneE164: '+442071234567',
+    whatsappE164: null,
+    address: '12 High Street, London SW1A 1AA',
+    hoursToday: 'Open today 9:00–18:00',
+    locale: 'en-GB',
+    currency: 'GBP' as const,
+    firstName: 'Ali',
+  },
+  US: {
+    name: 'Brooklyn Phone Repair',
+    phoneDisplay: '(718) 555-0142',
+    phoneE164: '+17185550142',
+    whatsappE164: null,
+    address: '410 Atlantic Ave, Brooklyn, NY 11217',
+    hoursToday: 'Open today 10:00 AM–7:00 PM',
+    locale: 'en-US',
+    currency: 'USD' as const,
+    firstName: 'Maria',
+  },
+  PK: {
+    name: 'Hafeez Mobile Clinic',
+    phoneDisplay: '0300 1234567',
+    phoneE164: '+923001234567',
+    whatsappE164: '+923001234567',
+    address: 'Shop 14, Hafeez Centre, Gulberg III, Lahore',
+    hoursToday: 'Open today 11:00–21:00',
+    locale: 'en-GB',
+    currency: 'PKR' as const,
+    firstName: 'Bilal',
+  },
 };
 
 export function publicPageData(state: PublicState, market: PublicMarket): PublicPageData {
@@ -93,18 +138,56 @@ export function publicPageData(state: PublicState, market: PublicMarket): Public
         ? 'DECLINED'
         : state === 'expired'
           ? 'EXPIRED'
-          : state === 'superseded'
-            ? 'SUPERSEDED'
-            : 'PENDING';
+          : 'PENDING';
   const status = {
-    pending: { label: 'Waiting for your approval', plain: 'We’ve checked your device. Please look at the quote below.', step: 0, tone: 'warning' as const },
-    approved: { label: 'Approved – repair starting', plain: 'Thanks for approving. We’ll start the repair shortly.', step: 1, tone: 'info' as const },
-    declined: { label: 'Quote declined', plain: 'You declined the quote. We’ll be in touch about collecting your device.', step: 0, tone: 'neutral' as const },
-    expired: { label: 'Waiting for your approval', plain: 'Your quote has expired. Contact us for an updated price.', step: 0, tone: 'warning' as const },
-    superseded: { label: 'Waiting for your approval', plain: 'We’ve updated your quote. Please look at the latest one below.', step: 0, tone: 'warning' as const },
-    'in-repair': { label: 'In repair', plain: 'A technician is working on your device.', step: 1, tone: 'info' as const },
-    ready: { label: 'Ready for pickup', plain: 'Your device is ready. Bring your receipt or this page when you collect it.', step: 2, tone: 'success' as const },
-    collected: { label: 'Collected', plain: 'You collected your device. Thanks for choosing us.', step: 3, tone: 'neutral' as const },
+    pending: {
+      label: 'Waiting for your approval',
+      plain: 'We’ve checked your device. Please look at the quote below.',
+      step: 0,
+      tone: 'warning' as const,
+    },
+    approved: {
+      label: 'Approved – repair starting',
+      plain: 'Thanks for approving. We’ll start the repair shortly.',
+      step: 1,
+      tone: 'info' as const,
+    },
+    declined: {
+      label: 'Quote declined',
+      plain: 'You declined the quote. We’ll be in touch about collecting your device.',
+      step: 0,
+      tone: 'neutral' as const,
+    },
+    expired: {
+      label: 'Waiting for your approval',
+      plain: 'Your quote has expired. Contact us for an updated price.',
+      step: 0,
+      tone: 'warning' as const,
+    },
+    superseded: {
+      label: 'Waiting for your approval',
+      plain: 'We’ve updated your quote. Please look at the latest one below.',
+      step: 0,
+      tone: 'warning' as const,
+    },
+    'in-repair': {
+      label: 'In repair',
+      plain: 'A technician is working on your device.',
+      step: 1,
+      tone: 'info' as const,
+    },
+    ready: {
+      label: 'Ready for pickup',
+      plain: 'Your device is ready. Bring your receipt or this page when you collect it.',
+      step: 2,
+      tone: 'success' as const,
+    },
+    collected: {
+      label: 'Collected',
+      plain: 'You collected your device. Thanks for choosing us.',
+      step: 3,
+      tone: 'neutral' as const,
+    },
     'link-expired': { label: '', plain: '', step: 0, tone: 'neutral' as const },
     invalid: { label: '', plain: '', step: 0, tone: 'neutral' as const },
     'rate-limited': { label: '', plain: '', step: 0, tone: 'neutral' as const },
@@ -118,18 +201,30 @@ export function publicPageData(state: PublicState, market: PublicMarket): Public
     device: sc.ticket.device,
     status: { ...status, sinceText: us ? 'since Dec 9, 10:42 AM' : 'since 9 Dec, 10:42' },
     dueText: state === 'collected' ? null : us ? 'Ready by Fri, Dec 11' : 'Ready by Fri 11 Dec',
-    closedText: state === 'collected' ? (us ? 'Collected on Dec 12, 2026' : 'Collected on 12 Dec 2026') : null,
+    closedText:
+      state === 'collected'
+        ? us
+          ? 'Collected on Dec 12, 2026'
+          : 'Collected on 12 Dec 2026'
+        : null,
     quote: {
       number: state === 'superseded' ? 2 : 1,
+      wasSuperseded: state === 'superseded',
       validUntilText: us ? '12/23/2026' : '23/12/2026',
       state: quoteState,
       decidedText:
         quoteState === 'APPROVED'
-          ? us ? 'You approved this quote on Dec 9 at 11:05 AM.' : 'You approved this quote on 9 Dec at 11:05.'
+          ? us
+            ? 'You approved this quote on Dec 9 at 11:05 AM.'
+            : 'You approved this quote on 9 Dec at 11:05.'
           : quoteState === 'DECLINED'
-            ? us ? 'You declined this quote on Dec 9 at 11:05 AM.' : 'You declined this quote on 9 Dec at 11:05.'
+            ? us
+              ? 'You declined this quote on Dec 9 at 11:05 AM.'
+              : 'You declined this quote on 9 Dec at 11:05.'
             : quoteState === 'EXPIRED'
-              ? us ? 'This quote expired on Dec 23, 2026.' : 'This quote expired on 23 Dec 2026.'
+              ? us
+                ? 'This quote expired on Dec 23, 2026.'
+                : 'This quote expired on 23 Dec 2026.'
               : undefined,
       pricesIncludeTax: sc.shop.pricesIncludeTax,
       taxWord: sc.shop.taxWord,
@@ -146,13 +241,37 @@ export function publicPageData(state: PublicState, market: PublicMarket): Public
       terms: TERMS,
     },
     notes: [
-      { whenText: us ? 'Dec 9, 10:40 AM' : '9 Dec, 10:40', text: `We checked your ${sc.ticket.device}. ${sc.ticket.issues.join(' and ')} confirmed; everything else works.` },
-      { whenText: us ? 'Dec 8, 4:15 PM' : '8 Dec, 16:15', text: 'We’ve received your device and will check it today.' },
+      {
+        whenText: us ? 'Dec 9, 10:40 AM' : '9 Dec, 10:40',
+        text: `We checked your ${sc.ticket.device}. ${sc.ticket.issues.join(' and ')} confirmed; everything else works.`,
+      },
+      {
+        whenText: us ? 'Dec 8, 4:15 PM' : '8 Dec, 16:15',
+        text: 'We’ve received your device and will check it today.',
+      },
     ],
     photos: [
-      { id: 'p1', thumbUrl: '/prototype/front-crack-thumb.jpg', fullUrl: '/prototype/front-crack.jpg', alt: 'Photo 1: front of the device', caption: 'The crack, as we received it' },
-      { id: 'p2', thumbUrl: '/prototype/back-thumb.jpg', fullUrl: '/prototype/back.jpg', alt: 'Photo 2: back of the device', caption: null },
-      { id: 'p3', thumbUrl: '/prototype/port-thumb.jpg', fullUrl: '/prototype/port.jpg', alt: 'Photo 3: charging port', caption: 'Some dust in the charging port' },
+      {
+        id: 'p1',
+        thumbUrl: '/prototype/front-crack-thumb.jpg',
+        fullUrl: '/prototype/front-crack.jpg',
+        alt: 'Photo 1: front of the device',
+        caption: 'The crack, as we received it',
+      },
+      {
+        id: 'p2',
+        thumbUrl: '/prototype/back-thumb.jpg',
+        fullUrl: '/prototype/back.jpg',
+        alt: 'Photo 2: back of the device',
+        caption: null,
+      },
+      {
+        id: 'p3',
+        thumbUrl: '/prototype/port-thumb.jpg',
+        fullUrl: '/prototype/port.jpg',
+        alt: 'Photo 3: charging port',
+        caption: 'Some dust in the charging port',
+      },
     ],
   };
 }

@@ -11,7 +11,12 @@ import { Text } from '@astryxdesign/core/Text';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/VStack';
-import { ArrowPathIcon, CameraIcon, ExclamationCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowPathIcon,
+  CameraIcon,
+  ExclamationCircleIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { isTypingTarget } from '@/lib/focus';
 import {
@@ -121,7 +126,8 @@ export function UploadDropzone<R>({
           id,
           name: f.name || 'Pasted photo',
           size: f.size,
-          previewUrl: typeof URL.createObjectURL === 'function' ? URL.createObjectURL(f) : undefined,
+          previewUrl:
+            typeof URL.createObjectURL === 'function' ? URL.createObjectURL(f) : undefined,
         };
       }),
     });
@@ -134,7 +140,9 @@ export function UploadDropzone<R>({
   // Start queued items, CONCURRENCY at a time.
   useEffect(() => {
     const free = CONCURRENCY - running.current.size;
-    const next = items.filter((i) => i.status === 'queued' && !running.current.has(i.id)).slice(0, free);
+    const next = items
+      .filter((i) => i.status === 'queued' && !running.current.has(i.id))
+      .slice(0, free);
     for (const item of next) {
       const file = files.current.get(item.id);
       if (!file) continue;
@@ -143,7 +151,8 @@ export function UploadDropzone<R>({
         const body = await prepare(file);
         await runUpload({ ...item, type: file.type }, body, transport, (a) => {
           dispatch(a);
-          if (a.type === 'done') onUploaded?.(a.result, { ...item, status: 'done', result: a.result });
+          if (a.type === 'done')
+            onUploaded?.(a.result, { ...item, status: 'done', result: a.result });
         });
         running.current.delete(item.id);
         bump(); // a slot is free: look for the next queued item
@@ -176,6 +185,7 @@ export function UploadDropzone<R>({
   }, [isPasteEnabled, isDisabled]);
 
   const summary = uploadSummary(items);
+  const pending = items.filter((i) => i.status !== 'done');
 
   return (
     <VStack gap={3}>
@@ -226,22 +236,32 @@ export function UploadDropzone<R>({
       {rejected.length > 0 ? (
         <Banner
           status="warning"
-          title={rejected.length === 1 ? 'One file wasn’t added' : `${rejected.length} files weren’t added`}
+          title={
+            rejected.length === 1
+              ? 'One file wasn’t added'
+              : `${rejected.length} files weren’t added`
+          }
           description={rejected.map((r) => `${r.name}: ${r.reason}`).join(' · ')}
           isDismissable
           onDismiss={() => setRejected([])}
         />
       ) : null}
-      {items.length > 0 ? (
+      {/* Finished uploads leave the list: they are in the photo grid now (R4). */}
+      {pending.length > 0 ? (
         <VStack gap={1}>
           <Text type="supporting" color="secondary" aria-live="polite">
-            {summary.active > 0
-              ? `Uploading ${summary.done + 1} of ${summary.total}`
-              : `${summary.done} added`}
-            {summary.failed > 0 ? ` · ${summary.failed} failed` : ''}
+            {[
+              summary.active > 0
+                ? `Uploading ${summary.active} of ${summary.active + summary.done}`
+                : null,
+              summary.done > 0 ? `${summary.done} added` : null,
+              summary.failed > 0 ? `${summary.failed} failed` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </Text>
           <List density="compact" aria-label="Uploads">
-            {items.map((item) => (
+            {pending.map((item) => (
               <UploadRow
                 key={item.id}
                 item={item}
@@ -269,12 +289,11 @@ export function UploadRow({
   onRetry: () => void;
   onRemove: () => void;
 }) {
-  const busy = item.status === 'uploading' || item.status === 'queued' || item.status === 'processing';
+  const busy =
+    item.status === 'uploading' || item.status === 'queued' || item.status === 'processing';
   return (
     <ListItem
-      startContent={
-        <Thumbnail src={item.previewUrl} alt="" label={item.name} isLoading={busy} />
-      }
+      startContent={<Thumbnail src={item.previewUrl} alt="" label={item.name} isLoading={busy} />}
       label={<Text maxLines={1}>{item.name}</Text>}
       description={
         item.status === 'uploading' ? (

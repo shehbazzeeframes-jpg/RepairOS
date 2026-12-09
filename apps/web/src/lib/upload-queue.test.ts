@@ -47,10 +47,17 @@ describe('validatePhotoFiles', () => {
   });
 
   it('keeps to 20 per ticket, counting photos already there', () => {
-    const files = Array.from({ length: 4 }, (_, i) => ({ name: `${i}.jpg`, size: 1, type: 'image/jpeg' }));
+    const files = Array.from({ length: 4 }, (_, i) => ({
+      name: `${i}.jpg`,
+      size: 1,
+      type: 'image/jpeg',
+    }));
     const r = validatePhotoFiles(files, { alreadyOnTicket: 18 });
     expect(r.accepted).toHaveLength(2);
-    expect(r.rejected.map((x) => x.reason)).toEqual(['20 photos per ticket', '20 photos per ticket']);
+    expect(r.rejected.map((x) => x.reason)).toEqual([
+      '20 photos per ticket',
+      '20 photos per ticket',
+    ]);
   });
 });
 
@@ -84,9 +91,28 @@ describe('runUpload with the mock presigned transport', () => {
   it('goes presign → PUT with progress → processing → done', async () => {
     const h = harness();
     h.dispatch({ type: 'add', items: [{ id: 'p1', name: 'front.jpg', size: 10 }] });
-    await runUpload({ id: 'p1', name: 'front.jpg', size: 10, type: 'image/jpeg' }, blob, createMockTransport(), h.dispatch);
-    expect(h.get()[0]).toMatchObject({ status: 'done', progress: 1, attempts: 1, result: { attachmentId: 'att_upl_1' } });
-    expect(h.log).toEqual(['add', 'start', 'progress', 'progress', 'progress', 'progress', 'processing', 'done']);
+    await runUpload(
+      { id: 'p1', name: 'front.jpg', size: 10, type: 'image/jpeg' },
+      blob,
+      createMockTransport(),
+      h.dispatch,
+    );
+    expect(h.get()[0]).toMatchObject({
+      status: 'done',
+      progress: 1,
+      attempts: 1,
+      result: { attachmentId: 'att_upl_1' },
+    });
+    expect(h.log).toEqual([
+      'add',
+      'start',
+      'progress',
+      'progress',
+      'progress',
+      'progress',
+      'processing',
+      'done',
+    ]);
   });
 
   it('fails with Retry on a dropped connection, and the retry succeeds', async () => {

@@ -98,7 +98,9 @@ export function PhotoGrid({
       <EmptyState
         icon={<Icon icon={PhotoIcon} />}
         title={emptyText}
-        description={isPublic ? undefined : 'Photos are internal until you choose “Show to customer”.'}
+        description={
+          isPublic ? undefined : 'Photos are internal until you choose “Show to customer”.'
+        }
       />
     );
   }
@@ -108,7 +110,8 @@ export function PhotoGrid({
       label: p.visibility === 'CUSTOMER' ? 'Hide from customer' : 'Show to customer',
       description:
         p.visibility === 'CUSTOMER' ? 'Only staff will see it' : 'Shown on their status page',
-      onClick: () => onVisibilityChange?.(p.id, p.visibility === 'CUSTOMER' ? 'INTERNAL' : 'CUSTOMER'),
+      onClick: () =>
+        onVisibilityChange?.(p.id, p.visibility === 'CUSTOMER' ? 'INTERNAL' : 'CUSTOMER'),
     },
     {
       label: p.containsPersonalData ? 'Doesn’t show a person' : 'Shows a person or personal data',
@@ -163,11 +166,21 @@ export function PhotoGrid({
                       <Badge icon={<Icon icon={LockClosedIcon} />} label="Internal" />
                     )}
                     {p.containsPersonalData ? (
-                      <Icon icon={UserIcon} color="warning" size="sm" label="Shows a person or personal data" />
+                      <Icon
+                        icon={UserIcon}
+                        color="warning"
+                        size="sm"
+                        label="Shows a person or personal data"
+                      />
                     ) : null}
                   </HStack>
                   {canEdit ? (
-                    <MoreMenu label={`Actions for ${p.alt}`} size="sm" items={menu(p)} alignment="end" />
+                    <MoreMenu
+                      label={`Actions for ${p.alt}`}
+                      size="sm"
+                      items={menu(p)}
+                      alignment="end"
+                    />
                   ) : null}
                 </HStack>
               ) : null}
@@ -201,8 +214,8 @@ export function PhotoGrid({
         <DialogHeader title="Delete this photo?" onOpenChange={(o) => !o && close()} />
         <VStack gap={4} padding={6}>
           <Text>
-            It’s removed for everyone and can’t be brought back. The timeline keeps a record that it was
-            deleted, by whom and why.
+            It’s removed for everyone and can’t be brought back. The timeline keeps a record that it
+            was deleted, by whom and why.
           </Text>
           <Selector
             label="Reason"

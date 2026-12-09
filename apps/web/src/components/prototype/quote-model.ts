@@ -119,7 +119,11 @@ export function computeTotalsMock(
     total += c.totalMinor;
     if (l.taxClass === 'EXEMPT') continue;
     const key = `${l.taxRateName}|${l.rateMilliPct}`;
-    const g = groups.get(key) ?? { name: l.taxRateName, rateMilliPct: l.rateMilliPct, amountMinor: 0 };
+    const g = groups.get(key) ?? {
+      name: l.taxRateName,
+      rateMilliPct: l.rateMilliPct,
+      amountMinor: 0,
+    };
     g.amountMinor += c.taxMinor;
     groups.set(key, g);
   }
@@ -134,7 +138,9 @@ export function computeTotalsMock(
 /** What a sent revision froze: compared with the current lines for "Changed since Q2" (QA4). */
 export function quoteSignature(lines: readonly QuoteLine[]): string {
   return lines
-    .map((l) => [l.description, l.quantity, l.unitPriceMinor, l.discountMinor, l.rateMilliPct].join(':'))
+    .map((l) =>
+      [l.description, l.quantity, l.unitPriceMinor, l.discountMinor, l.rateMilliPct].join(':'),
+    )
     .join('|');
 }
 
@@ -170,7 +176,7 @@ export function linesFromCatalog(shop: MarketShop, item: CatalogItem): QuoteLine
       kind: 'PART',
       parentId: main.id,
       chargeMode: p.mode,
-      description: p.mode === 'INCLUDED' ? `${p.name} (included in ${item.name})` : p.name,
+      description: p.name,
       quantity: 1,
       listUnitPriceMinor: price,
       unitPriceMinor: price,
@@ -256,7 +262,13 @@ export const MARKETS: Record<'US' | 'GB' | 'PK', MarketShop> = {
 
 export interface MarketScenario {
   shop: MarketShop;
-  ticket: { number: string; device: string; customer: string; issues: string[]; estimateMinor: number };
+  ticket: {
+    number: string;
+    device: string;
+    customer: string;
+    issues: string[];
+    estimateMinor: number;
+  };
   catalog: CatalogItem[];
   lines: () => QuoteLine[];
 }
@@ -269,38 +281,189 @@ const by = (shop: MarketShop, items: CatalogItem[], picks: [string, Partial<Quot
   });
 
 const usCatalog: CatalogItem[] = [
-  { id: 'us1', kind: 'SERVICE', name: 'Screen replacement – iPhone 13', appliesTo: 'Apple iPhone 13', rank: 0, priceMinor: 17900, taxClass: 'SERVICES', durationText: '1 h', warrantyDays: 90, suggested: true, parts: [{ name: 'iPhone 13 OLED screen', priceMinor: 0, mode: 'INCLUDED', taxClass: 'GOODS' }] },
-  { id: 'us2', kind: 'SERVICE', name: 'Battery replacement – iPhone 13', appliesTo: 'Apple iPhone 13', rank: 0, priceMinor: 8900, taxClass: 'SERVICES', durationText: '45 min', warrantyDays: 90 },
-  { id: 'us3', kind: 'SERVICE', name: 'Charging port cleaning', appliesTo: 'Any Apple phone', rank: 1, priceMinor: 2999, taxClass: 'SERVICES', durationText: '15 min', warrantyDays: 30 },
-  { id: 'us4', kind: 'SERVICE', name: 'Diagnostic', appliesTo: 'Any device', rank: 3, priceMinor: 0, taxClass: 'SERVICES', durationText: '30 min', warrantyDays: 0 },
-  { id: 'us5', kind: 'PART', name: 'Tempered glass protector', appliesTo: 'Apple iPhone 13 · SKU TG-IP13', rank: 0, priceMinor: 1499, taxClass: 'GOODS', sku: 'TG-IP13' },
-  { id: 'us6', kind: 'SERVICE', name: 'Screen replacement – iPhone 14', appliesTo: 'Apple iPhone 14', rank: 4, priceMinor: 19900, taxClass: 'SERVICES', durationText: '1 h', warrantyDays: 90 },
+  {
+    id: 'us1',
+    kind: 'SERVICE',
+    name: 'Screen replacement – iPhone 13',
+    appliesTo: 'Apple iPhone 13',
+    rank: 0,
+    priceMinor: 17900,
+    taxClass: 'SERVICES',
+    durationText: '1 h',
+    warrantyDays: 90,
+    suggested: true,
+    parts: [{ name: 'iPhone 13 OLED screen', priceMinor: 0, mode: 'INCLUDED', taxClass: 'GOODS' }],
+  },
+  {
+    id: 'us2',
+    kind: 'SERVICE',
+    name: 'Battery replacement – iPhone 13',
+    appliesTo: 'Apple iPhone 13',
+    rank: 0,
+    priceMinor: 8900,
+    taxClass: 'SERVICES',
+    durationText: '45 min',
+    warrantyDays: 90,
+  },
+  {
+    id: 'us3',
+    kind: 'SERVICE',
+    name: 'Charging port cleaning',
+    appliesTo: 'Any Apple phone',
+    rank: 1,
+    priceMinor: 2999,
+    taxClass: 'SERVICES',
+    durationText: '15 min',
+    warrantyDays: 30,
+  },
+  {
+    id: 'us4',
+    kind: 'SERVICE',
+    name: 'Diagnostic',
+    appliesTo: 'Any device',
+    rank: 3,
+    priceMinor: 0,
+    taxClass: 'SERVICES',
+    durationText: '30 min',
+    warrantyDays: 0,
+  },
+  {
+    id: 'us5',
+    kind: 'PART',
+    name: 'Tempered glass protector',
+    appliesTo: 'Apple iPhone 13 · SKU TG-IP13',
+    rank: 0,
+    priceMinor: 1499,
+    taxClass: 'GOODS',
+    sku: 'TG-IP13',
+  },
+  {
+    id: 'us6',
+    kind: 'SERVICE',
+    name: 'Screen replacement – iPhone 14',
+    appliesTo: 'Apple iPhone 14',
+    rank: 4,
+    priceMinor: 19900,
+    taxClass: 'SERVICES',
+    durationText: '1 h',
+    warrantyDays: 90,
+  },
 ];
 const ukCatalog: CatalogItem[] = [
-  { id: 'uk1', kind: 'SERVICE', name: 'Battery replacement – Galaxy S23', appliesTo: 'Samsung Galaxy S23', rank: 0, priceMinor: 12999, taxClass: 'SERVICES', durationText: '1 h', warrantyDays: 90, suggested: true, parts: [{ name: 'Galaxy S23 battery', priceMinor: 0, mode: 'INCLUDED', taxClass: 'GOODS' }] },
-  { id: 'uk2', kind: 'SERVICE', name: 'Back glass replacement – Galaxy S23', appliesTo: 'Samsung Galaxy S23', rank: 0, priceMinor: 8900, taxClass: 'SERVICES', durationText: '1 h 30 min', warrantyDays: 90, suggested: true },
-  { id: 'uk3', kind: 'SERVICE', name: 'Free diagnostic', appliesTo: 'Any device', rank: 3, priceMinor: 0, taxClass: 'SERVICES', durationText: '30 min', warrantyDays: 0 },
-  { id: 'uk4', kind: 'PART', name: 'USB-C fast charger 25W', appliesTo: 'Any phone · SKU CH-25W', rank: 3, priceMinor: 1999, taxClass: 'GOODS', sku: 'CH-25W' },
+  {
+    id: 'uk1',
+    kind: 'SERVICE',
+    name: 'Battery replacement – Galaxy S23',
+    appliesTo: 'Samsung Galaxy S23',
+    rank: 0,
+    priceMinor: 12999,
+    taxClass: 'SERVICES',
+    durationText: '1 h',
+    warrantyDays: 90,
+    suggested: true,
+    parts: [{ name: 'Galaxy S23 battery', priceMinor: 0, mode: 'INCLUDED', taxClass: 'GOODS' }],
+  },
+  {
+    id: 'uk2',
+    kind: 'SERVICE',
+    name: 'Back glass replacement – Galaxy S23',
+    appliesTo: 'Samsung Galaxy S23',
+    rank: 0,
+    priceMinor: 8900,
+    taxClass: 'SERVICES',
+    durationText: '1 h 30 min',
+    warrantyDays: 90,
+    suggested: true,
+  },
+  {
+    id: 'uk3',
+    kind: 'SERVICE',
+    name: 'Free diagnostic',
+    appliesTo: 'Any device',
+    rank: 3,
+    priceMinor: 0,
+    taxClass: 'SERVICES',
+    durationText: '30 min',
+    warrantyDays: 0,
+  },
+  {
+    id: 'uk4',
+    kind: 'PART',
+    name: 'USB-C fast charger 25W',
+    appliesTo: 'Any phone · SKU CH-25W',
+    rank: 3,
+    priceMinor: 1999,
+    taxClass: 'GOODS',
+    sku: 'CH-25W',
+  },
 ];
 const pkCatalog: CatalogItem[] = [
-  { id: 'pk1', kind: 'SERVICE', name: 'Screen replacement – Galaxy A54', appliesTo: 'Samsung Galaxy A54', rank: 0, priceMinor: 499900, taxClass: 'SERVICES', durationText: '2 h', warrantyDays: 30, suggested: true, parts: [{ name: 'Galaxy A54 screen (OEM)', priceMinor: 1850000, mode: 'SEPARATE', taxClass: 'GOODS' }] },
-  { id: 'pk2', kind: 'SERVICE', name: 'Software flashing', appliesTo: 'Any Samsung phone', rank: 1, priceMinor: 150000, taxClass: 'SERVICES', durationText: '1 h', warrantyDays: 7 },
-  { id: 'pk3', kind: 'PART', name: 'Tempered glass', appliesTo: 'Samsung Galaxy A54 · SKU TG-A54', rank: 0, priceMinor: 45000, taxClass: 'GOODS', sku: 'TG-A54' },
+  {
+    id: 'pk1',
+    kind: 'SERVICE',
+    name: 'Screen replacement – Galaxy A54',
+    appliesTo: 'Samsung Galaxy A54',
+    rank: 0,
+    priceMinor: 499900,
+    taxClass: 'SERVICES',
+    durationText: '2 h',
+    warrantyDays: 30,
+    suggested: true,
+    parts: [
+      { name: 'Galaxy A54 screen (OEM)', priceMinor: 1850000, mode: 'SEPARATE', taxClass: 'GOODS' },
+    ],
+  },
+  {
+    id: 'pk2',
+    kind: 'SERVICE',
+    name: 'Software flashing',
+    appliesTo: 'Any Samsung phone',
+    rank: 1,
+    priceMinor: 150000,
+    taxClass: 'SERVICES',
+    durationText: '1 h',
+    warrantyDays: 7,
+  },
+  {
+    id: 'pk3',
+    kind: 'PART',
+    name: 'Tempered glass',
+    appliesTo: 'Samsung Galaxy A54 · SKU TG-A54',
+    rank: 0,
+    priceMinor: 45000,
+    taxClass: 'GOODS',
+    sku: 'TG-A54',
+  },
 ];
 
 export const SCENARIOS: Record<'US' | 'GB' | 'PK', MarketScenario> = {
   US: {
     shop: MARKETS.US,
-    ticket: { number: 'T-1042', device: 'Apple iPhone 13', customer: 'Maria Lopez', issues: ['Screen cracked'], estimateMinor: 18000 },
+    ticket: {
+      number: 'T-1042',
+      device: 'Apple iPhone 13',
+      customer: 'Maria Lopez',
+      issues: ['Screen cracked'],
+      estimateMinor: 18000,
+    },
     catalog: usCatalog,
     lines: by(MARKETS.US, usCatalog, [
       ['us1'],
-      ['us5', { quantity: 2, discountMinor: 300, discountPercentBp: 1000, reason: 'Repeat customer' }],
+      [
+        'us5',
+        { quantity: 2, discountMinor: 300, discountPercentBp: 1000, reason: 'Repeat customer' },
+      ],
     ]),
   },
   GB: {
     shop: MARKETS.GB,
-    ticket: { number: 'FIX-2207', device: 'Samsung Galaxy S23', customer: 'Ali Khan', issues: ['Battery drains fast', 'Back glass cracked'], estimateMinor: 12000 },
+    ticket: {
+      number: 'FIX-2207',
+      device: 'Samsung Galaxy S23',
+      customer: 'Ali Khan',
+      issues: ['Battery drains fast', 'Back glass cracked'],
+      estimateMinor: 12000,
+    },
     catalog: ukCatalog,
     lines: () => [
       ...by(MARKETS.GB, ukCatalog, [['uk1'], ['uk3']])(),
@@ -309,7 +472,13 @@ export const SCENARIOS: Record<'US' | 'GB' | 'PK', MarketScenario> = {
   },
   PK: {
     shop: MARKETS.PK,
-    ticket: { number: 'HMC-0318', device: 'Samsung Galaxy A54', customer: 'Bilal Ahmed', issues: ['Screen cracked'], estimateMinor: 2500000 },
+    ticket: {
+      number: 'HMC-0318',
+      device: 'Samsung Galaxy A54',
+      customer: 'Bilal Ahmed',
+      issues: ['Screen cracked'],
+      estimateMinor: 2500000,
+    },
     catalog: pkCatalog,
     lines: by(MARKETS.PK, pkCatalog, [['pk1'], ['pk3']]),
   },

@@ -41,7 +41,12 @@ describe('SmsSegmentIndicator', () => {
 
   it('names the characters that forced Unicode', () => {
     const html = render(
-      <SmsSegmentIndicator characters={80} segments={2} encoding="UCS2" unicodeCharacters={['’', '😀']} />,
+      <SmsSegmentIndicator
+        characters={80}
+        segments={2}
+        encoding="UCS2"
+        unicodeCharacters={['’', '😀']}
+      />,
     );
     expect(html).toContain('Unicode');
     expect(html).toContain('“’” “😀”');
@@ -49,7 +54,12 @@ describe('SmsSegmentIndicator', () => {
 
   it('shows what a manual send uses from the allowance', () => {
     const html = render(
-      <SmsSegmentIndicator characters={200} segments={2} encoding="GSM7" allowance={{ remaining: 41, total: 300 }} />,
+      <SmsSegmentIndicator
+        characters={200}
+        segments={2}
+        encoding="GSM7"
+        allowance={{ remaining: 41, total: 300 }}
+      />,
     );
     expect(html).toContain('Uses 2 of 41 left this month');
   });
@@ -77,7 +87,9 @@ describe('PhotoGrid', () => {
   });
 
   it('hides staff detail on the public page', () => {
-    const html = render(<PhotoGrid canEdit={false} isPublic photos={[photo({ visibility: 'CUSTOMER' })]} />);
+    const html = render(
+      <PhotoGrid canEdit={false} isPublic photos={[photo({ visibility: 'CUSTOMER' })]} />,
+    );
     expect(html).not.toContain('Internal');
     expect(html).not.toContain('All (1)');
     expect(photoCaption(photo(), true)).toBe('Crack top left');
@@ -114,7 +126,15 @@ describe('UploadDropzone', () => {
   const row = (over: Partial<UploadItem>) =>
     render(
       <UploadRow
-        item={{ id: '1', name: 'front.jpg', size: 1, status: 'uploading', progress: 0.4, attempts: 1, ...over }}
+        item={{
+          id: '1',
+          name: 'front.jpg',
+          size: 1,
+          status: 'uploading',
+          progress: 0.4,
+          attempts: 1,
+          ...over,
+        }}
         onRetry={() => {}}
         onRemove={() => {}}
       />,
@@ -125,7 +145,11 @@ describe('UploadDropzone', () => {
   });
 
   it('offers Retry only for retryable failures', () => {
-    expect(row({ status: 'failed', error: 'Upload interrupted', isRetryable: true })).toContain('Retry front.jpg');
-    expect(row({ status: 'failed', error: 'Not a photo', isRetryable: false })).not.toContain('Retry front.jpg');
+    expect(row({ status: 'failed', error: 'Upload interrupted', isRetryable: true })).toContain(
+      'Retry front.jpg',
+    );
+    expect(row({ status: 'failed', error: 'Not a photo', isRetryable: false })).not.toContain(
+      'Retry front.jpg',
+    );
   });
 });

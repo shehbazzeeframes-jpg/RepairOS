@@ -35,7 +35,10 @@ export function bounds(strokes: readonly Stroke[]) {
  * Share of the pad the signature spans: the bounding box of the ink over the pad area. A dot or a
  * short flick stays under 2%; any real signature, even initials, is well above.
  */
-export function coverage(strokes: readonly Stroke[], pad: { width: number; height: number }): number {
+export function coverage(
+  strokes: readonly Stroke[],
+  pad: { width: number; height: number },
+): number {
   const b = bounds(strokes);
   if (!b || pad.width <= 0 || pad.height <= 0) return 0;
   // A perfectly straight line has zero height: count the line width so a long stroke still counts.

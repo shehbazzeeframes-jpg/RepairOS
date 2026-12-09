@@ -33,6 +33,10 @@ async function main() {
   try {
     for (const shopId of [PERF_SHOP_ID, NOISE_SHOP_ID]) {
       // Children first (RESTRICT FKs), then the shop's Sprint 2 data, memberships and the shop itself.
+      // Sprint 3 A rows
+      for (const t of ['quote_decisions', 'quote_revisions', 'ticket_items', 'attachments', 'service_parts', 'services', 'products', 'shop_print_settings', 'terms_versions', 'shop_counters']) {
+        await prisma.$executeRawUnsafe(`DELETE FROM ${t} WHERE "shopId" = $1`, shopId);
+      }
       await prisma.$executeRawUnsafe(`DELETE FROM ticket_events WHERE "shopId" = $1`, shopId);
       await prisma.$executeRawUnsafe(`DELETE FROM ticket_notes WHERE "shopId" = $1`, shopId);
       await prisma.$executeRawUnsafe(`DELETE FROM ticket_issues WHERE "shopId" = $1`, shopId);
@@ -184,7 +188,33 @@ async function main() {
          SELECT "customerId", count(*) AS n FROM tickets WHERE "statusCategory" <> 'CLOSED' AND "shopId" IN ('${PERF_SHOP_ID}', '${NOISE_SHOP_ID}')
          GROUP BY 1) x WHERE c.id = x."customerId"`,
     );
-    await prisma.$executeRawUnsafe('VACUUM ANALYZE customers, customer_phones, devices, tickets, ticket_events, ticket_issues');
+    // Sprint 3 A: 5,000 services (B10 search target) and 4 lines on every 20th ticket (detail incl. lines).
+    await step(
+      'services',
+      `INSERT INTO services (id, "shopId", code, name, "deviceType", brand, model, "modelKey", "issueCode", "priceMinor", "taxClass", "updatedAt", "searchText")
+       SELECT 'perf_svc_' || g, '${PERF_SHOP_ID}', 'S' || g,
+              (ARRAY['Screen replacement','Battery replacement','Charging port repair','Back glass replacement','Camera repair'])[1 + g % 5],
+              'PHONE', (ARRAY['Apple','Samsung','Google','Motorola'])[1 + g % 4], 'Model ' || (g % 250), 'model' || (g % 250),
+              (ARRAY['SCREEN_CRACKED','BATTERY','CHARGING_PORT','BACK_GLASS','CAMERA'])[1 + g % 5], 4900 + (g % 300) * 100, 'SERVICES', now(),
+              lower((ARRAY['Screen replacement','Battery replacement','Charging port repair','Back glass replacement','Camera repair'])[1 + g % 5]
+                    || ' s' || g || ' ' || (ARRAY['apple','samsung','google','motorola'])[1 + g % 4] || ' model ' || (g % 250))
+       FROM generate_series(1, 5000) g`,
+    );
+    await step(
+      'ticket lines',
+      `INSERT INTO ticket_items (id, "shopId", "ticketId", position, kind, description, quantity, "unitPriceMinor", "taxClass", "rateMilliPct",
+                                 "grossMinor", "netMinor", "taxMinor", "totalMinor", "updatedAt")
+       SELECT 'perf_li_' || t.id || '_' || k, t."shopId", t.id, k - 1, 'CUSTOM', 'Line ' || k, 1, 2500 * k, 'SERVICES', 0, 2500 * k, 2500 * k, 0, 2500 * k, now()
+       FROM tickets t, generate_series(1, 4) k
+       WHERE t."shopId" = '${PERF_SHOP_ID}' AND (substr(t.id, 8)::int % 20 = 1 OR t.id IN ('perf_t_99901', 'perf_t_75002', 'perf_t_99950', 'perf_t_60010'))`,
+    );
+    await step(
+      'quote totals',
+      `UPDATE tickets t SET "quoteTotalMinor" = x.s, "itemsVersion" = 4 FROM (
+         SELECT "ticketId", sum("totalMinor") AS s FROM ticket_items WHERE "shopId" = '${PERF_SHOP_ID}' GROUP BY 1) x
+       WHERE t.id = x."ticketId"`,
+    );
+    await prisma.$executeRawUnsafe('VACUUM ANALYZE customers, customer_phones, devices, tickets, ticket_events, ticket_issues, services, ticket_items');
     console.log(`[seed:perf] done in ${((Date.now() - t0) / 1000).toFixed(0)} s (shop ${PERF_SHOP_ID})`);
   } finally {
     await prisma.$disconnect();

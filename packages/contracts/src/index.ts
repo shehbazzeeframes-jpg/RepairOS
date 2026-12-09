@@ -29,3 +29,4 @@ export * from './pricing';
 export * from './ticket-items';
 export * from './attachments';
 export * from './print';
+export * from './messaging';

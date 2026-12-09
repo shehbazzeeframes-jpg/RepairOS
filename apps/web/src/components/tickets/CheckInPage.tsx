@@ -146,7 +146,13 @@ import { enqueueTicketPhotos } from '@/lib/background-uploads';
 import { formatMoney } from '@/lib/format';
 import { uploadStagedSignature } from '@/lib/photo-transport';
 import { priceModeLabel } from '@/lib/quote';
-import { CheckInPhotos, CheckInQuote, UpdatesLine, lineFromOption, useCheckInSuggestions } from './CheckInSprint3';
+import {
+  CheckInPhotos,
+  CheckInQuote,
+  UpdatesLine,
+  lineFromOption,
+  useCheckInSuggestions,
+} from './CheckInSprint3';
 
 // ---------- Types ----------
 
@@ -578,30 +584,35 @@ function CheckInForm({
       void queryClient.invalidateQueries({ queryKey: qk.customersAll(shop.id) });
       router.push(`/tickets/${t.id}`);
       showToast({
-        body: `Ticket ${t.numberLabel} created${queued ? ` · ${queued} ${queued === 1 ? 'photo' : 'photos'} still uploading – they'll attach when done` : ''}`,
-        endContent: (
-          <HStack gap={1} wrap="wrap">
-            <Button
-              size="sm"
-              variant="ghost"
-              label="Print receipt"
-              onClick={() => openPrint(printViewHref(t.id, 'intake_receipt'))}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              label="Print label"
-              onClick={() => openPrint(printViewHref(t.id, 'device_label'))}
-            />
-            {t.customer.erased ? null : (
+        body: (
+          <VStack gap={1}>
+            <Text>{`Ticket ${t.numberLabel} created`}</Text>
+            {queued ? (
+              <Text type="supporting">{`${queued} ${queued === 1 ? 'photo' : 'photos'} still uploading – they'll attach when done`}</Text>
+            ) : null}
+            <HStack gap={1} wrap="wrap">
               <Button
                 size="sm"
                 variant="ghost"
-                label={`Check in another device for ${t.customer.displayName}`}
-                href={`/tickets/new?customerId=${t.customer.id}`}
+                label="Print receipt"
+                onClick={() => openPrint(printViewHref(t.id, 'intake_receipt'))}
               />
-            )}
-          </HStack>
+              <Button
+                size="sm"
+                variant="ghost"
+                label="Print label"
+                onClick={() => openPrint(printViewHref(t.id, 'device_label'))}
+              />
+              {t.customer.erased ? null : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label={`Check in another device for ${t.customer.displayName}`}
+                  href={`/tickets/new?customerId=${t.customer.id}`}
+                />
+              )}
+            </HStack>
+          </VStack>
         ),
       });
     },
@@ -1727,33 +1738,33 @@ function CheckInForm({
         </VStack>
         <Grid columns={{ minWidth: 200, max: 2 }} gap={4}>
           {lines.length === 0 && showEstimate ? (
-          <InputGroup
-            label="Estimate (approximate)"
-            isOptional
-            description={`${(ctx?.pricesIncludeTax ?? shop.pricesIncludeTax) ? 'incl. tax' : 'excl. tax'} · customers approve an itemised quote later`}
-            status={
-              field('estimate.amountMinor')
-                ? { type: 'error', message: field('estimate.amountMinor') }
-                : state.estimate.trim() && estimateMinor === null
-                  ? { type: 'error', message: 'Enter an amount' }
-                  : undefined
-            }
-          >
-            <InputGroupText>{CURRENCY_PREFIX[currency]}</InputGroupText>
-            <TextInput
-              label="Amount"
-              isLabelHidden
-              inputMode="decimal"
-              value={state.estimate}
-              onChange={(estimate) => set({ estimate })}
-              onBlur={() => {
-                // PKR rounds to whole rupees as you leave the field.
-                if (currency === 'PKR' && estimateMinor !== null)
-                  set({ estimate: String(estimateMinor / 100) });
-              }}
-              placeholder={currency === 'PKR' ? '0' : '0.00'}
-            />
-          </InputGroup>
+            <InputGroup
+              label="Estimate (approximate)"
+              isOptional
+              description={`${(ctx?.pricesIncludeTax ?? shop.pricesIncludeTax) ? 'incl. tax' : 'excl. tax'} · customers approve an itemised quote later`}
+              status={
+                field('estimate.amountMinor')
+                  ? { type: 'error', message: field('estimate.amountMinor') }
+                  : state.estimate.trim() && estimateMinor === null
+                    ? { type: 'error', message: 'Enter an amount' }
+                    : undefined
+              }
+            >
+              <InputGroupText>{CURRENCY_PREFIX[currency]}</InputGroupText>
+              <TextInput
+                label="Amount"
+                isLabelHidden
+                inputMode="decimal"
+                value={state.estimate}
+                onChange={(estimate) => set({ estimate })}
+                onBlur={() => {
+                  // PKR rounds to whole rupees as you leave the field.
+                  if (currency === 'PKR' && estimateMinor !== null)
+                    set({ estimate: String(estimateMinor / 100) });
+                }}
+                placeholder={currency === 'PKR' ? '0' : '0.00'}
+              />
+            </InputGroup>
           ) : null}
           <VStack gap={1}>
             {ctx ? (
@@ -1859,7 +1870,12 @@ function CheckInForm({
                 label="Signature"
               />
               <Text>{`Signed by ${signature.signerName} · Terms v${signature.termsNumber} · ${formatDateTime(signature.signedAt, shop)}`}</Text>
-              <Button label="Sign again" variant="ghost" size="sm" onClick={() => setSigning(true)} />
+              <Button
+                label="Sign again"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSigning(true)}
+              />
               <Button label="Remove" variant="ghost" size="sm" onClick={() => setSignature(null)} />
             </HStack>
           ) : (
@@ -1879,7 +1895,9 @@ function CheckInForm({
             </HStack>
           )}
           {showErrors && intakeMode === 'REQUIRED' && !signature ? (
-            <Text type="supporting">Get the customer&apos;s signature before creating the ticket.</Text>
+            <Text type="supporting">
+              Get the customer&apos;s signature before creating the ticket.
+            </Text>
           ) : null}
         </SectionCard>
       ) : null}
@@ -1983,8 +2001,8 @@ function CheckInForm({
           </HStack>
           {photosBusy ? (
             <Text type="supporting" aria-live="polite">
-              Photos are still uploading – they&apos;ll attach when done. Keep this tab open until they
-              finish.
+              Photos are still uploading – they&apos;ll attach when done. Keep this tab open until
+              they finish.
             </Text>
           ) : null}
           <UpdatesLine

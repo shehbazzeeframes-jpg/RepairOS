@@ -26,3 +26,4 @@ export * from './search';
 // Sprint 3
 export * from './tax-engine';
 export * from './pricing';
+export * from './ticket-items';

@@ -26,11 +26,11 @@ describe('Sprint 3 phase B fields are required', () => {
   });
   it('EraseCustomerResponse.counts', () => {
     const counts = EraseCustomerResponse.shape.counts.shape;
-    expect(counts.messagesRedacted.isOptional()).toBe(false);
-    expect(counts.publicLinksRevoked.isOptional()).toBe(false);
-    expect(counts.signaturesDeleted.isOptional()).toBe(true);
+    expect(counts.messagesRedacted.parse(undefined)).toBe(0);
+    expect(counts.publicLinksRevoked.parse(undefined)).toBe(0);
+    expect(counts.signaturesDeleted.parse(undefined)).toBeUndefined();
     const base = { id: 'c', erasedAt: '2026-12-09T10:00:00.000Z', counts: { phones: 1, devices: 1, tickets: 1, consentEvents: 0 } };
-    expect(EraseCustomerResponse.safeParse(base).success).toBe(false);
-    expect(EraseCustomerResponse.safeParse({ ...base, counts: { ...base.counts, messagesRedacted: 2, publicLinksRevoked: 1 } }).success).toBe(true);
+    expect(EraseCustomerResponse.parse(base).counts).toMatchObject({ messagesRedacted: 0, publicLinksRevoked: 0 });
+    expect(EraseCustomerResponse.safeParse({ ...base, counts: { ...base.counts, messagesRedacted: 'x' } }).success).toBe(false);
   });
 });

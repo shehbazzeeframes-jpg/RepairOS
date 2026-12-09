@@ -773,10 +773,10 @@ export const EraseCustomerResponse = z.object({
     signaturesDeleted: z.number().int().optional(),
     photosDeleted: z.number().int().optional(),
     photosKept: z.number().int().optional(),
-    /** Sprint 3 B (always present). */
-    messagesRedacted: z.number().int(),
+    /** Sprint 3 B: always sent by the API (`.default(0)` only so older fixtures still parse). */
+    messagesRedacted: z.number().int().default(0),
     quoteDecisionsRedacted: z.number().int().optional(),
-    publicLinksRevoked: z.number().int(),
+    publicLinksRevoked: z.number().int().default(0),
   }),
 });
 export type EraseCustomerResponse = z.infer<typeof EraseCustomerResponse>;

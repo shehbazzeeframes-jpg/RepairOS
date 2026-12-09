@@ -678,3 +678,35 @@ describe('customer erase and export (B17, messaging part)', () => {
     expect(await adminDb.auditLog.count({ where: { action: 'public_link.revoked', entityId: t.id } })).toBe(1);
   });
 });
+
+describe('web assumptions (Sprint 3 web)', () => {
+  it('compose: templates[0] is the current status template (General update when the status does not notify); dismiss takes an empty body; the dev outbox lists SMS with a channel', async () => {
+    const phone = usPhone();
+    const t = await checkIn(us.agent, { phone });
+    let compose = (await us.agent.get(`/api/tickets/${t.id}/messages/compose`).expect(200)).body as ComposeContext;
+    expect(compose.templates[0]).toEqual({ key: `status:${st.Received!.id}`, name: 'Received' });
+    await us.agent.post(`/api/tickets/${t.id}/status`).send({ statusId: st['In repair']!.id }).expect(200);
+    compose = (await us.agent.get(`/api/tickets/${t.id}/messages/compose`).expect(200)).body as ComposeContext;
+    expect(compose.templates[0]!.key).toBe('general_update');
+    await tick(app, afterGrace());
+    const outbox = (await agentFor(app).get('/api/dev/outbox').expect(200)).body.items as { to: string; channel: string }[];
+    expect(outbox.some((i) => i.channel === 'sms')).toBe(true);
+    expect(outbox.every((i) => ['email', 'sms', 'whatsapp'].includes(i.channel))).toBe(true);
+    // Message log filter by status (MessageStatus values).
+    const log = (await us.agent.get('/api/messages?status=SENT&limit=20').expect(200)).body.items as TicketMessage[];
+    expect(log.length).toBeGreaterThan(0);
+    expect(log.every((m) => m.status === 'SENT')).toBe(true);
+    await us.agent.get('/api/messages?status=NOPE').expect(400);
+  });
+
+  it('click-to-chat tasks carry manualSendUrl on the send response and on GET messages; dismiss accepts no body', async () => {
+    const pk = await ownerWithShop(app, { shopName: 'Karachi web', country: 'PK' });
+    const t = await checkIn(pk.agent, { phone: '03211234567' });
+    const sent = (await pk.agent.post(`/api/tickets/${t.id}/messages`).send({ templateKey: 'general_update' }).expect(201)).body as TicketMessage;
+    expect(sent).toMatchObject({ status: 'TO_SEND', channel: 'WHATSAPP', manualSendUrl: expect.stringMatching(/^https:\/\/wa\.me\/923211234567\?text=/) });
+    const listed = ((await pk.agent.get(`/api/tickets/${t.id}/messages`).expect(200)).body.items as TicketMessage[]).find((m) => m.id === sent.id)!;
+    expect(listed.manualSendUrl).toBe(sent.manualSendUrl);
+    const dismissed = (await pk.agent.post(`/api/messages/${sent.id}/dismiss`).expect(200)).body as TicketMessage;
+    expect(dismissed).toMatchObject({ status: 'SKIPPED', skipReason: 'DISMISSED' });
+  });
+});

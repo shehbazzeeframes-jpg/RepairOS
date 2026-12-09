@@ -169,11 +169,12 @@ export class TicketMessagingService {
   private async templateChoices(tx: ScopedTx, ticket: TicketCtx): Promise<{ key: string; name: string }[]> {
     const status = await tx.ticketStatus.findFirst({ where: { id: ticket.statusId }, select: { id: true, name: true, notifyCustomer: true } });
     const ready = await tx.ticketStatus.findFirst({ where: { notifyCustomer: true, category: 'READY', name: { equals: 'Ready for pickup', mode: 'insensitive' } }, select: { id: true, name: true } });
+    // templates[0] = the current status's template; a status without notifications has none, then General update.
     const out: { key: string; name: string }[] = [];
     if (status?.notifyCustomer) out.push({ key: statusTemplateKey(status.id), name: status.name });
+    out.push({ key: 'general_update', name: FIXED_TEMPLATE_NAMES.general_update });
     out.push({ key: 'quote_ready', name: FIXED_TEMPLATE_NAMES.quote_ready });
     if (ready && ready.id !== status?.id) out.push({ key: statusTemplateKey(ready.id), name: ready.name });
-    out.push({ key: 'general_update', name: FIXED_TEMPLATE_NAMES.general_update });
     return out;
   }
 

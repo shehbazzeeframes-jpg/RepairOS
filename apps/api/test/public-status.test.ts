@@ -214,6 +214,14 @@ describe('quote approval by link (QA2, R8)', () => {
     expect((await decide(tok2, rev.id, { decision: 'APPROVED', accept: true }).expect(409)).body.code).toBe('QUOTE_NOT_PENDING');
   });
 
+  it('the same-origin /api rewrite may send Sec-Fetch-Site instead of Origin: accepted; cross-site refused', async () => {
+    const t = await checkIn(shop.agent);
+    const token = await linkFor(t.id);
+    const rev = port.addRevision(t.id);
+    await agentFor(app).post(`/api/public/s/${token}/quote/${rev.id}/decision`).unset('Origin').set('Sec-Fetch-Site', 'same-origin').send({ decision: 'APPROVED' }).expect(400);
+    await agentFor(app).post(`/api/public/s/${token}/quote/${rev.id}/decision`).unset('Origin').set('Sec-Fetch-Site', 'cross-site').send({ decision: 'APPROVED' }).expect(403);
+  });
+
   it('decisions are rate limited per token (5/min)', async () => {
     const t = await checkIn(shop.agent);
     const token = await linkFor(t.id);

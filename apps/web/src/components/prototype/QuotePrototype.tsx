@@ -281,9 +281,6 @@ export function QuotePrototype() {
               status="warning"
               title={`Changed since Q${rev.number} was ${rev.state === 'APPROVED' ? 'approved' : 'sent'}`}
               description={`${money(rev.totalMinor)} → ${money(totals.totalMinor)}. Work can carry on; send the updated quote or record the customer's OK.`}
-              endContent={
-                <Button label="Send updated quote" size="sm" onClick={() => setDialog('send')} />
-              }
             />
           ) : null}
           {isLocked ? (
@@ -699,12 +696,10 @@ function LinesTable({
     {
       key: 'tax',
       header: 'Tax',
-      width: pixel(120),
+      width: pixel(72),
       renderCell: (l) => (
         <Text type="supporting" color="secondary">
-          {l.taxClass === 'EXEMPT'
-            ? 'Exempt'
-            : `${l.taxRateName.replace('Punjab sales tax on services', 'PST')} ${l.rateMilliPct / 1000}%`}
+          {l.taxClass === 'EXEMPT' ? 'Exempt' : `${l.rateMilliPct / 1000}%`}
         </Text>
       ),
     },

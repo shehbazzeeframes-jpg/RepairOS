@@ -1,0 +1,530 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`snapshots > label pk-label-57x32mm 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label – Ticket #587</title>
+<style>
+@page{size:57mm 32mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+body{font-size:7pt}
+.label{width:57mm;height:32mm;padding:1.6mm 2.6mm 1.3mm;display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:2mm}
+.no{font-size:12pt;font-weight:800;line-height:1.05}
+.due{font-size:7pt;font-weight:700;white-space:nowrap}
+.bc{margin:.9mm 0 .8mm}
+.line{font-size:7.2pt;line-height:1.22;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cust{font-weight:700}
+.shop{font-size:5.8pt;margin-top:auto;color:#000;text-transform:uppercase;letter-spacing:.05em}
+.pin{font-size:6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .7mm;margin-left:1mm;vertical-align:.3mm}
+@media screen{html{background:#e6e8ec}.label{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+</style>
+</head>
+<body class="paper-57x32mm">
+<div class="label">
+<div class="top"><span class="no">#587<span class="pin">PIN</span></span><span class="due">Due Thu 10/12</span></div>
+<div class="bc"><div class="barcode" data-barcode-value="587" role="img" aria-label="Barcode 587" style="width:30.6mm;height:8mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 68 24" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 24L1 0M12 24L12 0M30 24L30 0M38 24L38 0M47 24L47 0M56 24L56 0M67 24L67 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 24L3.50 0M6.50 24L6.50 0M19.50 24L19.50 0M26.50 24L26.50 0M44.50 24L44.50 0M51.50 24L51.50 0M64.50 24L64.50 0" />
+<path stroke="#000000" stroke-width="3" d="M15.50 24L15.50 0M23.50 24L23.50 0M34.50 24L34.50 0M41.50 24L41.50 0M61.50 24L61.50 0" />
+</svg></div></div>
+<div class="line cust">Ahmed Raza · 0321 4567890</div>
+<div class="line dev">Samsung Galaxy A54 5G</div>
+<div class="line issue">Screen cracked, green lines · charging port loose</div>
+<div class="line shop">Al-Madina Mobile Clinic</div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > label uk-label-2x1in 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label – Ticket #2318</title>
+<style>
+@page{size:2in 1in;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+body{font-size:7pt}
+.label{width:50.8mm;height:25.4mm;padding:1.3mm 2.2mm 1.1mm;display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm}
+.no{font-size:10.5pt;font-weight:800;line-height:1.05}
+.due{font-size:6.4pt;font-weight:700;white-space:nowrap}
+.bc{margin:.7mm 0 .6mm}
+.line{font-size:6.6pt;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cust{font-weight:700}
+.issue,.shop{display:none}
+.pin{font-size:5.6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .6mm;margin-left:1mm;vertical-align:.3mm}
+@media screen{html{background:#e6e8ec}.label{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+</style>
+</head>
+<body class="paper-2x1in">
+<div class="label">
+<div class="top"><span class="no">#2318</span><span class="due">Due Sat 12/12</span></div>
+<div class="bc"><div class="barcode" data-barcode-value="2318" role="img" aria-label="Barcode 2318" style="width:25.65mm;height:6.6mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 57 20" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 20L1 0M16 20L16 0M23 20L23 0M34 20L34 0M45 20L45 0M56 20L56 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 20L3.50 0M31.50 20L31.50 0M37.50 20L37.50 0M42.50 20L42.50 0M53.50 20L53.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 20L7.50 0M12.50 20L12.50 0M19.50 20L19.50 0M27.50 20L27.50 0M50.50 20L50.50 0" />
+</svg></div></div>
+<div class="line cust">Priya Shah</div>
+<div class="line dev">Apple MacBook Air 13&quot; (M1, 2020)</div>
+
+<div class="line shop">Camden Gadget Repair Ltd</div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > label us-label-2x1in 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label – Ticket #1042</title>
+<style>
+@page{size:2in 1in;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+body{font-size:7pt}
+.label{width:50.8mm;height:25.4mm;padding:1.3mm 2.2mm 1.1mm;display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm}
+.no{font-size:10.5pt;font-weight:800;line-height:1.05}
+.due{font-size:6.4pt;font-weight:700;white-space:nowrap}
+.bc{margin:.7mm 0 .6mm}
+.line{font-size:6.6pt;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cust{font-weight:700}
+.issue,.shop{display:none}
+.pin{font-size:5.6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .6mm;margin-left:1mm;vertical-align:.3mm}
+@media screen{html{background:#e6e8ec}.label{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+</style>
+</head>
+<body class="paper-2x1in">
+<div class="label">
+<div class="top"><span class="no">#1042<span class="pin">PIN</span></span><span class="due">Due Fri 12/11</span></div>
+<div class="bc"><div class="barcode" data-barcode-value="1042" role="img" aria-label="Barcode 1042" style="width:25.65mm;height:6.6mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 57 20" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 20L1 0M12 20L12 0M25 20L25 0M45 20L45 0M56 20L56 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 20L3.50 0M15.50 20L15.50 0M19.50 20L19.50 0M22.50 20L22.50 0M33.50 20L33.50 0M42.50 20L42.50 0M53.50 20L53.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 20L7.50 0M28.50 20L28.50 0M50.50 20L50.50 0" />
+<path stroke="#000000" stroke-width="4" d="M37 20L37 0" />
+</svg></div></div>
+<div class="line cust">Jordan Ellis · (512) 555-0198</div>
+<div class="line dev">Apple iPhone 14 Pro · Deep Purple</div>
+<div class="line issue">Cracked screen; battery</div>
+<div class="line shop">Lone Star Device Repair</div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > receipt pk-receipt-80mm 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intake receipt – Ticket #587 – Al-Madina Mobile Clinic</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+body{font-size:8.6pt;line-height:1.32}
+.roll{width:80mm;padding:3mm 4mm 6mm}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2.2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.1em}
+.ticket-no{font-size:17pt;font-weight:800;line-height:1.1;margin:.6mm 0 1.4mm;overflow-wrap:anywhere}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.8mm}
+.sec{margin-top:2mm}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2mm;row-gap:.4mm}
+.kv dd{font-weight:700;overflow-wrap:break-word;min-width:0;text-align:right}
+.issues{padding-left:3.6mm}
+.issues li{overflow-wrap:anywhere}
+.none{font-style:italic}
+.checklist{list-style:none}
+.ck{display:flex;justify-content:space-between;gap:2mm;padding:.35mm 0}
+.ck-label{min-width:0;overflow-wrap:anywhere}
+.ck-note{display:block;font-size:7.6pt}
+.ck-res{flex:none;font-weight:700;font-size:7.6pt;text-transform:uppercase}
+.ck-fail .ck-res{background:#000;color:#fff;padding:0 1mm}
+.notes{white-space:pre-wrap;overflow-wrap:anywhere}
+.quote td{vertical-align:top;padding:.45mm 0}
+.q-desc{overflow-wrap:anywhere;padding-right:2mm!important}
+.q-detail{font-size:7.6pt}
+.q-amt{text-align:right;white-space:nowrap}
+.quote tfoot tr:first-child td{border-top:.8pt dashed #000;padding-top:1.2mm}
+.t-label{text-align:left}
+.t-total td{font-size:11pt;font-weight:800}
+.t-incl td{font-size:7.8pt}
+.t-due td{font-weight:800}
+.q-note{font-size:7.6pt;margin-top:1mm}
+.terms{font-size:7pt;line-height:1.3}
+.terms p{margin-bottom:1mm}
+.sig{margin-top:2.5mm}
+.sig-consent{font-size:7.6pt;margin-bottom:1mm}
+.sig-row{display:flex;gap:3mm;align-items:flex-end}
+.sig-field{display:flex;flex-direction:column;justify-content:flex-end}
+.sig-main{flex:1;min-width:0}
+.sig-date{width:20mm}
+.sig-img{display:block;height:13mm;max-width:100%;object-fit:contain;object-position:left bottom}
+.sig-blank{height:13mm}
+.sig-val{height:13mm;display:flex;align-items:flex-end;font-weight:700;font-size:7.8pt}
+.sig-cap{border-top:.8pt solid #000;font-size:7pt;padding-top:.5mm}
+.sig-name{font-size:7.8pt;font-weight:700;margin-top:.6mm}
+.status-url{font-size:7.6pt;margin-top:2mm;overflow-wrap:anywhere;text-align:center}
+.footer{margin-top:2.5mm;text-align:center;font-size:8pt;font-weight:700}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll">
+<div class="c"><div class="shop-name">Al-Madina Mobile Clinic</div><div class="shop-lines">Shop 12, Hafeez Centre, Gulberg III<br>Lahore 54660<br>042 3578 1234</div><div class="taxid">NTN 1234567-8</div></div>
+<hr class="rule solid">
+<div class="c"><div class="doc-title">Repair intake receipt</div><div class="ticket-no">Ticket #587</div><div class="bc"><div class="barcode" data-barcode-value="587" role="img" aria-label="Barcode 587" style="width:27.2mm;height:12mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 68 35" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 35L1 0M12 35L12 0M30 35L30 0M38 35L38 0M47 35L47 0M56 35L56 0M67 35L67 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 35L3.50 0M6.50 35L6.50 0M19.50 35L19.50 0M26.50 35L26.50 0M44.50 35L44.50 0M51.50 35L51.50 0M64.50 35L64.50 0" />
+<path stroke="#000000" stroke-width="3" d="M15.50 35L15.50 0M23.50 35L23.50 0M34.50 35L34.50 0M41.50 35L41.50 0M61.50 35L61.50 0" />
+</svg></div></div></div>
+<hr class="rule">
+<dl class="kv"><dt>Received</dt><dd>09/12/2026, 6:20 pm</dd><dt>Ready by</dt><dd>Thu, 10/12/2026, 5:00 pm</dd><dt>Taken by</dt><dd>Bilal</dd><dt>Priority</dt><dd>Urgent</dd></dl>
+<hr class="rule">
+<section class="sec "><h2>Customer</h2><dl class="kv"><dt>Name</dt><dd>Ahmed Raza</dd><dt>Phone</dt><dd>0321 4567890</dd></dl></section>
+<section class="sec "><h2>Device</h2><dl class="kv"><dt>Device</dt><dd>Samsung Galaxy A54 5G</dd><dt>Type</dt><dd>Phone</dd><dt>Colour</dt><dd>Awesome Graphite</dd><dt>IMEI</dt><dd>352781116042395</dd><dt>Passcode</dt><dd>On file (stored securely)</dd></dl></section>
+<hr class="rule">
+<section class="sec "><h2>Reported issues</h2><ul class="issues"><li>Screen cracked, green lines on display</li><li>Charging port loose</li></ul></section>
+<section class="sec "><h2>Condition at check-in</h2><ul class="checklist"><li class="ck ck-pass"><span class="ck-label">Powers on</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-fail"><span class="ck-label">Display &amp; touch</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✗</span> Fail</span></li><li class="ck ck-pass"><span class="ck-label">Cameras</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-fail"><span class="ck-label">Charging port</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✗</span> Fail</span></li><li class="ck ck-pass"><span class="ck-label">Speaker &amp; mic</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-untested"><span class="ck-label">SIM &amp; signal</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">–</span> Not tested</span></li></ul></section>
+<section class="sec "><h2>Accessories</h2><p>Back cover</p></section>
+
+<hr class="rule"><section class="sec "><h2>Estimate</h2><table class="quote"><tbody><tr><td class="q-desc">Screen replacement (original)</td><td class="q-amt num">Rs 18,500</td></tr><tr><td class="q-desc">Charging port repair</td><td class="q-amt num">Rs 2,500</td></tr></tbody><tfoot><tr class="t-sub"><td colspan="1" class="t-label">Subtotal</td><td class="q-amt num">Rs 21,000</td></tr><tr class=""><td colspan="1" class="t-label">GST 18% (parts)</td><td class="q-amt num">Rs 3,330</td></tr><tr class=""><td colspan="1" class="t-label">Punjab sales tax 16% (services)</td><td class="q-amt num">Rs 400</td></tr><tr class="t-total"><td colspan="1" class="t-label">Estimated total</td><td class="q-amt num">Rs 24,730</td></tr><tr class=""><td colspan="1" class="t-label">Deposit paid</td><td class="q-amt num">Rs 5,000</td></tr><tr class="t-due"><td colspan="1" class="t-label">Balance due on collection</td><td class="q-amt num">Rs 19,730</td></tr></tfoot></table></section>
+<hr class="rule"><section class="sec "><h2>Terms</h2><div class="terms"><p>Collect your phone within 30 days. After that the shop is not responsible for it.</p><p>No warranty on water-damaged phones. Screens carry a 15-day warranty against defects (not breakage).</p><p>Please back up your data. The shop is not responsible for data loss.</p></div></section>
+<div class="sig">
+<p class="sig-consent">I confirm the details above are correct and I agree to the terms.</p>
+<div class="sig-row">
+<div class="sig-field sig-main"><div class="sig-blank"></div><div class="sig-cap">Customer signature</div></div>
+<div class="sig-field sig-date"><div class="sig-val"></div><div class="sig-cap">Date</div></div>
+</div>
+<div class="sig-name">Ahmed Raza</div>
+</div>
+
+<hr class="rule"><footer class="footer">Shukriya! Thank you for your visit.</footer>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > receipt uk-receipt-a4 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intake receipt – Ticket #2318 – Camden Gadget Repair Ltd</title>
+<style>
+@page{size:A4;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+body{font-size:9pt;line-height:1.3}
+.sheet{padding:10mm 13mm 9mm}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:3.5mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:16pt;font-weight:700;line-height:1.15;letter-spacing:-.01em;margin-bottom:1.5mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;font-size:9pt;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{width:70mm;flex:none;text-align:right}
+.doc-title{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#333}
+.ticket-no{font-size:19pt;font-weight:800;line-height:1.1;margin:.6mm 0 1.2mm;overflow-wrap:anywhere}
+.doc .barcode{margin-bottom:0!important}
+.cards{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) minmax(0,1.12fr);gap:4mm;margin-top:4mm}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2mm 3mm;min-width:0}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.5mm}
+.kv dt{color:#444}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.sec{margin-top:3.6mm}
+.issues{padding-left:4.5mm}
+.issues li{margin:.2mm 0;overflow-wrap:anywhere}
+.none{color:#555;font-style:italic}
+.checklist{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:6mm;border-top:.5pt solid #999}
+.ck{display:flex;justify-content:space-between;gap:3mm;padding:.7mm 0;border-bottom:.5pt solid #999;break-inside:avoid}
+.ck-label{min-width:0;overflow-wrap:anywhere}
+.ck-note{display:block;font-size:7.6pt;color:#444;line-height:1.2}
+.ck-res{flex:none;font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.04em;border:.75pt solid #000;border-radius:1mm;padding:0 1.4mm;align-self:flex-start;line-height:1.5;min-width:19mm;text-align:center}
+.ck-fail .ck-res{background:#000;color:#fff}
+.ck-untested .ck-res{border-style:dashed;border-color:#666;color:#444;font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7mm}
+.notes{white-space:pre-wrap;overflow-wrap:anywhere}
+.quote{margin-top:.3mm;font-size:9pt;table-layout:fixed}
+.quote thead th{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.06em;text-align:left;border-bottom:1pt solid #000;padding:.8mm 0}
+.quote tbody td{padding:.9mm 0;border-bottom:.5pt solid #bbb;vertical-align:top}
+.q-desc{overflow-wrap:anywhere}
+.q-detail{font-size:7.6pt;color:#444;line-height:1.2}
+.q-qty{width:13mm;text-align:right}
+.q-unit{width:27mm;text-align:right}
+.q-amt{width:29mm;text-align:right;white-space:nowrap}
+.quote thead .q-qty,.quote thead .q-unit,.quote thead .q-amt{text-align:right}
+.quote tfoot td{padding:.45mm 0}
+.t-label{text-align:right;padding-right:4mm!important;color:#333}
+.t-sub td{padding-top:1.4mm!important}
+.t-total td{font-size:11pt;font-weight:800;border-top:1.2pt solid #000;padding-top:1mm!important;color:#000}
+.t-incl td{font-size:8.5pt;color:#444}
+.t-due td{font-weight:700;color:#000}
+.q-note{margin-top:1mm;font-size:8pt;color:#333}
+.terms{font-size:7.2pt;line-height:1.32;color:#222}
+.closing{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8mm;align-items:end;break-inside:avoid}
+.closing .sig{margin-top:0}
+.closing.solo{grid-template-columns:minmax(0,1fr)}
+.terms p{margin-bottom:.9mm;break-inside:avoid}
+.sig{margin-top:3.6mm;break-inside:avoid}
+.sig-consent{font-size:8pt;margin-bottom:1mm}
+.sig-row{display:flex;gap:8mm;align-items:flex-end}
+.sig-field{display:flex;flex-direction:column;justify-content:flex-end}
+.sig-main{flex:1;min-width:0}
+.sig-date{width:26mm}
+.sig-img{display:block;height:12mm;max-width:80mm;object-fit:contain;object-position:left bottom}
+.sig-blank{height:12mm}
+.sig-val{height:12mm;display:flex;align-items:flex-end;font-weight:600}
+.sig-cap{border-top:.75pt solid #000;font-size:7.5pt;color:#444;padding-top:.8mm}
+.sig-name{font-size:8.5pt;margin-top:1mm;font-weight:600}
+.status-url{font-size:8pt;margin-top:2mm;overflow-wrap:anywhere}
+.footer{margin-top:3.5mm;padding-top:2mm;border-top:.5pt solid #999;text-align:center;font-size:8pt;color:#333}
+
+</style>
+</head>
+<body class="paper-a4">
+<div class="sheet">
+<header class="hdr">
+<div class="shop"><div class="shop-name">Camden Gadget Repair Ltd</div><div class="shop-lines">14 Parkway<br>London NW1 7AA<br>020 7946 0321 · repairs@camdengadget.example</div><div class="taxid">VAT No. GB 123 4567 89</div></div>
+<div class="doc">
+<div class="doc-title">Repair intake receipt</div>
+<div class="ticket-no">Ticket #2318</div>
+<div class="barcode" data-barcode-value="2318" role="img" aria-label="Barcode 2318" style="width:22.8mm;height:11mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 57 32" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 32L1 0M16 32L16 0M23 32L23 0M34 32L34 0M45 32L45 0M56 32L56 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 32L3.50 0M31.50 32L31.50 0M37.50 32L37.50 0M42.50 32L42.50 0M53.50 32L53.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 32L7.50 0M12.50 32L12.50 0M19.50 32L19.50 0M27.50 32L27.50 0M50.50 32L50.50 0" />
+</svg></div>
+</div>
+</header>
+<div class="cards">
+<div class="card"><h2>Ticket</h2><dl class="kv"><dt>Received</dt><dd>09/12/2026, 10:05</dd><dt>Ready by</dt><dd>Sat, 12/12/2026, 17:00</dd><dt>Taken by</dt><dd>Tom R.</dd></dl></div>
+<div class="card"><h2>Customer</h2><dl class="kv"><dt>Name</dt><dd>Priya Shah</dd><dt>Phone</dt><dd>07700 900123</dd><dt>Email</dt><dd>priya.shah@<wbr>example.co.uk</dd></dl></div>
+<div class="card"><h2>Device</h2><dl class="kv"><dt>Device</dt><dd>Apple MacBook Air 13&quot; (M1, 2020)</dd><dt>Type</dt><dd>Laptop</dd><dt>Colour</dt><dd>Space Grey</dd><dt>Serial</dt><dd>C02FK3ABQ6L4</dd><dt>Passcode</dt><dd>Not provided</dd></dl></div>
+</div>
+<section class="sec "><h2>Reported issues</h2><ul class="issues"><li>Battery will not hold charge; shuts down at about 30%</li><li>Trackpad click feels stiff</li></ul></section>
+<section class="sec "><h2>Condition at check-in</h2><ul class="checklist"><li class="ck ck-pass"><span class="ck-label">Powers on</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Display</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Keyboard</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-fail"><span class="ck-label">Trackpad<span class="ck-note">Click stiff on the left side</span></span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✗</span> Fail</span></li><li class="ck ck-fail"><span class="ck-label">Battery<span class="ck-note">Cycle count 1,214 · Service recommended</span></span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✗</span> Fail</span></li><li class="ck ck-pass"><span class="ck-label">Charging (USB-C)</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-untested"><span class="ck-label">Webcam</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">–</span> Not tested</span></li><li class="ck ck-pass"><span class="ck-label">Speakers</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li></ul></section>
+<div class="two">
+<section class="sec "><h2>Accessories left with device</h2><p>USB-C charger (30 W), Laptop sleeve</p></section>
+<section class="sec "><h2>Condition notes</h2><p class="notes">Light scuffs on the lid. One rubber foot missing.</p></section>
+</div>
+<section class="sec "><h2>Quote</h2><table class="quote"><thead><tr><th class="q-desc">Description</th><th class="q-qty">Qty</th><th class="q-unit">Unit price</th><th class="q-amt">Amount</th></tr></thead><tbody><tr><td class="q-desc">Battery replacement<div class="q-detail">Genuine-spec cell · 6-month warranty</div></td><td class="q-qty num">1</td><td class="q-unit num">£129.00</td><td class="q-amt num">£129.00</td></tr><tr><td class="q-desc">Trackpad clean and adjustment</td><td class="q-qty num">1</td><td class="q-unit num">£20.00</td><td class="q-amt num">£20.00</td></tr></tbody><tfoot><tr class="t-sub"><td colspan="3" class="t-label">Subtotal</td><td class="q-amt num">£149.00</td></tr><tr class="t-total"><td colspan="3" class="t-label">Total</td><td class="q-amt num">£149.00</td></tr><tr class="t-incl"><td colspan="3" class="t-label">Includes VAT 20%</td><td class="q-amt num">£24.83</td></tr><tr class="t-due"><td colspan="3" class="t-label">Balance due on collection</td><td class="q-amt num">£149.00</td></tr></tfoot></table></section>
+<div class="closing">
+<section class="sec "><h2>Terms and conditions</h2><div class="terms"><p>All prices include VAT at 20%. Quotes are valid for 30 days.</p><p>Repairs are guaranteed for 6 months on parts and labour. This does not affect your statutory rights under the Consumer Rights Act 2015.</p><p>Please back up your data; we are not liable for data loss. We will contact you before any work not shown above.</p><p>Items not collected within 90 days of our &quot;ready&quot; notice may be disposed of, after two reminders.</p></div></section>
+<div class="sig">
+<p class="sig-consent">I confirm the details above are correct and I agree to the terms.</p>
+<div class="sig-row">
+<div class="sig-field sig-main"><div class="sig-blank"></div><div class="sig-cap">Customer signature</div></div>
+<div class="sig-field sig-date"><div class="sig-val">09/12/2026</div><div class="sig-cap">Date</div></div>
+</div>
+<div class="sig-name">Priya Shah</div>
+</div>
+</div>
+<footer class="footer">Camden Gadget Repair Ltd · Registered in England and Wales No. 01234567</footer>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > receipt us-receipt-letter 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intake receipt – Ticket #1042 – Lone Star Device Repair</title>
+<style>
+@page{size:letter;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+body{font-size:9pt;line-height:1.3}
+.sheet{padding:10mm 13mm 9mm}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:3.5mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:16pt;font-weight:700;line-height:1.15;letter-spacing:-.01em;margin-bottom:1.5mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;font-size:9pt;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{width:70mm;flex:none;text-align:right}
+.doc-title{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#333}
+.ticket-no{font-size:19pt;font-weight:800;line-height:1.1;margin:.6mm 0 1.2mm;overflow-wrap:anywhere}
+.doc .barcode{margin-bottom:0!important}
+.cards{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) minmax(0,1.12fr);gap:4mm;margin-top:4mm}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2mm 3mm;min-width:0}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.5mm}
+.kv dt{color:#444}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.sec{margin-top:3.6mm}
+.issues{padding-left:4.5mm}
+.issues li{margin:.2mm 0;overflow-wrap:anywhere}
+.none{color:#555;font-style:italic}
+.checklist{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:6mm;border-top:.5pt solid #999}
+.ck{display:flex;justify-content:space-between;gap:3mm;padding:.7mm 0;border-bottom:.5pt solid #999;break-inside:avoid}
+.ck-label{min-width:0;overflow-wrap:anywhere}
+.ck-note{display:block;font-size:7.6pt;color:#444;line-height:1.2}
+.ck-res{flex:none;font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.04em;border:.75pt solid #000;border-radius:1mm;padding:0 1.4mm;align-self:flex-start;line-height:1.5;min-width:19mm;text-align:center}
+.ck-fail .ck-res{background:#000;color:#fff}
+.ck-untested .ck-res{border-style:dashed;border-color:#666;color:#444;font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7mm}
+.notes{white-space:pre-wrap;overflow-wrap:anywhere}
+.quote{margin-top:.3mm;font-size:9pt;table-layout:fixed}
+.quote thead th{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.06em;text-align:left;border-bottom:1pt solid #000;padding:.8mm 0}
+.quote tbody td{padding:.9mm 0;border-bottom:.5pt solid #bbb;vertical-align:top}
+.q-desc{overflow-wrap:anywhere}
+.q-detail{font-size:7.6pt;color:#444;line-height:1.2}
+.q-qty{width:13mm;text-align:right}
+.q-unit{width:27mm;text-align:right}
+.q-amt{width:29mm;text-align:right;white-space:nowrap}
+.quote thead .q-qty,.quote thead .q-unit,.quote thead .q-amt{text-align:right}
+.quote tfoot td{padding:.45mm 0}
+.t-label{text-align:right;padding-right:4mm!important;color:#333}
+.t-sub td{padding-top:1.4mm!important}
+.t-total td{font-size:11pt;font-weight:800;border-top:1.2pt solid #000;padding-top:1mm!important;color:#000}
+.t-incl td{font-size:8.5pt;color:#444}
+.t-due td{font-weight:700;color:#000}
+.q-note{margin-top:1mm;font-size:8pt;color:#333}
+.terms{font-size:7.2pt;line-height:1.32;color:#222}
+.closing{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8mm;align-items:end;break-inside:avoid}
+.closing .sig{margin-top:0}
+.closing.solo{grid-template-columns:minmax(0,1fr)}
+.terms p{margin-bottom:.9mm;break-inside:avoid}
+.sig{margin-top:3.6mm;break-inside:avoid}
+.sig-consent{font-size:8pt;margin-bottom:1mm}
+.sig-row{display:flex;gap:8mm;align-items:flex-end}
+.sig-field{display:flex;flex-direction:column;justify-content:flex-end}
+.sig-main{flex:1;min-width:0}
+.sig-date{width:26mm}
+.sig-img{display:block;height:12mm;max-width:80mm;object-fit:contain;object-position:left bottom}
+.sig-blank{height:12mm}
+.sig-val{height:12mm;display:flex;align-items:flex-end;font-weight:600}
+.sig-cap{border-top:.75pt solid #000;font-size:7.5pt;color:#444;padding-top:.8mm}
+.sig-name{font-size:8.5pt;margin-top:1mm;font-weight:600}
+.status-url{font-size:8pt;margin-top:2mm;overflow-wrap:anywhere}
+.footer{margin-top:3.5mm;padding-top:2mm;border-top:.5pt solid #999;text-align:center;font-size:8pt;color:#333}
+
+</style>
+</head>
+<body class="paper-letter">
+<div class="sheet">
+<header class="hdr">
+<div class="shop"><div class="shop-name">Lone Star Device Repair</div><div class="shop-lines">2401 S Lamar Blvd, Suite 104<br>Austin, TX 78704<br>(512) 555-0147 · hello@lonestardevice.example · lonestardevice.example</div></div>
+<div class="doc">
+<div class="doc-title">Repair intake receipt</div>
+<div class="ticket-no">Ticket #1042</div>
+<div class="barcode" data-barcode-value="1042" role="img" aria-label="Barcode 1042" style="width:22.8mm;height:11mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 57 32" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 32L1 0M12 32L12 0M25 32L25 0M45 32L45 0M56 32L56 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 32L3.50 0M15.50 32L15.50 0M19.50 32L19.50 0M22.50 32L22.50 0M33.50 32L33.50 0M42.50 32L42.50 0M53.50 32L53.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 32L7.50 0M28.50 32L28.50 0M50.50 32L50.50 0" />
+<path stroke="#000000" stroke-width="4" d="M37 32L37 0" />
+</svg></div>
+</div>
+</header>
+<div class="cards">
+<div class="card"><h2>Ticket</h2><dl class="kv"><dt>Received</dt><dd>12/09/2026, 9:42 AM</dd><dt>Ready by</dt><dd>Fri, 12/11/2026, 5:00 PM</dd><dt>Taken by</dt><dd>Maria G.</dd></dl></div>
+<div class="card"><h2>Customer</h2><dl class="kv"><dt>Name</dt><dd>Jordan Ellis</dd><dt>Phone</dt><dd>(512) 555-0198</dd><dt>Email</dt><dd>jordan.ellis@<wbr>example.com</dd></dl></div>
+<div class="card"><h2>Device</h2><dl class="kv"><dt>Device</dt><dd>Apple iPhone 14 Pro</dd><dt>Type</dt><dd>Phone</dd><dt>Color</dt><dd>Deep Purple</dd><dt>IMEI</dt><dd>356789104523781</dd><dt>Passcode</dt><dd>On file (stored securely)</dd></dl></div>
+</div>
+<section class="sec "><h2>Reported issues</h2><ul class="issues"><li>Cracked screen after a drop; lower-left corner does not respond to touch</li><li>Battery drains fast (battery health 79%)</li></ul></section>
+<section class="sec "><h2>Condition at check-in</h2><ul class="checklist"><li class="ck ck-pass"><span class="ck-label">Powers on</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-fail"><span class="ck-label">Display &amp; touch<span class="ck-note">Dead zone lower-left</span></span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✗</span> Fail</span></li><li class="ck ck-pass"><span class="ck-label">Front camera</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Rear cameras</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Face ID</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Speakers &amp; microphone</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Charging port</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Buttons &amp; switches</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-untested"><span class="ck-label">Wi-Fi &amp; Bluetooth</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">–</span> Not tested</span></li><li class="ck ck-untested"><span class="ck-label">Cellular signal</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">–</span> Not tested</span></li></ul></section>
+<div class="two">
+<section class="sec "><h2>Accessories left with device</h2><p>Clear MagSafe case</p></section>
+<section class="sec "><h2>Condition notes</h2><p class="notes">Front glass shattered. Small chip on top-right frame edge. Back glass intact.</p></section>
+</div>
+<section class="sec "><h2>Estimate</h2><table class="quote"><thead><tr><th class="q-desc">Description</th><th class="q-qty">Qty</th><th class="q-unit">Unit price</th><th class="q-amt">Amount</th></tr></thead><tbody><tr><td class="q-desc">Screen assembly (OLED)<div class="q-detail">Premium replacement part · 90-day warranty</div></td><td class="q-qty num">1</td><td class="q-unit num">$229.00</td><td class="q-amt num">$229.00</td></tr><tr><td class="q-desc">Battery replacement<div class="q-detail">Includes new adhesive seal</div></td><td class="q-qty num">1</td><td class="q-unit num">$89.00</td><td class="q-amt num">$89.00</td></tr><tr><td class="q-desc">Labor</td><td class="q-qty num">1</td><td class="q-unit num">$45.00</td><td class="q-amt num">$45.00</td></tr></tbody><tfoot><tr class="t-sub"><td colspan="3" class="t-label">Subtotal</td><td class="q-amt num">$363.00</td></tr><tr class=""><td colspan="3" class="t-label">Sales tax 8.25% (parts)</td><td class="q-amt num">$26.24</td></tr><tr class="t-total"><td colspan="3" class="t-label">Estimated total</td><td class="q-amt num">$389.24</td></tr><tr class=""><td colspan="3" class="t-label">Deposit paid</td><td class="q-amt num">$50.00</td></tr><tr class="t-due"><td colspan="3" class="t-label">Balance due on collection</td><td class="q-amt num">$339.24</td></tr></tfoot></table><p class="q-note">We will call you for approval before any work beyond this estimate.</p></section>
+<div class="closing">
+<section class="sec "><h2>Terms and conditions</h2><div class="terms"><p>Diagnosis is free. Estimates are valid for 14 days; we contact you for approval before any extra work or cost.</p><p>Repairs carry a 90-day warranty on parts and labor. The warranty does not cover new physical or liquid damage.</p><p>We are not responsible for data loss. Please back up your device before repair. Water-damaged devices may fail after repair.</p><p>Devices not collected within 60 days of the ready notice may be recycled to cover costs, as permitted by Texas law.</p></div></section>
+<div class="sig">
+<p class="sig-consent">I confirm the details above are correct and I agree to the terms.</p>
+<div class="sig-row">
+<div class="sig-field sig-main"><div class="sig-blank"></div><div class="sig-cap">Customer signature</div></div>
+<div class="sig-field sig-date"><div class="sig-val">12/09/2026</div><div class="sig-cap">Date</div></div>
+</div>
+<div class="sig-name">Jordan Ellis</div>
+</div>
+</div>
+<footer class="footer">Track your repair online: <strong>lonestardevice.example/status/k7Qm2x</strong><br>Thank you for choosing Lone Star Device Repair · Open Mon–Sat 10am–7pm</footer>
+</div>
+</body>
+</html>
+"
+`;

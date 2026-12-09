@@ -165,7 +165,7 @@ test.describe('ticket detail', () => {
     const dialog = page.getByRole('dialog', { name: 'Edit T-1042' });
     await dialog.getByRole('radio', { name: 'Normal' }).click();
     await dialog.getByRole('button', { name: 'Save changes' }).click();
-    await expect(dialog.getByText(message)).toBeVisible();
+    await expect(dialog.getByRole('form').getByText(message)).toBeVisible();
     await expect(page.getByText('CONFLICT', { exact: true })).toHaveCount(0);
   });
 

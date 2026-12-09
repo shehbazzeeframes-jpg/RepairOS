@@ -428,7 +428,7 @@ export function publicPage(over: Partial<PublicStatusPage> = {}): PublicStatusPa
     ticket: {
       numberLabel: 'FIX-2207',
       deviceLabel: 'Apple iPhone 13',
-      status: { name: 'Awaiting approval', colour: 'amber', changedAt: inMin(-90), step: 'IN_PROGRESS', progressIndex: 1 },
+      status: { name: 'Awaiting approval', colour: 'yellow', changedAt: inMin(-90), step: 'IN_PROGRESS', progressIndex: 1 },
       due: { dueAt: inMin(60 * 48), dueHasTime: false },
       closed: null,
     },

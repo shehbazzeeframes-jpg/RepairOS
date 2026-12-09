@@ -6,9 +6,9 @@ Builds on `sprint0-shell.md`, `sprint1.md` and `sprint2.md` (their shared rules 
 
 Astryx v0.7.17. Templates and components were picked with `pnpm exec astryx build|template|component|search|docs` (named per screen). The two riskiest screens were proven with clickable prototypes first (§3, §12).
 
-- **Prototypes (dev only):** `/prototype/quote` (in the app shell; line items, totals, quote, photos, signature; US/UK/PK switch) and `/prototype/status?state=…&market=…` (public status page, no shell). Both are a 404 in production unless `NEXT_PUBLIC_PROTOTYPES=1` (`lib/prototypes.ts`; the e2e build sets it). Removed when the real screens ship, as in Sprint 2.
-- **Screenshots:** `docs/screens/sprint3/*-{1440x900,1024x768}.png` for the quote/photos prototype and `*-{390x844,1024x768}.png` for the public page (`pnpm --filter @repairos/e2e screenshots`, `e2e/tests/screenshots-sprint3.ts`).
-- **Prototype tests:** `e2e/tests/prototype-sprint3.spec.ts` (8 happy paths), `apps/web/src/components/prototype/quote-model.test.ts` (LI3.8 vectors on the inline tax mock).
+- **Prototypes:** `/prototype/quote` and `/prototype/status` were **removed** in `feat/sprint3-web` (the production screens replace them; their mock photos moved to `e2e/tests/support/media/`).
+- **Screenshots:** `docs/screens/sprint3/*-{1440x900,1024x768}.png` (ticket quote, edit line, send dialog, locked, photos retry, send update in quiet hours, print preview, price list + import check, printing settings, notifications channels/templates/usage, check-in quote + photos) and `status-*-{390x844,1024x768}.png` for the public page (`pnpm --filter @repairos/e2e screenshots`, `e2e/tests/screenshots-sprint3.ts`).
+- **Tests:** mocked e2e `e2e/tests/sprint3-*.spec.ts` (fake API in `e2e/tests/support/sprint3.ts`, every fixture parsed by the contracts); unit `apps/web/src/lib/sprint3-lib.test.ts`.
 - **Findings → recommendations:** §14 (R1–R18).
 
 ---
@@ -538,3 +538,17 @@ The new sections add **zero** keystrokes to the Sprint 2 returning path (7 keys 
 - Shared UI and the burst detector are in `apps/web/src/components/ui` and `apps/web/src/lib` with tests (`sprint3-ui.test.tsx`, `upload-queue.test.ts`, `signature.test.ts`, `barcode-burst.test.ts`). `useBarcodeScanner` is **not yet mounted** in `AppFrame` (it needs `parseTicketNumberQuery` with the any-prefix change from contracts); mounting it is one line plus the `onScan` handler in §8 step 5.
 - Vitest here renders to static markup (no DOM), so pointer drawing, paste and the upload loop are covered by the pure modules' tests and by `e2e/tests/prototype-sprint3.spec.ts` (drawing a signature with the mouse, choosing files, the retry path is in the screenshots run).
 - Mock photos and logos for the prototypes are in `apps/web/public/prototype/` and go with the prototypes.
+
+## 18. Build notes (feat/sprint3-web, production screens)
+
+Decisions made while building (tech lead may revisit):
+- **Ticket detail is one column below 1280 px** (was 1000): with the 380 rail the quote table (floors ≈ 700) scrolled sideways at 1024.
+- **Service / part editors are a `Dialog` at every width** (640 / 560), not a `LayoutPanel` at ≥ 1180: one behaviour, keyboard-trapped, works at 1024.
+- **Check-in Quote** sits inside section 6 ("Quote, due date and technician"); the rough estimate is behind "Or enter a rough estimate". Check-in shows list prices only ("Total at list price … Tax and the final total are worked out on the ticket"): the web does not compute tax (LI3.1).
+- **+1 key for a priced ticket (§13):** ↵ on the *empty* "Find an issue" box adds the top suggested service for the picked issues (hint shown under the box). Measured: returning path 7 keys after the search term (unchanged), priced ticket 8.
+- **Photos section** is always open (Take photo + dropzone); files still uploading at Create are handed to a tab-level background queue (`lib/background-uploads.ts`) and posted to `/api/tickets/:id/attachments`; the ticket's Photos card shows them with Retry.
+- **HEIC** is refused in the browser ("HEIC can’t be used: take it with the camera button"), matching the decision log; `accept` is JPEG/PNG/WebP.
+- **Scan anywhere:** `defaultIsModalOpen` counts only *visible* dialogs/menus (Astryx keeps closed ones mounted). An unknown label toasts "No ticket T-xxxx. Search for it here." and opens the palette (the palette can't be pre-filled).
+- **Print:** label copies are set in the browser's print dialog ("Set Copies to n"); the copies number is logged. Logo and signature are fetched and inlined as data URLs (the print HTML blocks network fetches).
+- **Public page** is server-rendered when the web server can reach `API_URL`, else loaded in the browser; headers (no-store, no-referrer, noindex, nosniff, DENY) come from `next.config.ts`. No-JS approve form and the nonce CSP are **not** done yet.
+- **Not built:** pickup signature in the Collect dialog (§6.3), "Add “q” to your price list" in the picker, the price-list "Shop flipped pricesIncludeTax" banner, the "Preview with ticket" typeahead in the template editor, `lang` per shop locale on the public page.

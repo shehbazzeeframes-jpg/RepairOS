@@ -111,11 +111,14 @@ test('signature: required by the shop, handed to the customer, sent with the cre
   const view = page.getByRole('alertdialog', { name: 'Customer signature' });
   await expect(view.getByText('Repair terms · version 3')).toBeVisible();
   const pad = view.locator('canvas');
+  await expect(view.getByRole('img', { name: 'Signature: empty' })).toBeVisible();
+  await page.waitForTimeout(300); // let the dialog finish opening before measuring the pad
   const box = (await pad.boundingBox())!;
   await page.mouse.move(box.x + 20, box.y + 20);
   await page.mouse.down();
   for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + 20 + i * 40, box.y + 20 + (i % 2) * 120, { steps: 4 });
   await page.mouse.up();
+  await expect(view.getByRole('img', { name: 'Signature: signed' })).toBeVisible();
   await view.getByRole('button', { name: 'Done' }).click();
   await expect(view.getByText('Thank you. Please hand the device back to staff.')).toBeVisible();
   await view.getByRole('button', { name: 'Continue' }).click();

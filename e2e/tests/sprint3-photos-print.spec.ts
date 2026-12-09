@@ -10,6 +10,19 @@ import { photo } from './support/sprint3';
 /** Photos card, print menu and preview, scan anywhere (spec sprint3 §5, §7, §8). */
 
 const MEDIA = join(dirname(fileURLToPath(import.meta.url)), 'support', 'media');
+/**
+ * A scanner burst: every key within a millisecond, like a USB/Bluetooth scanner (keyboard.type can
+ * leave > 60 ms gaps on a loaded CI machine, which is typing, not a scan).
+ */
+async function scan(page: import('@playwright/test').Page, text: string) {
+  await page.evaluate((value) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const target = document.body;
+    for (const key of [...value, 'Enter'])
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  }, text);
+}
+
 const jpg = (name: string) => ({ name, mimeType: 'image/jpeg', buffer: readFileSync(join(MEDIA, 'front.jpg')) });
 
 test('photos: upload through the API, a dropped connection offers Retry, visibility toggle, lightbox', async ({ page }) => {
@@ -86,8 +99,7 @@ test('scan anywhere opens the ticket, but never steals typing in a field', async
   await mockSprint2(page, { me: ME_WITH_SHOP });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  await page.keyboard.type('T-1042');
-  await page.keyboard.press('Enter');
+  await scan(page, 'T-1042');
   await expect(page).toHaveURL(/\/tickets\/tkt_1042$/);
   await expect(toast(page, 'Opened T-1042 (scanned)')).toBeVisible();
 
@@ -103,8 +115,7 @@ test('scan anywhere opens the ticket, but never steals typing in a field', async
 test('a scanned label with no ticket says so', async ({ page }) => {
   await mockSprint2(page, { me: ME_WITH_SHOP });
   await page.goto('/customers');
-  await page.getByRole('heading', { level: 1 }).click();
-  await page.keyboard.type('T-9999');
-  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await scan(page, 'T-9999');
   await expect(toast(page, 'No ticket T-9999. Search for it here.')).toBeVisible();
 });

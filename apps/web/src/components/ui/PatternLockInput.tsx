@@ -62,6 +62,7 @@ export function PatternLockInput({
           gap={2}
           width="fit-content"
           role="group"
+          data-keyboard-input="true"
           aria-labelledby={`${id}-label`}
           aria-describedby={`${id}-help ${id}-seq`}
           onKeyDown={onKeyDown}

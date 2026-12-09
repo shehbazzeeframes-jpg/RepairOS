@@ -9,7 +9,10 @@ export function isTypingTarget(el: EventTarget | null): boolean {
   if (el.isContentEditable || el instanceof HTMLTextAreaElement) return true;
   if (el instanceof HTMLInputElement)
     return !['radio', 'checkbox', 'button', 'submit'].includes(el.type);
-  return el.getAttribute('role') === 'combobox';
+  if (el.getAttribute('role') === 'combobox') return true;
+  // Widgets that take typed keys themselves (the pattern grid takes 1–9) opt in, so the scan
+  // detector never holds and replays their keys (spec sprint3 §8 rule 1).
+  return el.closest('[data-keyboard-input="true"]') !== null;
 }
 
 /**

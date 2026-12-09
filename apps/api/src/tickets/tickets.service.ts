@@ -33,7 +33,12 @@ import {
   type ChecklistResult,
   type DeviceType,
   type TicketIssueInput,
+  type SignatureMode,
+  signatureMissing,
 } from '@repairos/contracts';
+import type { StagedUpload } from '@repairos/db';
+import { AttachmentsService } from '../attachments/attachments.service';
+import { addLines, finishLineWrite, lineContext, prefixIssues } from '../quotes/lines';
 import {
   decryptField,
   FieldDecryptError,
@@ -103,6 +108,7 @@ export class TicketsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(AttachmentsService) private readonly attachments: AttachmentsService,
   ) {}
 
   private db(actor: Actor) {
@@ -239,6 +245,15 @@ export class TicketsService {
         if (original.warrantyOfTicketId !== pre.warrantyOfTicketId) throw new TxRetryError('warranty ticket changed before it was locked');
       }
 
+      // Sprint 3 (SG1, PH1.3): the intake signature setting, then the staged uploads this check-in claims (lock order
+      // level 4b, before the device). A failed check-in rolls the claim back, so the uploads can be used again.
+      const signatureMode = (await tx.shopTicketSettings.findFirst({ select: { intakeSignature: true } }))?.intakeSignature as SignatureMode | undefined;
+      if (signatureMissing(signatureMode ?? 'OFF', !!input.intakeSignature)) throw apiError('SIGNATURE_REQUIRED');
+      const signatureTerms = input.intakeSignature ? await tx.termsVersion.findFirst({ where: { id: input.intakeSignature.termsVersionId } }) : null;
+      if (input.intakeSignature && !signatureTerms) throw notFound('Terms version not found');
+      const stagedPhotos = await this.attachments.claimStaged(tx, actor, input.stagedAttachmentIds ?? [], 'TICKET_PHOTO', now);
+      const [stagedSignature] = input.intakeSignature ? await this.attachments.claimStaged(tx, actor, [input.intakeSignature.stagedId], 'SIGNATURE', now) : [];
+
       // Device
       let deviceId: string;
       let deviceType: DeviceType;
@@ -310,6 +325,32 @@ export class TicketsService {
       await this.event(tx, actor, ticket.id, { type: 'created', data: { statusId: initial.id, warrantyOfTicketId: warrantyRoot } });
       if (warrantyRoot) {
         await this.event(tx, actor, warrantyRoot, { type: 'warranty_linked', data: { ticketId: ticket.id, role: 'warranty' } });
+      }
+      // Sprint 3: lines at list price (services add their linked parts), staged photos, intake signature.
+      if (input.items?.length) {
+        const ctx = await lineContext(tx, actor, ticket, now);
+        const state = { position: 0, count: 0 };
+        for (const [i, it] of input.items.entries()) {
+          try {
+            await addLines(tx, ctx, { item: it.item, quantity: it.quantity }, state);
+          } catch (err) {
+            throw prefixIssues(err, ['items', i]);
+          }
+        }
+      }
+      await finishLineWrite(tx, ticket, false);
+      for (const p of stagedPhotos) {
+        await this.attachments.insertPhoto(tx, actor, ticket.id, AttachmentsService.stagedFile(p), { visibility: p.visibility, caption: p.caption, containsPersonalData: p.containsPersonalData }, now);
+      }
+      if (stagedSignature && input.intakeSignature && signatureTerms) {
+        await this.attachments.insertSignature(
+          tx,
+          actor,
+          ticket.id,
+          AttachmentsService.stagedFile(stagedSignature),
+          { context: 'INTAKE', termsVersionId: signatureTerms.id, termsNumber: signatureTerms.number, signerName: input.intakeSignature.signerName },
+          now,
+        );
       }
       await refreshCustomerCounters(tx, [customerId]);
       if (idempotencyKey) {
@@ -443,6 +484,9 @@ export class TicketsService {
         data.accessoriesOther = otherFinal;
       }
       if (parsed.estimate !== undefined) {
+        // Sprint 3 (LI5.4): once the ticket has lines, the estimate is history and read-only.
+        const lineCount = await tx.ticketItem.count({ where: { ticketId: id } });
+        if (lineCount > 0 && (parsed.estimate?.amountMinor ?? null) !== t.estimateMinor) throw apiError('ESTIMATE_NOT_CONVERTIBLE');
         if (parsed.estimate && parsed.estimate.currency !== t.currency) {
           throw validationFailed([{ path: ['estimate', 'currency'], message: `Use ${t.currency}` }]);
         }
@@ -451,6 +495,8 @@ export class TicketsService {
           const money = (m: number | null) => (m === null ? null : { amountMinor: m, currency: t.currency });
           changes.push({ field: 'estimate', before: money(t.estimateMinor), after: money(amount) });
           data.estimateMinor = amount;
+          // The list's "Quote" column (no lines here, so the quote total is the estimate).
+          data.quoteTotalMinor = amount;
         }
       }
       if (parsed.dueDate) {
@@ -509,6 +555,21 @@ export class TicketsService {
       if (!r.ok) throw transitionError(r);
       if (r.requiresNote && !input.note) throw validationFailed([{ path: ['note'], message: "Why can't it be repaired?" }]);
 
+      // Sprint 3 (SG2): pickup signature in the Collect dialog (COLLECTED only; REQUIRED blocks Collect without one).
+      const collecting = target.systemRole === 'COLLECTED';
+      if (input.pickupSignature && !collecting) throw validationFailed([{ path: ['pickupSignature'], message: 'A pickup signature is captured when collecting' }]);
+      let pickup: { staged: StagedUpload; terms: { id: string; number: number } } | null = null;
+      if (collecting) {
+        const mode = (await tx.shopTicketSettings.findFirst({ select: { pickupSignature: true } }))?.pickupSignature as SignatureMode | undefined;
+        if (signatureMissing(mode ?? 'OFF', !!input.pickupSignature)) throw apiError('SIGNATURE_REQUIRED');
+        if (input.pickupSignature) {
+          const terms = await tx.termsVersion.findFirst({ where: { id: input.pickupSignature.termsVersionId }, select: { id: true, number: true } });
+          if (!terms) throw notFound('Terms version not found');
+          const [staged] = await this.attachments.claimStaged(tx, actor, [input.pickupSignature.stagedId], 'SIGNATURE', now);
+          pickup = { staged: staged!, terms };
+        }
+      }
+
       let noteId: string | null = null;
       if (input.note) {
         const note = await tx.ticketNote.create({
@@ -532,6 +593,16 @@ export class TicketsService {
         data: { fromStatusId: t.statusId, toStatusId: target.id, notifyPending: target.notifyCustomer },
         noteId,
       });
+      if (pickup && input.pickupSignature) {
+        await this.attachments.insertSignature(
+          tx,
+          actor,
+          id,
+          AttachmentsService.stagedFile(pickup.staged),
+          { context: 'PICKUP', termsVersionId: pickup.terms.id, termsNumber: pickup.terms.number, signerName: input.pickupSignature.signerName },
+          now,
+        );
+      }
       if (r.closes) {
         await deletePasscodeOnClose(tx, { shopId: actor.shopId, ticketId: id, deviceId: t.deviceId, settingOn: shop.deletePasscodeOnClose });
         await refreshCustomerCounters(tx, [t.customerId]);

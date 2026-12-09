@@ -1,8 +1,18 @@
 {
-  "Ticket list: All open (default sort), page 1 + capped total": ["/api/tickets?view=open"],
-  "Ticket list: Overdue / Ready / Unassigned": ["/api/tickets?view=overdue", "/api/tickets?view=ready", "/api/tickets?view=unassigned"],
-  "Ticket list: Closed (97k rows, total capped)": ["/api/tickets?view=closed"],
-  "Ticket list: All, Created (newest)": ["/api/tickets?view=all&sort=created"],
+  "Ticket list: All open (default sort), page 1 + capped total": [
+    "/api/tickets?view=open"
+  ],
+  "Ticket list: Overdue / Ready / Unassigned": [
+    "/api/tickets?view=overdue",
+    "/api/tickets?view=ready",
+    "/api/tickets?view=unassigned"
+  ],
+  "Ticket list: Closed (97k rows, total capped)": [
+    "/api/tickets?view=closed"
+  ],
+  "Ticket list: All, Created (newest)": [
+    "/api/tickets?view=all&sort=created"
+  ],
   "Ticket list: search (name / phone / IMEI last 6 / number)": [
     "/api/tickets?view=all&q=Sofia%20Thompson",
     "/api/tickets?view=all&q=%2B16460007919",
@@ -20,8 +30,12 @@
     "/api/search?q=350197472782253",
     "/api/search?q=t1201"
   ],
-  "Dashboard": ["/api/dashboard"],
-  "Ticket counts": ["/api/tickets/counts"],
+  "Dashboard": [
+    "/api/dashboard"
+  ],
+  "Ticket counts": [
+    "/api/tickets/counts"
+  ],
   "Ticket detail (open / waiting / closed)": [
     "/api/tickets/perf_t_99901",
     "/api/tickets/perf_t_75002",
@@ -33,5 +47,24 @@
     "/api/tickets/perf_t_75002/timeline",
     "/api/tickets/perf_t_99950/timeline",
     "/api/tickets/perf_t_60010/timeline"
+  ],
+  "Ticket detail incl. lines (Sprint 3: quote summary)": [
+    "/api/tickets/perf_t_99901",
+    "/api/tickets/perf_t_75002",
+    "/api/tickets/perf_t_99950",
+    "/api/tickets/perf_t_60010"
+  ],
+  "Ticket lines + totals (GET items)": [
+    "/api/tickets/perf_t_99901/items",
+    "/api/tickets/perf_t_75002/items",
+    "/api/tickets/perf_t_99950/items",
+    "/api/tickets/perf_t_60010/items"
+  ],
+  "Price list search (5,000 services; B10 p95 < 150 ms)": [
+    "/api/services?q=screen",
+    "/api/services?q=13%20screen%20iphone",
+    "/api/services?q=samsung%20battery",
+    "/api/services?q=model%20120",
+    "/api/services?issueCode=BATTERY"
   ]
 }

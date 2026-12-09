@@ -31,6 +31,8 @@ import {
 } from '@repairos/contracts';
 import type { Prisma, ScopedTx, TicketStatus as StatusRow } from '@repairos/db';
 import { notFound } from '../common/errors';
+import { quoteSummary, ticketItems } from '../quotes/quote-read';
+import type { SignatureContext } from '@repairos/contracts';
 import { toWeek } from '../shop-settings/shop-settings.service';
 import { lockCustomers } from './locks';
 
@@ -344,6 +346,21 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
       tx.ticket.count({ where: { deviceId: t.deviceId, id: { not: id }, createdAt: { lt: t.createdAt } } }),
     ]);
   if (!customer || !deviceRow) throw notFound();
+  // Sprint 3 A: quote panel, photo count, signatures card.
+  const [items, photoCount, signatureRows] = await Promise.all([
+    ticketItems(tx, id),
+    tx.attachment.count({ where: { ticketId: id, kind: 'PHOTO', deletedAt: null } }),
+    tx.attachment.findMany({ where: { ticketId: id, kind: 'SIGNATURE', deletedAt: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+  ]);
+  const quote = await quoteSummary(tx, t, items, now);
+  const sigTerms = new Map(
+    (
+      await tx.termsVersion.findMany({
+        where: { id: { in: signatureRows.map((s) => s.termsVersionId).filter((x): x is string => !!x) } },
+        select: { id: true, number: true },
+      })
+    ).map((v) => [v.id, v.number]),
+  );
   const [device] = await deviceDtos(tx, [deviceRow], shop.prefix);
   const users = await userRefs(tx, [t.assigneeUserId, t.createdByUserId]);
   const erased = customer.erasedAt !== null;
@@ -394,6 +411,16 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
     createdBy: nameRef(users.get(t.createdByUserId ?? '')),
     createdAt: iso(t.createdAt),
     updatedAt: iso(t.updatedAt),
+    pricesIncludeTax: t.pricesIncludeTax,
+    quote,
+    photoCount,
+    signatures: signatureRows.map((s) => ({
+      attachmentId: s.id,
+      context: s.signatureContext as SignatureContext,
+      signerName: s.signerName,
+      termsVersionNumber: s.termsVersionId ? (sigTerms.get(s.termsVersionId) ?? null) : null,
+      createdAt: iso(s.createdAt),
+    })),
   };
 }
 
@@ -440,6 +467,8 @@ export async function ticketListItems(tx: ScopedTx, ids: string[], shop: ShopInf
         createdAt: iso(t.createdAt),
         updatedAt: iso(t.updatedAt),
         closedAt: isoOrNull(t.closedAt),
+        quoteTotal: t.quoteTotalMinor === null ? null : { amountMinor: t.quoteTotalMinor, currency: t.currency },
+        quoteDeclined: t.quoteDeclinedAt !== null,
       };
     });
 }

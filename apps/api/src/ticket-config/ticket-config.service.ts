@@ -21,6 +21,7 @@ import { apiError, notFound, validationFailed } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockStatuses, lockTicketsInStatus } from '../repair/locks';
 import { loadShopInfo, toTicketStatusDto } from '../repair/read';
+import { currentTerms, ensurePrintSettings } from '../print/print-defaults';
 
 const STATUS_AUDIT_FIELDS = ['name', 'category', 'colour', 'notifyCustomer', 'isHidden', 'requiresNote'] as const;
 /** CHECKs a concurrent ticket status change can make the cascaded category update violate (mapped to STATUS_IN_USE). */
@@ -183,7 +184,18 @@ export class TicketConfigService {
     return this.db(actor).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const due = computeDefaultDueAt(now, shop.turnaroundDays, shop.hours, shop.timezone);
+      // Sprint 3: signature section, terms for the customer view, after-check-in print, empty price list.
+      const [settings, print, terms, activeServices] = await Promise.all([
+        tx.shopTicketSettings.findFirst({ select: { intakeSignature: true } }),
+        ensurePrintSettings(tx, shop),
+        currentTerms(tx, shop),
+        tx.service.count({ where: { archivedAt: null } }),
+      ]);
       return {
+        intakeSignature: (settings?.intakeSignature ?? 'OPTIONAL') as 'OFF' | 'OPTIONAL' | 'REQUIRED',
+        currentTerms: { id: terms.id, number: terms.number, body: terms.body },
+        afterCheckInPrint: print.afterCheckIn as 'NONE' | 'RECEIPT' | 'LABEL',
+        priceListEmpty: activeServices === 0,
         serverNow: now.toISOString(),
         country: shop.country,
         currency: shop.currency,

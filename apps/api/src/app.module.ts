@@ -33,6 +33,7 @@ import { StaffController } from './staff/staff.controller';
 import { StaffService } from './staff/staff.service';
 import { TimeclockController, TimeEntriesController, TimesheetsController } from './timeclock/timeclock.controller';
 import { TimeclockService } from './timeclock/timeclock.service';
+import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
@@ -54,6 +55,8 @@ export const CONTROLLERS = [
   TicketExtrasController,
   SearchController,
   DevOutboxController,
+  // Sprint 3 A: pricing, lines & quotes, attachments, printing
+  ...SPRINT3A_CONTROLLERS,
 ];
 
 @Module({})
@@ -90,6 +93,7 @@ export class AppModule {
         TicketsService,
         TicketQueryService,
         SearchService,
+        ...SPRINT3A_PROVIDERS,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

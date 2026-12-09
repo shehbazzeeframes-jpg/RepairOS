@@ -769,7 +769,8 @@ export const EraseCustomerResponse = z.object({
     devices: z.number().int(),
     tickets: z.number().int(),
     consentEvents: z.number().int(),
-    // Sprint 3 (optional until the Sprint 3 API ships)
+    // Sprint 3: files and decisions (phase A) are ALWAYS sent by the API; optional in the schema only until the e2e
+    // mock (e2e/tests/support/sprint2.ts) sends them. Messages and links (phase B) are optional until it ships.
     signaturesDeleted: z.number().int().optional(),
     photosDeleted: z.number().int().optional(),
     photosKept: z.number().int().optional(),

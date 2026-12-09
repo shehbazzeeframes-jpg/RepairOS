@@ -136,43 +136,53 @@ model Verification {
 // ---------- Tenancy ----------
 
 model Shop {
-  id                    String                 @id @default(cuid())
-  name                  String
-  country               CountryCode
-  currency              CurrencyCode
-  locale                String
-  timezone              String
-  pricesIncludeTax      Boolean
+  id                       String                       @id @default(cuid())
+  name                     String
+  country                  CountryCode
+  currency                 CurrencyCode
+  locale                   String
+  timezone                 String
+  pricesIncludeTax         Boolean
   /// E.164, normalised by the API with the shop's country as default region.
-  phone                 String?
-  addressLine1          String?
-  addressLine2          String?
-  city                  String?
-  region                String?
-  postcode              String?
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
-  locations             Location[]
-  memberships           Membership[]
-  taxRates              TaxRate[]
-  auditLogs             AuditLog[]
-  activeSessions        Session[]
-  invitations           Invitation[]
-  businessHours         BusinessHours[]
-  timeEntries           TimeEntry[]
-  customers             Customer[]
-  customerPhones        CustomerPhone[]
-  customerConsentEvents CustomerConsentEvent[]
-  devices               Device[]
-  ticketStatuses        TicketStatus[]
-  ticketSettings        ShopTicketSettings?
-  tickets               Ticket[]
-  ticketIssues          TicketIssue[]
-  ticketChecklistItems  TicketChecklistItem[]
-  ticketAccessories     TicketAccessory[]
-  ticketNotes           TicketNote[]
-  ticketEvents          TicketEvent[]
-  ticketIdempotencyKeys TicketIdempotencyKey[]
+  phone                    String?
+  addressLine1             String?
+  addressLine2             String?
+  city                     String?
+  region                   String?
+  postcode                 String?
+  createdAt                DateTime                     @default(now())
+  updatedAt                DateTime                     @updatedAt
+  locations                Location[]
+  memberships              Membership[]
+  taxRates                 TaxRate[]
+  auditLogs                AuditLog[]
+  activeSessions           Session[]
+  invitations              Invitation[]
+  businessHours            BusinessHours[]
+  timeEntries              TimeEntry[]
+  customers                Customer[]
+  customerPhones           CustomerPhone[]
+  customerConsentEvents    CustomerConsentEvent[]
+  devices                  Device[]
+  ticketStatuses           TicketStatus[]
+  ticketSettings           ShopTicketSettings?
+  tickets                  Ticket[]
+  ticketIssues             TicketIssue[]
+  ticketChecklistItems     TicketChecklistItem[]
+  ticketAccessories        TicketAccessory[]
+  ticketNotes              TicketNote[]
+  ticketEvents             TicketEvent[]
+  ticketIdempotencyKeys    TicketIdempotencyKey[]
+  // Sprint 3 B: messaging/public
+  messagingSettings        ShopMessagingSettings?
+  messagingAccounts        MessagingAccount[]
+  notificationTemplates    NotificationTemplate[]
+  whatsappTemplates        ShopWhatsAppTemplateStatus[]
+  messages                 Message[]
+  smsUsageMonths           SmsUsageMonth[]
+  publicTicketLinks        PublicTicketLink[]
+  notificationOutbox       NotificationOutbox[]
+  ticketNotificationStates TicketNotificationState[]
 
   @@map("shops")
 }
@@ -361,6 +371,7 @@ enum ConsentChannel {
 
 enum ConsentPurpose {
   MARKETING
+  SERVICE
 }
 
 enum ConsentState {
@@ -374,6 +385,9 @@ enum ConsentSource {
   ONLINE_FORM
   IMPORT
   CUSTOMER_REQUEST
+  INBOUND_KEYWORD
+  EMAIL_UNSUBSCRIBE
+  EMAIL_COMPLAINT
 }
 
 enum DeviceType {
@@ -445,6 +459,10 @@ enum TicketEventType {
   item_added
   item_removed
   payment_recorded
+  // Sprint 3 B (messaging/public)
+  message_received
+  public_link_shared
+  public_link_revoked
 }
 
 /// A shop's customer (person or business). Never hard-deleted: archived (`archivedAt`) or erased (`erasedAt`;
@@ -486,6 +504,8 @@ model Customer {
   openTicketCount       Int             @default(0)
   archivedAt            DateTime?
   erasedAt              DateTime?
+  /// Sprint 3 B (§6.6.4): a Resend bounce marks the email unusable for service messages until it changes.
+  emailBouncedAt        DateTime?
   /// Optimistic concurrency (STALE_RECORD).
   version               Int             @default(1)
   createdByUserId       String?
@@ -499,6 +519,9 @@ model Customer {
   consentEvents CustomerConsentEvent[]
   devices       Device[]
   tickets       Ticket[]
+  // Sprint 3 B: messaging/public
+  messages      Message[]
+  optOutLinks   PublicTicketLink[]
 
   @@unique([shopId, id])
   // Duplicate check (CU2) and email lookups: WHERE "shopId" = $1 AND "email" = $2.
@@ -705,12 +728,17 @@ model Ticket {
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
-  issues          TicketIssue[]
-  checklistItems  TicketChecklistItem[]
-  accessories     TicketAccessory[]
-  notes           TicketNote[]
-  events          TicketEvent[]
-  idempotencyKeys TicketIdempotencyKey[]
+  issues            TicketIssue[]
+  checklistItems    TicketChecklistItem[]
+  accessories       TicketAccessory[]
+  notes             TicketNote[]
+  events            TicketEvent[]
+  idempotencyKeys   TicketIdempotencyKey[]
+  // Sprint 3 B: messaging/public
+  messages          Message[]
+  publicLinks       PublicTicketLink[]
+  notificationState TicketNotificationState?
+  outboxRows        NotificationOutbox[]
 
   @@unique([shopId, id])
   // Ticket number search / "jump to T-1042": WHERE "shopId" = $1 AND "number" = $2. Also gapless uniqueness.
@@ -854,4 +882,294 @@ model TicketIdempotencyKey {
 
   @@unique([shopId, userId, key])
   @@map("ticket_idempotency_keys")
+}
+
+// =====================================================================================================
+// Sprint 3 B: messaging/public (story §6, §7; migration 20261211090000_sprint3_messaging_public)
+//
+// Customer notifications, provider webhooks and the public status page. Status/channel columns are text + CHECK
+// (leakproof under RLS, like tickets.statusCategory). Lock order: packages/db/README.md "Lock order", levels 7-10.
+// Platform tables: WhatsAppTemplateLibrary (global, read-only seed) and ProviderWebhookEvent (RLS on with no app
+// policy: reached only through SECURITY DEFINER functions).
+// =====================================================================================================
+
+/// Settings → Notifications (one row per shop; created by `ensureMessagingDefaults`, backfilled by the migration).
+/// `smsMonthlyAllowance` null = the plan allowance from configuration (SMS_SEGMENTS_PLAN / SMS_SEGMENTS_TRIAL).
+model ShopMessagingSettings {
+  id                   String   @id @default(cuid())
+  shopId               String   @unique
+  shop                 Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  autoUpdatesEnabled   Boolean  @default(true)
+  quietHoursEnabled    Boolean  @default(true)
+  /// "HH:mm" shop-local (CHECK).
+  quietStart           String   @default("21:00")
+  quietEnd             String   @default("08:00")
+  smsMonthlyAllowance  Int?
+  smsOverflowAllowance Int      @default(50)
+  replyToEmail         String?
+  /// OFF | CLICK_TO_CHAT | API (CHECK). PK default CLICK_TO_CHAT, US/GB OFF.
+  whatsappMode         String   @default("OFF")
+  version              Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("shop_messaging_settings")
+}
+
+/// A shop's Twilio subaccount sender per channel (B24). `webhookKey` (random 128-bit, base64url) is the only shop
+/// reference in webhook URLs; the auth token is AES-256-GCM (FIELD_ENCRYPTION_KEY, AAD "messaging:{shopId}:{id}").
+model MessagingAccount {
+  id                  String   @id @default(cuid())
+  shopId              String
+  shop                Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  provider            String   @default("TWILIO")
+  /// SMS | WHATSAPP (CHECK)
+  channel             String
+  /// PENDING | ACTIVE | SUSPENDED | DISABLED (CHECK)
+  status              String   @default("PENDING")
+  subaccountSid       String?
+  authTokenEnc        Bytes?
+  authTokenIv         Bytes?
+  authTokenTag        Bytes?
+  authTokenKeyVersion Int?
+  fromNumber          String?
+  whatsappSenderId    String?
+  webhookKey          String   @unique
+  /// Assisted-setup request details (business name, contact, volume); never secrets.
+  businessDetails     Json     @default("{}")
+  requestedByUserId   String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([shopId, id])
+  @@index([shopId, channel])
+  @@map("messaging_accounts")
+}
+
+/// Shop-edited (or seeded default) template text per key × channel (§6.5). key = status:{statusId} | quote_ready |
+/// general_update. A missing row renders the built-in default.
+model NotificationTemplate {
+  id                   String   @id @default(cuid())
+  shopId               String
+  shop                 Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  key                  String
+  /// SMS | WHATSAPP | EMAIL (CHECK)
+  channel              String
+  subject              String?
+  body                 String
+  whatsappTemplateName String?
+  isDefault            Boolean  @default(true)
+  updatedByUserId      String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([shopId, key, channel])
+  @@map("notification_templates")
+}
+
+/// RepairOS's fixed Meta UTILITY template library (B23). Platform table (no shopId), seeded by the migration.
+model WhatsAppTemplateLibrary {
+  name           String   @id
+  language       String   @default("en")
+  category       String   @default("UTILITY")
+  bodyText       String
+  /// Ordered template variables mapped to {{1}}, {{2}}, …
+  params         Json
+  buttonUrlParam String?
+  createdAt      DateTime @default(now())
+
+  @@map("whatsapp_template_library")
+}
+
+/// Approval state of each library template for a shop's WhatsApp sender (synced daily / on webhook).
+model ShopWhatsAppTemplateStatus {
+  id                  String   @id @default(cuid())
+  shopId              String
+  shop                Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name                String
+  providerTemplateSid String?
+  /// PENDING | APPROVED | REJECTED | PAUSED (CHECK)
+  state               String   @default("PENDING")
+  checkedAt           DateTime @default(now())
+
+  @@unique([shopId, name])
+  @@map("shop_whatsapp_template_statuses")
+}
+
+/// One customer message, outbound or inbound (§6.6, §6.12). Bodies/addresses become "[erased]" on customer erase.
+model Message {
+  id                  String    @id @default(cuid())
+  shopId              String
+  shop                Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  ticketId            String?
+  ticket              Ticket?   @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
+  customerId          String?
+  customer            Customer? @relation(fields: [shopId, customerId], references: [shopId, id], onDelete: Cascade)
+  /// OUTBOUND | INBOUND (CHECK)
+  direction           String
+  /// SMS | WHATSAPP | EMAIL (CHECK)
+  channel             String
+  /// STATUS | QUOTE | MANUAL | KEYWORD_REPLY (CHECK); null for inbound.
+  trigger             String?
+  /// AUTOMATIC | MANUAL (click-to-chat / SMS-app task).
+  delivery            String    @default("AUTOMATIC")
+  templateKey         String?
+  /// Manual custom text (rendered at send time like a template; null for template sends).
+  customBody          String?
+  statusId            String?
+  /// The notification_outbox row that planned it: at most one message per ticket event (idempotent consumer).
+  sourceEventId       String?   @unique
+  quoteRevisionId     String?
+  to                  String?
+  from                String?
+  body                String?
+  subject             String?
+  segments            Int?
+  /// GSM7 | UCS2
+  encoding            String?
+  /// Lifecycle (contracts MessageStatus; CHECK).
+  status              String
+  skipReason          String?
+  blockedReasons      Json      @default("[]")
+  scheduledFor        DateTime?
+  /// WhatsApp API outside the 24 h window: the mapped approved template is sent.
+  useApprovedTemplate Boolean   @default(false)
+  /// Manual sends: 'now' | 'quiet_end'.
+  sendAt              String?
+  provider            String?
+  providerMessageId   String?
+  errorCode           String?
+  errorMessage        String?
+  fallbackOfMessageId String?
+  quietHoursOverride  Boolean   @default(false)
+  overQuota           Boolean   @default(false)
+  /// SMS segments charged to the month's allowance / overflow (refunded when the provider rejects the send).
+  segmentsCharged     Int       @default(0)
+  overflowCharged     Int       @default(0)
+  usageMonth          String?
+  /// Worker claim of a QUEUED message, set right before the provider call (at-most-once sending).
+  sendStartedAt       DateTime?
+  attempts            Int       @default(0)
+  nextAttemptAt       DateTime?
+  hasMedia            Boolean   @default(false)
+  sharedNumberCount   Int       @default(0)
+  sentByUserId        String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  sentAt              DateTime?
+  deliveredAt         DateTime?
+  failedAt            DateTime?
+
+  @@unique([shopId, id])
+  @@unique([provider, providerMessageId])
+  @@index([shopId, ticketId, createdAt])
+  @@index([shopId, status, scheduledFor])
+  @@index([shopId, createdAt])
+  @@index([shopId, from, createdAt])
+  @@index([shopId, customerId, createdAt])
+  @@map("messages")
+}
+
+/// SMS segments used per calendar month (shop tz). Incremented under a row lock in the transaction that marks a
+/// message QUEUED, so concurrent workers cannot overspend.
+model SmsUsageMonth {
+  id               String    @id @default(cuid())
+  shopId           String
+  shop             Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  /// "2026-12"
+  month            String
+  segments         Int       @default(0)
+  overflowSegments Int       @default(0)
+  /// 80 % / 100 % owner notices (once each per month).
+  warnedAt         DateTime?
+  usedUpAt         DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([shopId, month])
+  @@map("sms_usage_months")
+}
+
+/// Provider webhook idempotency (platform table, SEC3.3): one row per (provider, eventId). A status callback that
+/// arrives before the provider message id is stored keeps its status in `payload` until re-applied.
+model ProviderWebhookEvent {
+  id                String    @id @default(cuid())
+  provider          String
+  eventId           String
+  shopId            String?
+  providerMessageId String?
+  /// Status-only payload (never phone numbers or text).
+  payload           Json?
+  receivedAt        DateTime  @default(now())
+  processedAt       DateTime?
+
+  @@unique([provider, eventId])
+  @@index([provider, providerMessageId])
+  @@map("provider_webhook_events")
+}
+
+/// Public link tokens (B31, SEC1): `purpose` STATUS (per ticket, one active) or EMAIL_OPT_OUT (per customer, one
+/// active). Only SHA-256(token) is looked up; the encrypted token rebuilds the link for messages and receipts.
+model PublicTicketLink {
+  id              String    @id @default(cuid())
+  shopId          String
+  shop            Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  /// STATUS | EMAIL_OPT_OUT (CHECK)
+  purpose         String    @default("STATUS")
+  ticketId        String?
+  ticket          Ticket?   @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
+  customerId      String?
+  customer        Customer? @relation(fields: [shopId, customerId], references: [shopId, id], onDelete: Cascade)
+  tokenHash       String    @unique
+  tokenEnc        Bytes
+  tokenIv         Bytes
+  tokenTag        Bytes
+  tokenKeyVersion Int
+  createdAt       DateTime  @default(now())
+  revokedAt       DateTime?
+  lastViewedAt    DateTime?
+  viewCount       Int       @default(0)
+
+  // Partial unique (raw SQL): one active STATUS link per ticket, one active EMAIL_OPT_OUT link per customer.
+  @@index([shopId, ticketId])
+  @@index([shopId, customerId])
+  @@map("public_ticket_links")
+}
+
+/// Transactional outbox of ticket events that may notify the customer. Filled by the AFTER INSERT trigger on
+/// ticket_events (same transaction as the ticket write), consumed by the worker exactly once (`processedAt`).
+/// Events written before the migration are never copied (B33: Sprint 2 history never notifies).
+model NotificationOutbox {
+  id            String    @id @default(cuid())
+  shopId        String
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  ticketEventId String    @unique
+  ticketId      String
+  ticket        Ticket    @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
+  /// ticket_events.type (created | status_changed | cancelled | reopened | approval_requested)
+  type          String
+  data          Json      @default("{}")
+  actorUserId   String?
+  createdAt     DateTime  @default(now())
+  processedAt   DateTime?
+  attempts      Int       @default(0)
+  lastError     String?
+
+  @@index([processedAt, createdAt])
+  @@map("notification_outbox")
+}
+
+/// Per-ticket messaging flags (NT3 mute, "New reply", "Message failed"), kept out of `tickets` so the Sprint 2 ticket
+/// writes are unchanged; a missing row = all false.
+model TicketNotificationState {
+  ticketId          String   @id
+  shopId            String
+  shop              Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  ticket            Ticket   @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
+  muted             Boolean  @default(false)
+  hasUnreadReply    Boolean  @default(false)
+  lastMessageFailed Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  @@unique([shopId, ticketId])
+  @@map("ticket_notification_states")
 }

@@ -23,3 +23,5 @@ export * from './due-dates';
 export * from './tickets';
 export * from './dashboard';
 export * from './search';
+// Sprint 3
+export * from './tax-engine';

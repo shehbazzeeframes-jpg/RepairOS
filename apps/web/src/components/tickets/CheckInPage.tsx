@@ -78,7 +78,7 @@ import {
   type ChecklistItemKey,
   type ChecklistResult,
   type ConsentChannel,
-  type ConsentSource,
+  type StaffConsentSource,
   type CustomerListItem,
   type Device,
   type DeviceLookupMatch,
@@ -153,7 +153,7 @@ type ModelItem = {
 };
 
 const CONSENT_CHANNELS: ConsentChannel[] = ['SMS', 'EMAIL', 'WHATSAPP'];
-const GRANT_SOURCES: ConsentSource[] = ['IN_STORE_VERBAL', 'IN_STORE_SIGNED', 'ONLINE_FORM'];
+const GRANT_SOURCES: StaffConsentSource[] = ['IN_STORE_VERBAL', 'IN_STORE_SIGNED', 'ONLINE_FORM'];
 const CURRENCY_PREFIX = { GBP: '£', USD: '$', PKR: 'Rs' } as const;
 
 const byLastTicket = (a: Device, b: Device) =>
@@ -1091,7 +1091,7 @@ function CheckInForm({
                     label="How was consent given?"
                     value={nc.consentSource}
                     onChange={(v) =>
-                      v && set({ newCustomer: { ...nc, consentSource: v as ConsentSource } })
+                      v && set({ newCustomer: { ...nc, consentSource: v as StaffConsentSource } })
                     }
                     options={GRANT_SOURCES.map((s) => ({
                       value: s,

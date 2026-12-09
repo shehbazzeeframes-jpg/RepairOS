@@ -19,7 +19,7 @@ import {
   type ChecklistItemKey,
   type ChecklistResult,
   type ConsentChannel,
-  type ConsentSource,
+  type StaffConsentSource,
   type CountryCode,
   type CreateTicketInput,
   type CurrencyCode,
@@ -54,7 +54,7 @@ export interface NewCustomerDraft {
   phone: string;
   email: string;
   consents: Record<ConsentChannel, boolean>;
-  consentSource: ConsentSource;
+  consentSource: StaffConsentSource;
 }
 
 export interface LockDraft {

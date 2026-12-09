@@ -19,14 +19,14 @@ import {
   showTcpaWarning,
   type ConsentChangeInput,
   type ConsentChannel,
-  type ConsentSource,
+  type StaffConsentSource,
   type ConsentSummary,
   type CountryCode,
 } from '@repairos/contracts';
 
 export const CONSENT_CHANNELS: ConsentChannel[] = ['SMS', 'EMAIL', 'WHATSAPP'];
 /** Sources a person can pick (IMPORT is system-only). */
-export const GRANT_SOURCES: ConsentSource[] = [
+export const GRANT_SOURCES: StaffConsentSource[] = [
   'IN_STORE_VERBAL',
   'IN_STORE_SIGNED',
   'ONLINE_FORM',
@@ -35,7 +35,7 @@ export const GRANT_SOURCES: ConsentSource[] = [
 
 export interface ConsentChoice {
   on: boolean;
-  source: ConsentSource | '';
+  source: StaffConsentSource | '';
   note: string;
 }
 export type ConsentValue = Record<ConsentChannel, ConsentChoice>;
@@ -116,7 +116,7 @@ export function ConsentEditor({
                   label="How was consent given?"
                   isRequired
                   value={v.source || undefined}
-                  onChange={(s) => s && set({ source: s as ConsentSource })}
+                  onChange={(s) => s && set({ source: s as StaffConsentSource })}
                   options={GRANT_SOURCES.filter((s) => s !== 'CUSTOMER_REQUEST').map((s) => ({
                     value: s,
                     label: CONSENT_SOURCE_LABELS[s],

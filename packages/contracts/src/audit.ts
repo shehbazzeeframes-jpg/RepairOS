@@ -61,8 +61,51 @@ export const SPRINT2_AUDIT_ACTIONS = [
   'shop.ticket_settings_updated',
 ] as const;
 
-/** Every audit action (Sprint 1 then Sprint 2). */
-export const AUDIT_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS] as const;
+/**
+ * The 19 Sprint 3 audit actions (story "Cross-cutting contract/data changes"). No free text and no personal data in
+ * payloads (A11-b): reason CODES only, amounts in minor units, ids.
+ * - `service.created`: after `{ name, priceMinor, taxClass }`; `service.updated`: changed of `{ name, priceMinor,
+ *   taxClass, taxRateId, deviceType, brand, model, code, warrantyDays, durationMinutes, issueCode }` before/after;
+ *   `service.archived` / `service.restored`: `{ archivedAt }`.
+ * - `pricelist.imported` (entity Shop): after `{ created, updated, unchanged, skipped }` (counts).
+ * - `product.created`: after `{ name, sku, priceMinor, costMinor, taxClass }`; `product.updated`: changed of
+ *   `{ name, sku, priceMinor, costMinor, taxClass }`; `product.archived` / `product.restored`: `{ archivedAt }`.
+ * - `ticket_item.price_overridden`: after `{ ticketId, itemId, reason }`, before/after `{ unitPriceMinor }`.
+ * - `ticket_item.discounted`: after `{ ticketId, itemId, reason, discountPercentBp }`, before/after `{ discountMinor }`.
+ * - `quote.decision_recorded` (entity Ticket): after `{ revisionId, revisionNumber, decision, channel }`.
+ * - `attachment.deleted`: after `{ ticketId, kind, reason }` (reason code; never a file name or caption).
+ * - `shop.logo_updated` (entity Shop): after `{ logoAttachmentId }` (null = removed).
+ * - `shop.print_settings_updated` (entity Shop): changed print settings before/after (tax IDs included; they are
+ *   business identifiers, not personal data).
+ * - `terms.published` (entity Shop): after `{ termsVersionId, number }` (never the body).
+ * - `notification_template.updated`: after `{ key, channel, reset }` (never the body).
+ * - `shop.messaging_settings_updated` (entity Shop): changed messaging settings before/after.
+ * - `public_link.revoked` (entity Ticket): after `{ reason: 'staff_reset' | 'customer_erased' }`.
+ */
+export const SPRINT3_AUDIT_ACTIONS = [
+  'service.created',
+  'service.updated',
+  'service.archived',
+  'service.restored',
+  'pricelist.imported',
+  'product.created',
+  'product.updated',
+  'product.archived',
+  'product.restored',
+  'ticket_item.price_overridden',
+  'ticket_item.discounted',
+  'quote.decision_recorded',
+  'attachment.deleted',
+  'shop.logo_updated',
+  'shop.print_settings_updated',
+  'terms.published',
+  'notification_template.updated',
+  'shop.messaging_settings_updated',
+  'public_link.revoked',
+] as const;
+
+/** Every audit action (Sprint 1, Sprint 2, then Sprint 3). */
+export const AUDIT_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3_AUDIT_ACTIONS] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
 export type AuditAction = z.infer<typeof AuditAction>;
@@ -77,6 +120,12 @@ export const AuditEntityType = z.enum([
   'Device',
   'Ticket',
   'TicketStatus',
+  // Sprint 3
+  'Service',
+  'Product',
+  'TicketItem',
+  'Attachment',
+  'NotificationTemplate',
 ]);
 export type AuditEntityType = z.infer<typeof AuditEntityType>;
 
@@ -89,6 +138,9 @@ export const AuditActionGroup = z.enum([
   'customers',
   'tickets',
   'ticket_settings',
+  // Sprint 3
+  'pricing',
+  'notifications',
 ]);
 export type AuditActionGroup = z.infer<typeof AuditActionGroup>;
 
@@ -101,6 +153,8 @@ export const AUDIT_ACTION_GROUP_LABELS: Record<AuditActionGroup, string> = {
   customers: 'Customers & privacy',
   tickets: 'Tickets',
   ticket_settings: 'Ticket settings',
+  pricing: 'Price list & pricing',
+  notifications: 'Notifications',
 };
 
 export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: AuditActionGroup; entityType: AuditEntityType }> = {
@@ -138,6 +192,25 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'ticket_status.updated': { label: 'Edited ticket status', group: 'ticket_settings', entityType: 'TicketStatus' },
   'ticket_status.reordered': { label: 'Reordered ticket statuses', group: 'ticket_settings', entityType: 'Shop' },
   'shop.ticket_settings_updated': { label: 'Changed ticket settings', group: 'ticket_settings', entityType: 'Shop' },
+  'service.created': { label: 'Added service', group: 'pricing', entityType: 'Service' },
+  'service.updated': { label: 'Edited service', group: 'pricing', entityType: 'Service' },
+  'service.archived': { label: 'Archived service', group: 'pricing', entityType: 'Service' },
+  'service.restored': { label: 'Restored service', group: 'pricing', entityType: 'Service' },
+  'pricelist.imported': { label: 'Imported price list', group: 'pricing', entityType: 'Shop' },
+  'product.created': { label: 'Added part', group: 'pricing', entityType: 'Product' },
+  'product.updated': { label: 'Edited part', group: 'pricing', entityType: 'Product' },
+  'product.archived': { label: 'Archived part', group: 'pricing', entityType: 'Product' },
+  'product.restored': { label: 'Restored part', group: 'pricing', entityType: 'Product' },
+  'ticket_item.price_overridden': { label: 'Changed a line price', group: 'pricing', entityType: 'TicketItem' },
+  'ticket_item.discounted': { label: 'Discounted a line', group: 'pricing', entityType: 'TicketItem' },
+  'quote.decision_recorded': { label: 'Recorded quote decision', group: 'tickets', entityType: 'Ticket' },
+  'attachment.deleted': { label: 'Deleted photo', group: 'tickets', entityType: 'Attachment' },
+  'shop.logo_updated': { label: 'Changed logo', group: 'shop_settings', entityType: 'Shop' },
+  'shop.print_settings_updated': { label: 'Changed receipt & printing settings', group: 'shop_settings', entityType: 'Shop' },
+  'terms.published': { label: 'Published terms & conditions', group: 'shop_settings', entityType: 'Shop' },
+  'notification_template.updated': { label: 'Edited message template', group: 'notifications', entityType: 'NotificationTemplate' },
+  'shop.messaging_settings_updated': { label: 'Changed notification settings', group: 'notifications', entityType: 'Shop' },
+  'public_link.revoked': { label: 'Reset status link', group: 'customers', entityType: 'Ticket' },
 };
 
 export function auditActionsInGroup(group: AuditActionGroup): AuditAction[] {

@@ -28,15 +28,16 @@ export function formatTicketNumber(prefix: string, n: number): string {
 }
 
 /**
- * Parses a search query as a ticket number (TK4.2): "T-1042", "t1042", "#1042", "1042", " T 1042 " → 1042.
- * When `prefix` is given, any letters typed must equal the prefix's letters (case-insensitive, dashes/spaces ignored),
- * so "X-1042" is not a number in a "T-" shop. Null when the query isn't a ticket number.
+ * Parses a search query or scanned label as a ticket number (TK4.2; Sprint 3 PR3.1, B18/B19, design review R11):
+ * "T-1042", "t1042", "#1042", "1042", " T 1042 ", "R-1042" → 1042. ANY prefix of 0–5 letters (dashes/spaces ignored)
+ * is accepted, whatever the shop's prefix is now, so labels printed before a prefix change still resolve. 6+ letters,
+ * phone numbers, words and 0 → null. `_prefix` is kept for call-site compatibility and no longer restricts.
  */
-export function parseTicketNumberQuery(q: string, prefix?: string | null): number | null {
+export function parseTicketNumberQuery(q: string, _prefix?: string | null): number | null {
   const m = /^\s*#?\s*([A-Za-z][A-Za-z\s-]*?)?[\s-]*(\d{1,9})\s*$/.exec(q);
   if (!m) return null;
-  const letters = (m[1] ?? '').replace(/[\s-]/g, '').toUpperCase();
-  if (letters && prefix !== undefined && prefix !== null && letters !== prefix.replace(/[\s-]/g, '').toUpperCase()) return null;
+  const letters = (m[1] ?? '').replace(/[\s-]/g, '');
+  if (letters.length > 5) return null;
   const n = Number(m[2]);
   return n >= 1 && n <= MAX_TICKET_NUMBER ? n : null;
 }
@@ -101,5 +102,14 @@ export const CheckInContext = z.object({
   defaultTurnaroundDays: z.number().int(),
   numberPrefix: z.string(),
   defaultDue: z.object({ dueAt: IsoDateTime, date: z.string(), dueHasTime: z.literal(false) }),
+  // Sprint 3 (optional until the Sprint 3 API ships; then always present)
+  /** Signature section: OFF hides it, REQUIRED blocks Create without one (SG1). */
+  intakeSignature: z.enum(['OFF', 'OPTIONAL', 'REQUIRED']).optional(),
+  /** Terms shown on the customer view; its id is sent back as `intakeSignature.termsVersionId`. */
+  currentTerms: z.object({ id: z.string(), number: z.number().int(), body: z.string() }).nullable().optional(),
+  /** "After check-in, open" (B35); default NONE. */
+  afterCheckInPrint: z.enum(['NONE', 'RECEIPT', 'LABEL']).optional(),
+  /** Quote section: the picker needs `pricelist` to say "Your price list is empty". */
+  priceListEmpty: z.boolean().optional(),
 });
 export type CheckInContext = z.infer<typeof CheckInContext>;

@@ -29,6 +29,10 @@ export const PERMISSIONS = [
    * Edit ticket details (issues, checklist, accessories, estimate, due, priority), add/edit own notes, change status
    * WITHIN the open/waiting/ready categories, assign/reassign/take. Changing a ticket's device or customer also
    * needs `customers.manage`.
+   * Sprint 3: add/remove lines and change quantity/description **at list price**, add custom lines (B4), turn an
+   * estimate into a line, send a quote, record a phone/in-person decision, upload photos, change photo visibility,
+   * delete OWN photo within 10 minutes, capture a signature after check-in, Send update, retry/dismiss messages,
+   * mute updates for a ticket. Price overrides and discounts additionally need `pos.discount`.
    */
   'tickets.edit',
   /**
@@ -45,15 +49,24 @@ export const PERMISSIONS = [
   'customers.manage',
   /** GDPR export (JSON) and erase/anonymise. */
   'customers.export_delete',
+  /** Settings → Price list: create/edit/archive/restore services, CSV import/export (Sprint 3, B2). */
   'pricelist.manage',
+  /** Settings → Notifications: channels, templates, quiet hours, usage, shop message log, unmatched inbound (Sprint 3). */
   'notifications.manage',
+  /** Parts in pickers and lists (name, SKU, price; never cost). Sprint 3: minimal `Product` records. */
   'inventory.view',
+  /** See part cost (price list, part form, line margin hint). */
   'inventory.view_cost',
+  /** Sprint 3: create/edit/archive/restore the minimal part (`Product`, kind PART) records; Sprint 4 adds stock. */
   'inventory.manage',
   'inventory.adjust',
   'inventory.use_parts',
   'purchasing.manage',
   'pos.sell',
+  /**
+   * Sprint 3 (B3): override a ticket line's unit price and give a line discount (with a reason, audited).
+   * Sprint 5 adds POS/ticket-level discounts.
+   */
   'pos.discount',
   'pos.refund',
   'register.operate',
@@ -91,6 +104,16 @@ export const SPRINT2_ENFORCED_PERMISSIONS = [
   'customers.export_delete',
   'statuses.manage',
   'settings.manage',
+] as const satisfies readonly Permission[];
+
+/** Keys whose routes/screens are enforced from Sprint 3 (story §0, B1). No new keys, no grant changes. */
+export const SPRINT3_ENFORCED_PERMISSIONS = [
+  'pricelist.manage',
+  'notifications.manage',
+  'pos.discount',
+  'inventory.view',
+  'inventory.view_cost',
+  'inventory.manage',
 ] as const satisfies readonly Permission[];
 
 const MANAGER: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'shop.delete');

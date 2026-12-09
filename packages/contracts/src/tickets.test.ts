@@ -40,9 +40,12 @@ describe('ticket numbers (TK4, A4)', () => {
   ])('parses %s', (q, n) => {
     expect(parseTicketNumberQuery(q, 'T-')).toBe(n);
   });
-  it('rejects other prefixes, phones, words and zero', () => {
-    expect(parseTicketNumberQuery('X-1042', 'T-')).toBeNull();
-    expect(parseTicketNumberQuery('X-1042')).toBe(1042); // no prefix given: any letters
+  it('accepts any 0–5 letter prefix (old labels after a prefix change, R11); rejects phones, words and zero', () => {
+    expect(parseTicketNumberQuery('X-1042', 'T-')).toBe(1042);
+    expect(parseTicketNumberQuery('X-1042')).toBe(1042);
+    expect(parseTicketNumberQuery('ABCDE-7', 'T-')).toBe(7);
+    expect(parseTicketNumberQuery('ABCDEF-7', 'T-')).toBeNull();
+    expect(parseTicketNumberQuery('1042', '')).toBe(1042);
     expect(parseTicketNumberQuery('0300 1234567', 'T-')).toBeNull();
     expect(parseTicketNumberQuery('+923001234567', 'T-')).toBeNull();
     expect(parseTicketNumberQuery('ali', 'T-')).toBeNull();
@@ -238,11 +241,18 @@ describe('list views and queries (TL1)', () => {
 
 describe('timeline union', () => {
   const base = { id: 'e1', createdAt: '2026-11-25T10:00:00.000Z', actor: null };
-  it('parses known types and the reserved photo kind', () => {
+  it('parses known types and the Sprint 3 photo batch (the Sprint 2 reserved shape was never written)', () => {
     expect(TicketTimelineItem.safeParse({ ...base, type: 'passcode_deleted', data: { reason: 'closed' } }).success).toBe(true);
     expect(
-      TicketTimelineItem.safeParse({ ...base, type: 'attachment_added', data: { attachmentId: 'a', kind: 'photo', fileName: null, thumbnailUrl: null } }).success,
+      TicketTimelineItem.safeParse({
+        ...base,
+        type: 'attachment_added',
+        data: { count: 1, photos: [{ attachmentId: 'a', kind: 'PHOTO', visibility: 'CUSTOMER', thumb: null, deleted: false }] },
+      }).success,
     ).toBe(true);
+    expect(
+      TicketTimelineItem.safeParse({ ...base, type: 'attachment_added', data: { attachmentId: 'a', kind: 'photo', fileName: null, thumbnailUrl: null } }).success,
+    ).toBe(false);
     expect(TicketTimelineItem.safeParse({ ...base, type: 'payment_recorded', data: { amountMinor: 100 } }).success).toBe(true);
     expect(TicketTimelineItem.safeParse({ ...base, type: 'fields_changed', data: { changes: [] } }).success).toBe(false);
     expect(TicketTimelineItem.safeParse({ ...base, type: 'teleported', data: {} }).success).toBe(false);

@@ -58,6 +58,11 @@ export const ENTITY_LABELS: Record<AuditEntityType, string> = {
   Device: 'Device',
   Ticket: 'Ticket',
   TicketStatus: 'Ticket status',
+  Service: 'Service',
+  Product: 'Part',
+  TicketItem: 'Ticket line',
+  Attachment: 'Photo',
+  NotificationTemplate: 'Message template',
 };
 
 export function fieldLabel(key: string): string {

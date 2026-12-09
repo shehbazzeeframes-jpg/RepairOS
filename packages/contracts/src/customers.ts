@@ -105,21 +105,44 @@ export const CONSENT_CHANNEL_LABELS: Record<ConsentChannel, string> = {
   WHATSAPP: 'Marketing by WhatsApp',
 };
 
-/** Only MARKETING in Sprint 2; the enum is ready for more purposes. */
-export const ConsentPurpose = z.enum(['MARKETING']);
+/**
+ * MARKETING (Sprint 2, editable by staff) and SERVICE (Sprint 3: history of the per-channel service opt-out flags,
+ * appended by STOP/START keywords, email unsubscribe/complaints and staff changes on the customer form; never sent
+ * through `ConsentChangeInput`).
+ */
+export const ConsentPurpose = z.enum(['MARKETING', 'SERVICE']);
 export type ConsentPurpose = z.infer<typeof ConsentPurpose>;
 
 export const ConsentState = z.enum(['GRANTED', 'WITHDRAWN']);
 export type ConsentState = z.infer<typeof ConsentState>;
 
-export const ConsentSource = z.enum(['IN_STORE_VERBAL', 'IN_STORE_SIGNED', 'ONLINE_FORM', 'IMPORT', 'CUSTOMER_REQUEST']);
+/**
+ * Sprint 3 adds system sources: INBOUND_KEYWORD (SMS/WhatsApp STOP/START), EMAIL_UNSUBSCRIBE (one-click link,
+ * RFC 8058) and EMAIL_COMPLAINT (provider spam complaint). Those events have `recordedBy: null`.
+ */
+export const ConsentSource = z.enum([
+  'IN_STORE_VERBAL',
+  'IN_STORE_SIGNED',
+  'ONLINE_FORM',
+  'IMPORT',
+  'CUSTOMER_REQUEST',
+  'INBOUND_KEYWORD',
+  'EMAIL_UNSUBSCRIBE',
+  'EMAIL_COMPLAINT',
+]);
 export type ConsentSource = z.infer<typeof ConsentSource>;
+/** Sources staff may record (the Sprint 2 set); system sources are written by the API only. */
+export const StaffConsentSource = z.enum(['IN_STORE_VERBAL', 'IN_STORE_SIGNED', 'ONLINE_FORM', 'IMPORT', 'CUSTOMER_REQUEST']);
+export type StaffConsentSource = z.infer<typeof StaffConsentSource>;
 export const CONSENT_SOURCE_LABELS: Record<ConsentSource, string> = {
   IN_STORE_VERBAL: 'In store – verbal',
   IN_STORE_SIGNED: 'In store – signed form',
   ONLINE_FORM: 'Website/online form',
   IMPORT: 'Imported',
   CUSTOMER_REQUEST: 'Customer request',
+  INBOUND_KEYWORD: 'Replied with a keyword (STOP/START)',
+  EMAIL_UNSUBSCRIBE: 'Unsubscribe link in an email',
+  EMAIL_COMPLAINT: 'Marked an email as spam',
 };
 
 /** CU4.4 helper text (a warning, never a block). */
@@ -133,9 +156,10 @@ export const TCPA_VERBAL_SMS_WARNING =
 export const ConsentChangeInput = z
   .object({
     channel: ConsentChannel,
-    purpose: ConsentPurpose.default('MARKETING'),
+    /** Staff record MARKETING consent only; SERVICE history is written by the system (opt-out flags). */
+    purpose: z.literal('MARKETING').default('MARKETING'),
     state: ConsentState,
-    source: ConsentSource.optional(),
+    source: StaffConsentSource.optional(),
     note: optionalText(200),
   })
   .strict()
@@ -144,7 +168,7 @@ export const ConsentChangeInput = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['source'], message: 'Choose how consent was given' });
     }
   })
-  .transform((v) => ({ ...v, source: v.source ?? ('CUSTOMER_REQUEST' as ConsentSource) }));
+  .transform((v) => ({ ...v, source: v.source ?? ('CUSTOMER_REQUEST' as StaffConsentSource) }));
 export type ConsentChangeInput = z.input<typeof ConsentChangeInput>;
 export type ConsentChange = z.output<typeof ConsentChangeInput>;
 
@@ -188,14 +212,18 @@ export type CurrentConsent = z.infer<typeof CurrentConsent>;
 export const ConsentSummary = z.object({ SMS: CurrentConsent, EMAIL: CurrentConsent, WHATSAPP: CurrentConsent });
 export type ConsentSummary = z.infer<typeof ConsentSummary>;
 
-/** Derives current consent per channel from events (any order): latest event per channel wins; none = not granted. */
+/**
+ * Derives current MARKETING consent per channel from events (any order): latest event per channel wins; none = not
+ * granted. SERVICE events (Sprint 3) are ignored; events without `purpose` count as MARKETING.
+ */
 export function currentConsent(
-  events: readonly Pick<ConsentEvent, 'channel' | 'state' | 'source' | 'createdAt' | 'recordedBy'>[],
+  events: readonly (Pick<ConsentEvent, 'channel' | 'state' | 'source' | 'createdAt' | 'recordedBy'> & { purpose?: ConsentPurpose })[],
 ): ConsentSummary {
   const none: CurrentConsent = { granted: false, since: null, source: null, recordedByName: null };
   const out: ConsentSummary = { SMS: none, EMAIL: none, WHATSAPP: none };
   const latest = new Map<ConsentChannel, (typeof events)[number]>();
   for (const e of events) {
+    if (e.purpose === 'SERVICE') continue;
     const prev = latest.get(e.channel);
     if (!prev || e.createdAt >= prev.createdAt) latest.set(e.channel, e);
   }
@@ -643,6 +671,8 @@ export const CUSTOMER_ACTION_PATHS = {
  * customer record with its notes, consent history, devices with their notes, and per ticket every note (internal
  * and customer-visible, labelled by `visibility`), condition notes, "other" accessories and the cancel note.
  * Devices never include passcodes (not even encrypted). Additive change: `customerVisibleNotes` is kept.
+ * Sprint 3 (B17): the response becomes a ZIP whose `customer.json` is `CustomerExportJson` (this schema extended) —
+ * see customer-export.ts for the layout and manifest.
  * Errors: 404 NOT_FOUND (incl. erased).
  */
 export const CustomerExport = z.object({
@@ -715,16 +745,56 @@ export function customerExportFilename(customerId: string, localDate: string): s
  * `erasedAt` + `archivedAt` set; audits `customer.erased` with counts only. Irreversible.
  * Errors: 400 VALIDATION_FAILED (confirm ≠ "ERASE"), 404 NOT_FOUND (incl. already erased),
  * 409 CUSTOMER_HAS_OPEN_TICKETS.
+ *
+ * Sprint 3 (PH6.2, B17) adds, in the same transaction: delete ALL signatures and every photo flagged
+ * `containsPersonalData` (plus every other photo when `deleteAllPhotos`), files removed after commit; blank decision IPs
+ * and user agents; message addresses and bodies → "[erased]"; scheduled messages → SKIPPED (customer erased); revoke
+ * the ticket public links (timeline `public_link_revoked`, audit `public_link.revoked` reason customer_erased).
+ * Captions are redacted by the A11-b rule. Unflagged device photos are kept by default.
  */
-export const EraseCustomerInput = z.object({ confirm: z.literal('ERASE', { errorMap: () => ({ message: 'Type ERASE to confirm' }) }) }).strict();
+export const EraseCustomerInput = z
+  .object({
+    confirm: z.literal('ERASE', { errorMap: () => ({ message: 'Type ERASE to confirm' }) }),
+    /** "Also delete all {n} other photos" (unticked by default). Sprint 3. */
+    deleteAllPhotos: z.boolean().optional(),
+  })
+  .strict();
 export type EraseCustomerInput = z.infer<typeof EraseCustomerInput>;
 
 export const EraseCustomerResponse = z.object({
   id: z.string(),
   erasedAt: IsoDateTime,
-  counts: z.object({ phones: z.number().int(), devices: z.number().int(), tickets: z.number().int(), consentEvents: z.number().int() }),
+  counts: z.object({
+    phones: z.number().int(),
+    devices: z.number().int(),
+    tickets: z.number().int(),
+    consentEvents: z.number().int(),
+    // Sprint 3 (optional until the Sprint 3 API ships)
+    signaturesDeleted: z.number().int().optional(),
+    photosDeleted: z.number().int().optional(),
+    photosKept: z.number().int().optional(),
+    messagesRedacted: z.number().int().optional(),
+    quoteDecisionsRedacted: z.number().int().optional(),
+    publicLinksRevoked: z.number().int().optional(),
+  }),
 });
 export type EraseCustomerResponse = z.infer<typeof EraseCustomerResponse>;
+
+/**
+ * GET /api/customers/:id/erase-preview · permission `customers.export_delete` → 200 `ErasePreview` (Sprint 3): the
+ * counts the erase dialog shows (signatures, photos showing a person, messages, decisions to delete/redact; other
+ * photos kept, with "Also delete all {n} other photos"). Errors: 404 NOT_FOUND (incl. erased).
+ */
+export const ErasePreview = z.object({
+  openTickets: z.number().int(),
+  signatures: z.number().int(),
+  personalDataPhotos: z.number().int(),
+  otherPhotos: z.number().int(),
+  messages: z.number().int(),
+  quoteDecisions: z.number().int(),
+  activePublicLinks: z.number().int(),
+});
+export type ErasePreview = z.infer<typeof ErasePreview>;
 
 /** Display name stored on an erased customer. */
 export const ERASED_CUSTOMER_NAME = 'Erased customer';

@@ -12,10 +12,22 @@ import {
   UserRef,
   queryList,
 } from './common';
+import {
+  AttachmentDeleteReason,
+  AttachmentKind,
+  AttachmentVisibility,
+  MAX_PHOTOS_PER_TICKET,
+  SignatureCaptureInput,
+  SignatureContext,
+  SignedFileUrl,
+} from './attachments';
 import { CreateCustomerInput, CustomerKind, CustomerPhone, PreferredChannel, createCustomerSchema } from './customers';
 import { CreateDeviceInput, Device, DeviceType, PasscodeInput } from './devices';
 import { CountryCode } from './markets';
+import { MessageChannel, TicketMessage } from './messaging';
 import { EstimateInput, Money } from './money';
+import { PrintDocument, PrintFormat } from './print';
+import { MAX_TICKET_LINES } from './tax-engine';
 import { Role } from './roles';
 import {
   AccessoryCode,
@@ -29,6 +41,16 @@ import {
   TicketIssueInput,
   checklistKeyProblems,
 } from './ticket-presets';
+import {
+  PriceChangeReason,
+  QuoteDecisionChannel,
+  QuoteDecisionValue,
+  QuoteDecisionVia,
+  QuoteSentVia,
+  CheckInItemInput,
+  QuoteSummary,
+  TicketItemKind,
+} from './ticket-items';
 import { StatusCategory, StatusRef } from './ticket-statuses';
 import { optionalText } from './validators';
 
@@ -114,6 +136,32 @@ export const CreateTicketInput = z
     priority: TicketPriority.default('NORMAL'),
     assigneeUserId: IdParam.nullish().transform((v) => v ?? null),
     warrantyOfTicketId: IdParam.optional(),
+    /**
+     * Sprint 3 (SG1.3): the intake signature captured on the customer view (staged upload, purpose SIGNATURE), claimed
+     * in the create transaction (attachment kind SIGNATURE, context INTAKE, linked to the terms version shown).
+     * Required when Settings → Tickets `intakeSignature = REQUIRED` (400 SIGNATURE_REQUIRED).
+     * Errors added: 404 (staged id / terms version), 410 UPLOAD_EXPIRED.
+     */
+    intakeSignature: SignatureCaptureInput.optional(),
+    /**
+     * Sprint 3 (R3, PH1.3): photos staged during check-in (`POST /api/attachments/staged`, purpose TICKET_PHOTO, owned
+     * by this user, not expired), claimed in the create transaction (max 20). Photos still uploading when Create is
+     * pressed are attached afterwards with `POST /api/tickets/:id/attachments`. Errors: 404, 410 UPLOAD_EXPIRED.
+     */
+    stagedAttachmentIds: z
+      .array(IdParam)
+      .max(MAX_PHOTOS_PER_TICKET, `Up to ${MAX_PHOTOS_PER_TICKET} photos per ticket`)
+      .refine((ids) => new Set(ids).size === ids.length, 'Each photo once')
+      .optional(),
+    /**
+     * Sprint 3 (§2.1 check-in Quote section, screen spec §15.3): lines added at check-in, AT LIST PRICE (no override or
+     * discount here; those need the Quote panel and `pos.discount`). Same rules as `AddTicketItemInput.item`
+     * (services add their linked parts). When given, `estimate` must be null (the rough estimate is hidden once a line
+     * is added). Errors as `POST /api/tickets/:id/items`.
+     */
+    items: z.array(CheckInItemInput).max(MAX_TICKET_LINES, `Up to ${MAX_TICKET_LINES} lines`).optional(),
+    /** Sprint 3 (NT3): "Don't send updates" in check-in mutes the new ticket. */
+    notificationsMuted: z.boolean().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -125,6 +173,7 @@ export const CreateTicketInput = z
     if (v.issues.length === 0 && !v.description) issue(['issues'], 'Choose an issue or describe the problem');
     if (v.newDevice) for (const k of checklistKeyProblems(v.newDevice.type, v.checklist)) issue(['checklist', k], 'Not on this device’s checklist');
     if (v.dueTime && !v.dueDate) issue(['dueDate'], 'Choose a due date');
+    if (v.items?.length && v.estimate) issue(['estimate'], 'Remove the rough estimate when you add lines');
     accessoriesRule(v, ctx);
   });
 export type CreateTicketInput = z.input<typeof CreateTicketInput>;
@@ -188,6 +237,13 @@ export const TicketListItem = z.object({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   closedAt: IsoDateTime.nullable(),
+  // Sprint 3 (optional until the Sprint 3 API ships; then always present)
+  /** "Quote" column (LI5.2): line total, else the estimate, else null (`quoteTotalMinor`; denormalised on Ticket). */
+  quoteTotal: Money.nullable().optional(),
+  /** Badges: "Quote declined", "New reply", "Message failed". */
+  quoteDeclined: z.boolean().optional(),
+  hasUnreadReply: z.boolean().optional(),
+  lastMessageFailed: z.boolean().optional(),
 });
 export type TicketListItem = z.infer<typeof TicketListItem>;
 
@@ -235,6 +291,31 @@ export const TicketDetail = z.object({
   createdBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
+  // Sprint 3 (optional until the Sprint 3 API ships; then always present). Lines: GET /api/tickets/:id/items.
+  /** Snapshot at creation (B7), backfilled from the shop for Sprint 2 tickets. */
+  pricesIncludeTax: z.boolean().optional(),
+  /** LI5.5: `{ source, total, estimate, latestRevision, outOfDate, declinedAt }`. */
+  quote: QuoteSummary.optional(),
+  /** NT3 "Customer updates: On/Muted". */
+  notificationsMuted: z.boolean().optional(),
+  /** "New reply" badge until someone opens the ticket's messages. */
+  hasUnreadReply: z.boolean().optional(),
+  lastMessageFailed: z.boolean().optional(),
+  /** A non-revoked public link exists (Copy / Reset status link). */
+  hasPublicLink: z.boolean().optional(),
+  photoCount: z.number().int().min(0).optional(),
+  /** Signatures card (SG1.4). */
+  signatures: z
+    .array(
+      z.object({
+        attachmentId: z.string(),
+        context: SignatureContext,
+        signerName: z.string().nullable(),
+        termsVersionNumber: z.number().int().nullable(),
+        createdAt: IsoDateTime,
+      }),
+    )
+    .optional(),
 });
 export type TicketDetail = z.infer<typeof TicketDetail>;
 
@@ -332,6 +413,8 @@ export const TicketListQuery = z
     customerId: IdParam.optional(),
     deviceId: IdParam.optional(),
     q: SearchText.optional(),
+    /** Sprint 3 filters "Quote declined" / "Awaiting approval" (a PENDING, unexpired revision). */
+    quote: z.enum(['declined', 'awaiting_approval']).optional(),
     sort: TicketSort.default('default'),
     cursor: CursorQuery,
     limit: PageSizeQuery,
@@ -442,7 +525,17 @@ export type UpdateTicketInput = z.input<typeof UpdateTicketInput>;
  * Errors: 400 VALIDATION_FAILED (missing required note), 403 FORBIDDEN, 404 NOT_FOUND (ticket or status),
  * 409 STATUS_HIDDEN, 409 TRANSITION_NOT_ALLOWED, 409 TICKET_CLOSED.
  */
-export const ChangeTicketStatusInput = z.object({ statusId: IdParam, note: InlineNoteInput.optional() }).strict();
+export const ChangeTicketStatusInput = z
+  .object({
+    statusId: IdParam,
+    note: InlineNoteInput.optional(),
+    /**
+     * Sprint 3 (SG2): pickup signature in the Collect dialog (target COLLECTED only, `tickets.cancel`). Required when
+     * Settings → Tickets `pickupSignature = REQUIRED` (400 SIGNATURE_REQUIRED). Stored with context PICKUP.
+     */
+    pickupSignature: SignatureCaptureInput.optional(),
+  })
+  .strict();
 export type ChangeTicketStatusInput = z.infer<typeof ChangeTicketStatusInput>;
 
 /**
@@ -571,20 +664,48 @@ export const TIMELINE_EVENT_TYPES = [
   'reopened',
   'warranty_linked',
   'passcode_deleted',
-  // reserved for later sprints (S3 photos/messages/approvals, S3–S4 items, S5 payments)
+  // reserved in Sprint 2, written from Sprint 3 (photos, messages, approvals, items)
   'attachment_added',
   'message_sent',
   'approval_requested',
   'approval_decided',
   'item_added',
   'item_removed',
+  // reserved for Sprint 5 (payments)
   'payment_recorded',
+  // new in Sprint 3 (§6.12)
+  'item_changed',
+  'attachment_deleted',
+  'attachment_visibility_changed',
+  'signature_captured',
+  'printed',
+  'message_received',
+  'public_link_shared',
+  'public_link_revoked',
 ] as const;
 export const TimelineEventType = z.enum(TIMELINE_EVENT_TYPES);
 export type TimelineEventType = z.infer<typeof TimelineEventType>;
 
 /** Types written in Sprint 2. */
 export const SPRINT2_TIMELINE_EVENT_TYPES = TIMELINE_EVENT_TYPES.slice(0, 12) as readonly TimelineEventType[];
+
+/** Types written from Sprint 3 (the six reserved ones made real + eight new). `payment_recorded` stays reserved. */
+export const SPRINT3_TIMELINE_EVENT_TYPES = [
+  'attachment_added',
+  'message_sent',
+  'approval_requested',
+  'approval_decided',
+  'item_added',
+  'item_removed',
+  'item_changed',
+  'attachment_deleted',
+  'attachment_visibility_changed',
+  'signature_captured',
+  'printed',
+  'message_received',
+  'public_link_shared',
+  'public_link_revoked',
+] as const satisfies readonly TimelineEventType[];
 
 /** Fields that `fields_changed` can list. Checklist items appear as `checklist.<ITEM_KEY>`. */
 export const TICKET_EDITABLE_FIELDS = [
@@ -660,19 +781,114 @@ export const TicketTimelineItem = z.discriminatedUnion('type', [
   z.object({
     ...base,
     type: z.literal('attachment_added'),
-    /** Reserved (Sprint 3 photos). */
-    data: z.object({ attachmentId: z.string(), kind: z.enum(['photo']), fileName: z.string().nullable(), thumbnailUrl: z.string().nullable() }),
+    /**
+     * Sprint 3 (PH1.6): one event per uploader per ticket within 60 s ("Sam added 4 photos"); thumbnails are fresh
+     * 5-minute signed URLs resolved at read time (null once a photo is deleted). The Sprint 2 reserved single-photo
+     * shape was never written.
+     */
+    data: z.object({
+      count: z.number().int().min(1),
+      photos: z.array(z.object({ attachmentId: z.string(), kind: AttachmentKind, visibility: AttachmentVisibility, thumb: SignedFileUrl.nullable(), deleted: z.boolean() })),
+    }),
   }),
-  reserved('message_sent'),
-  reserved('approval_requested'),
-  reserved('approval_decided'),
-  reserved('item_added'),
-  reserved('item_removed'),
+  z.object({
+    ...base,
+    type: z.literal('attachment_deleted'),
+    /** "Photo deleted by Sam (Shows personal data)". Never a file name or caption. */
+    data: z.object({ attachmentId: z.string(), kind: AttachmentKind, reason: AttachmentDeleteReason }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('attachment_visibility_changed'),
+    data: z.object({ attachmentId: z.string(), from: AttachmentVisibility, to: AttachmentVisibility, thumb: SignedFileUrl.nullable() }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('signature_captured'),
+    data: z.object({ attachmentId: z.string(), context: SignatureContext, signerName: z.string().nullable(), termsVersionNumber: z.number().int().nullable() }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('message_sent'),
+    /** Points at the message; renders its CURRENT status (status updates add no rows). null when redacted/purged. */
+    data: z.object({ messageId: z.string(), message: TicketMessage.nullable() }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('message_received'),
+    /** Inbound SMS/WhatsApp matched to this ticket (OP2); "Matched by phone; also used by {n} other customers". */
+    data: z.object({ messageId: z.string(), message: TicketMessage.nullable() }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('approval_requested'),
+    data: z.object({
+      revisionId: z.string(),
+      revisionNumber: z.number().int(),
+      total: Money,
+      sentVia: QuoteSentVia,
+      channel: MessageChannel.nullable(),
+      messageId: z.string().nullable(),
+      expiresAt: IsoDateTime,
+    }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('approval_decided'),
+    /** actor null = the customer on the public page. `reason` = decline reason or staff note. */
+    data: z.object({
+      revisionId: z.string(),
+      revisionNumber: z.number().int(),
+      decision: QuoteDecisionValue,
+      channel: QuoteDecisionChannel,
+      via: QuoteDecisionVia.nullable(),
+      reason: z.string().nullable(),
+      signerName: z.string().nullable(),
+    }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('item_added'),
+    data: z.object({
+      itemId: z.string(),
+      kind: TicketItemKind,
+      description: z.string(),
+      quantity: z.number().int(),
+      total: Money,
+      /** Included part → "Included in {service}". */
+      parentItemId: z.string().nullable(),
+      isCustom: z.boolean(),
+    }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('item_changed'),
+    /** Fields: quantity, description, unitPriceMinor, discountMinor, totalMinor (raw values). */
+    data: z.object({
+      itemId: z.string(),
+      description: z.string(),
+      changes: z.array(z.object({ field: z.string(), before: z.unknown(), after: z.unknown() })).min(1),
+      reason: PriceChangeReason.nullable(),
+    }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('item_removed'),
+    data: z.object({ itemId: z.string(), kind: TicketItemKind, description: z.string(), total: Money, removedIncludedCount: z.number().int().min(0) }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal('printed'),
+    /** "Printed intake receipt" / "Reprinted intake receipt (copy 2)". Logged when the print view opens. */
+    data: z.object({ document: PrintDocument, format: PrintFormat, copy: z.number().int().min(1), copies: z.number().int().min(1) }),
+  }),
+  z.object({ ...base, type: z.literal('public_link_shared'), data: z.object({ via: z.enum(['COPIED', 'MESSAGE', 'PRINT']) }) }),
+  z.object({ ...base, type: z.literal('public_link_revoked'), data: z.object({ reason: z.enum(['staff_reset', 'customer_erased']) }) }),
   reserved('payment_recorded'),
 ]);
 export type TicketTimelineItem = z.infer<typeof TicketTimelineItem>;
 
-export const TimelineFilter = z.enum(['all', 'notes', 'status']);
+export const TimelineFilter = z.enum(['all', 'notes', 'status', 'messages']);
 export type TimelineFilter = z.infer<typeof TimelineFilter>;
 
 /** Types included by each timeline filter. `all` = every type except `note_edited` (the note shows "edited"). */
@@ -680,6 +896,8 @@ export const TIMELINE_FILTER_TYPES: Record<TimelineFilter, readonly TimelineEven
   all: TIMELINE_EVENT_TYPES.filter((t) => t !== 'note_edited'),
   notes: ['note_added'],
   status: ['created', 'status_changed', 'cancelled', 'reopened'],
+  /** Sprint 3 (§6.14). */
+  messages: ['message_sent', 'message_received', 'approval_requested'],
 };
 
 export const TIMELINE_PAGE_SIZE = 50;

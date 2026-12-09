@@ -23,3 +23,13 @@ export * from './due-dates';
 export * from './tickets';
 export * from './dashboard';
 export * from './search';
+// Sprint 3
+export * from './tax-engine';
+export * from './pricing';
+export * from './ticket-items';
+export * from './attachments';
+export * from './print';
+export * from './messaging';
+export * from './public-status';
+export * from './webhooks';
+export * from './customer-export';

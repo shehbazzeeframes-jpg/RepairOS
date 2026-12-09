@@ -22,7 +22,7 @@ import {
   type TimelineResponse,
   type UserRef,
 } from '@repairos/contracts';
-import { Prisma, type ScopedTx, ticketSearchSql, type TicketEventDataByType } from '@repairos/db';
+import { Prisma, type ScopedTx, TicketEventType, ticketSearchSql, type TicketEventDataByType } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { decodeKeyset, encodeKeyset } from '../common/cursor';
 import { notFound, validationFailed } from '../common/errors';
@@ -283,7 +283,8 @@ export class TicketQueryService {
       const rows = await tx.ticketEvent.findMany({
         where: {
           ticketId,
-          type: { in: [...TIMELINE_FILTER_TYPES[q.filter]] },
+          // Only kinds the database knows yet (Sprint 3 kinds arrive with their migration in phase B).
+          type: { in: TIMELINE_FILTER_TYPES[q.filter].filter((t): t is TicketEventType => t in TicketEventType) },
           ...(cursor ? { OR: [{ createdAt: { lt: cursor[0] } }, { createdAt: cursor[0], id: { lt: cursor[1] } }] } : {}),
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -434,7 +435,8 @@ export async function mapTimeline(tx: ScopedTx, rows: EventRow[], shop: ShopInfo
         out.push({ ...base, type: 'passcode_deleted', data: { reason: 'closed' } });
         break;
       default:
-        out.push({ ...base, type: r.type as 'message_sent', data: d });
+        // Reserved/not-yet-mapped kinds are passed through generically (the web renders unknown kinds generically).
+        out.push({ ...base, type: r.type, data: d } as TicketTimelineItem);
     }
   }
   return out;

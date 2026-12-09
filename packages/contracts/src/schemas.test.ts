@@ -15,6 +15,7 @@ import {
   PasswordSchema,
   SPRINT1_AUDIT_ACTIONS,
   SPRINT2_AUDIT_ACTIONS,
+  SPRINT3_AUDIT_ACTIONS,
   StaffListQuery,
   TimesheetQuery,
   UpdateTimeEntryInput,
@@ -106,21 +107,24 @@ describe('timesheets', () => {
 });
 
 describe('audit', () => {
-  it('has the 22 Sprint 1 + 12 Sprint 2 actions, each in a group', () => {
+  it('has the 22 Sprint 1 + 12 Sprint 2 + 19 Sprint 3 actions, each in a group', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT2_AUDIT_ACTIONS).toHaveLength(12);
-    expect(AUDIT_ACTIONS).toHaveLength(34);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(34);
+    expect(SPRINT3_AUDIT_ACTIONS).toHaveLength(19);
+    expect(AUDIT_ACTIONS).toHaveLength(53);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(53);
     expect(Object.keys(AUDIT_ACTION_META).sort()).toEqual([...AUDIT_ACTIONS].sort());
     expect(auditActionsInGroup('business_hours')).toEqual(['shop.hours_updated']);
-    expect(auditActionsInGroup('tickets')).toEqual(['ticket.cancelled', 'ticket.reopened']);
+    expect(auditActionsInGroup('tickets')).toEqual(['ticket.cancelled', 'ticket.reopened', 'quote.decision_recorded', 'attachment.deleted']);
+    expect(auditActionsInGroup('pricing')).toHaveLength(11);
+    expect(auditActionsInGroup('notifications')).toEqual(['notification_template.updated', 'shop.messaging_settings_updated']);
     expect(auditActionsInGroup('ticket_settings')).toEqual([
       'ticket_status.created',
       'ticket_status.updated',
       'ticket_status.reordered',
       'shop.ticket_settings_updated',
     ]);
-    expect(auditActionsInGroup('customers')).toHaveLength(6);
+    expect(auditActionsInGroup('customers')).toHaveLength(7);
   });
   it('query range max one year, limit defaults to 50', () => {
     expect(AuditEventListQuery.parse({ from: '2026-01-01', to: '2026-01-07' }).limit).toBe(50);

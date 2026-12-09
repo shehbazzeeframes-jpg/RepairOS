@@ -16,7 +16,9 @@
     "pino": "^9.6.0",
     "@repairos/email": "workspace:*",
     "@repairos/db": "workspace:*",
-    "@repairos/contracts": "workspace:*"
+    "@repairos/contracts": "workspace:*",
+    "@repairos/messaging": "workspace:*",
+    "@repairos/notifications": "workspace:*"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

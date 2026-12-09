@@ -55,7 +55,7 @@ export class WebhooksService {
         if (!fresh) continue;
         const keyword = detectChannelKeyword(channel === 'SMS' ? 'sms' : 'whatsapp', ev.body);
         const r = await this.notify.engine.handleInbound(ref.shopId, ev, channel, keyword);
-        await this.prisma.base.$queryRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${`in:${ev.providerMessageId}`})`;
+        await this.prisma.base.$executeRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${`in:${ev.providerMessageId}`})`;
         if (r.replyId) toSend.push(r.replyId);
         this.logger.log(`Inbound ${channel} ${r.matched ? 'matched to a ticket' : 'unmatched'}${keyword ? ` (keyword ${keyword})` : ''}`);
       }

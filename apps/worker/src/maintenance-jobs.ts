@@ -9,6 +9,8 @@ export const MAINTENANCE_JOBS = {
   passcodeSweep: 'passcode-sweep',
   /** Backlog: delete `ticket_idempotency_keys` rows older than IDEMPOTENCY_WINDOW_MINUTES. */
   idempotencyKeyPurge: 'idempotency-key-purge',
+  /** Sprint 3 B: webhook idempotency rows > 30 days and unmatched inbound messages > 90 days (`webhook-event-purge`). */
+  webhookEventPurge: 'webhook-event-purge',
 } as const;
 export type MaintenanceJobName = (typeof MAINTENANCE_JOBS)[keyof typeof MAINTENANCE_JOBS];
 
@@ -19,6 +21,7 @@ export type MaintenanceJobName = (typeof MAINTENANCE_JOBS)[keyof typeof MAINTENA
 export const MAINTENANCE_SCHEDULES: readonly { id: string; name: MaintenanceJobName; pattern: string }[] = [
   { id: 'daily-passcode-sweep', name: MAINTENANCE_JOBS.passcodeSweep, pattern: '17 3 * * *' },
   { id: 'daily-idempotency-key-purge', name: MAINTENANCE_JOBS.idempotencyKeyPurge, pattern: '43 3 * * *' },
+  { id: 'daily-webhook-event-purge', name: MAINTENANCE_JOBS.webhookEventPurge, pattern: '51 3 * * *' },
 ];
 
 export async function scheduleMaintenance(queue: Pick<Queue, 'upsertJobScheduler'>): Promise<void> {
@@ -32,6 +35,8 @@ export interface MaintenanceDeps {
   sweepPasscodes: () => Promise<number>;
   /** `purgeExpiredIdempotencyKeys(appRoleClient, IDEMPOTENCY_WINDOW_MINUTES)` from @repairos/db. */
   purgeIdempotencyKeys: () => Promise<number>;
+  /** `app_purge_messaging(30, 90)`; optional so older callers keep working. */
+  purgeMessaging?: () => Promise<number>;
   logger: Pick<Logger, 'info'>;
 }
 
@@ -44,6 +49,9 @@ export async function processMaintenanceJob(job: Pick<Job, 'id' | 'name'>, deps:
       break;
     case MAINTENANCE_JOBS.idempotencyKeyPurge:
       deleted = await deps.purgeIdempotencyKeys();
+      break;
+    case MAINTENANCE_JOBS.webhookEventPurge:
+      deleted = deps.purgeMessaging ? await deps.purgeMessaging() : 0;
       break;
     default:
       throw new Error(`No processor for maintenance job "${job.name}"`);

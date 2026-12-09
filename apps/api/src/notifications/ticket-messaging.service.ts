@@ -366,7 +366,7 @@ export class TicketMessagingService {
       const range = q.from || q.to ? localRange(q.from ?? '2000-01-01', q.to ?? '2999-12-31', shop.timezone) : null;
       const rows = await tx.message.findMany({
         where: {
-          ...(unmatched ? { direction: 'INBOUND', ticketId: null, NOT: { skipReason: 'DISMISSED' } } : {}),
+          ...(unmatched ? { direction: 'INBOUND', ticketId: null, AND: [{ OR: [{ skipReason: null }, { skipReason: { not: 'DISMISSED' } }] }] } : {}),
           ...(q.status ? { status: q.status } : {}),
           ...(q.channel ? { channel: q.channel } : {}),
           ...(q.direction && !unmatched ? { direction: q.direction } : {}),

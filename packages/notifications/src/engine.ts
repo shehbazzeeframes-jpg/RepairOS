@@ -804,7 +804,7 @@ export class NotificationEngine {
       // Not ours yet (callback before our commit): the recorded event keeps its payload; sendMessage applies it.
       if (!m) return 'pending';
       const changed = await this.applyStatusInTx(tx, m.id, stored, now);
-      await tx.$queryRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${eventId})`;
+      await tx.$executeRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${eventId})`;
       return changed ? 'applied' : 'ignored';
     });
   }
@@ -827,7 +827,10 @@ export class NotificationEngine {
     const next = map[s.status] ?? null;
     if (!next) return false;
     const cur = m.status as MessageStatus;
-    if ((STATUS_RANK[next] ?? 0) <= (STATUS_RANK[cur] ?? 0) && !(cur === 'DELIVERED' && next === 'READ')) return false;
+    // Delivered/read are final (only WhatsApp delivered → read moves on); otherwise only forward moves apply.
+    if (cur === 'DELIVERED' || cur === 'READ') {
+      if (!(cur === 'DELIVERED' && next === 'READ')) return false;
+    } else if ((STATUS_RANK[next] ?? 0) <= (STATUS_RANK[cur] ?? 0)) return false;
     if (!(cur in STATUS_RANK)) return false; // SKIPPED/BLOCKED/TO_SEND… never change through callbacks
     const at = new Date(s.at);
     const failedNow = next === 'FAILED' || next === 'UNDELIVERED';
@@ -959,7 +962,7 @@ export class NotificationEngine {
         await this.applyStatusInTx(tx, m.id, { status: 'undelivered', errorCode: 'BOUNCED', at: now.toISOString() }, now);
         await tx.message.update({ where: { id: m.id }, data: { errorMessage: detail ?? 'Email bounced' } });
       }
-      await tx.$queryRaw`SELECT app_mark_webhook_event_processed('RESEND', ${eventId})`;
+      await tx.$executeRaw`SELECT app_mark_webhook_event_processed('RESEND', ${eventId})`;
     });
   }
 

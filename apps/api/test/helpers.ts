@@ -34,6 +34,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       MESSAGE_DISPATCH: 'sync',
       RATE_LIMIT_PREFIX: `rl-test-${randomUUID()}`,
       PUBLIC_WEBHOOK_BASE_URL: 'https://api.repairos.test',
+      RESEND_WEBHOOK_SECRET: `whsec_${Buffer.from('repairos-test-resend-webhook-secret').toString('base64')}`,
     }),
     ...overrides,
   };

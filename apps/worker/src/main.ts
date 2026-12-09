@@ -1,6 +1,7 @@
 /**
- * RepairOS worker: processes the `default` queue (ping), the `email` queue (invites, password resets) and the
- * `maintenance` queue (daily passcode sweep and expired idempotency-key purge, scheduled here).
+ * RepairOS worker: processes the `default` queue (ping), the `email` queue (invites, password resets), the
+ * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, scheduled here) and,
+ * Sprint 3 B, the `message-scheduler` (outbox consumer + due messages, every 15 s) and `messages` (sending) queues.
  */
 import { IDEMPOTENCY_WINDOW_MINUTES } from '@repairos/contracts';
 import { assertAppRole, createPrismaClient, type PrismaClient, purgeExpiredIdempotencyKeys, sweepUnusedPasscodes, tenantDb } from '@repairos/db';
@@ -11,6 +12,17 @@ import { loadWorkerConfig } from './config';
 import { processEmailJob } from './email-jobs';
 import { processJob, QUEUE_DEFAULT, redisConnection } from './jobs';
 import { MAINTENANCE_QUEUE, processMaintenanceJob, scheduleMaintenance } from './maintenance-jobs';
+import { processSchedulerTick, processSendMessage, scheduleNotificationTicks } from './notification-jobs';
+import { loadMessagingConfig } from '@repairos/messaging';
+import {
+  createProviderRegistry,
+  loadNotifyConfig,
+  MESSAGE_SCHEDULER_QUEUE,
+  MESSAGES_QUEUE,
+  NotificationEngine,
+  type SendMessageJob,
+} from '@repairos/notifications';
+import { WEBHOOK_EVENT_RETENTION_DAYS, UNMATCHED_INBOUND_RETENTION_DAYS } from '@repairos/contracts';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info', name: 'worker' });
 
@@ -49,6 +61,8 @@ async function main() {
 
   // Daily clean-ups (passcode sweep, expired idempotency keys) need the database.
   let maintenanceQueue: Queue | null = null;
+  let messagesQueue: Queue<SendMessageJob> | null = null;
+  let schedulerQueue: Queue | null = null;
   if (prisma) {
     const db = prisma;
     maintenanceQueue = new Queue(MAINTENANCE_QUEUE, { connection });
@@ -60,10 +74,32 @@ async function main() {
           processMaintenanceJob(job, {
             sweepPasscodes: () => sweepUnusedPasscodes(db),
             purgeIdempotencyKeys: () => purgeExpiredIdempotencyKeys(db, IDEMPOTENCY_WINDOW_MINUTES),
+            purgeMessaging: async () => {
+              const rows = await db.$queryRaw<{ n: number }[]>`SELECT app_purge_messaging(${WEBHOOK_EVENT_RETENTION_DAYS}::int, ${UNMATCHED_INBOUND_RETENTION_DAYS}::int) AS "n"`;
+              return Number(rows[0]?.n ?? 0);
+            },
             logger,
           }),
         { connection },
       ),
+    );
+
+    // Sprint 3 B: customer notifications. The scheduler tick consumes the ticket-event outbox and advances due
+    // messages; `messages` jobs hand one message to its provider (outbox in dev/test, Twilio/Resend in production).
+    const notify = loadNotifyConfig();
+    const engine = new NotificationEngine({
+      prisma: db,
+      config: notify,
+      providers: createProviderRegistry({ messaging: loadMessagingConfig(), email: provider, keyring: notify.keyring, publicApiUrl: notify.publicApiUrl }),
+      logger,
+    });
+    messagesQueue = new Queue<SendMessageJob>(MESSAGES_QUEUE, { connection });
+    schedulerQueue = new Queue(MESSAGE_SCHEDULER_QUEUE, { connection });
+    await scheduleNotificationTicks(schedulerQueue);
+    const deps = { engine, prisma: db, messages: messagesQueue, logger };
+    workers.push(
+      new Worker(MESSAGE_SCHEDULER_QUEUE, (job) => processSchedulerTick(job, deps), { connection, concurrency: 1 }),
+      new Worker<SendMessageJob>(MESSAGES_QUEUE, (job) => processSendMessage(job, deps), { connection, concurrency: 5 }),
     );
   } else {
     logger.warn('APP_DATABASE_URL is not set: daily maintenance jobs are not scheduled (development/test only)');
@@ -78,6 +114,8 @@ async function main() {
     logger.info({ signal }, 'shutting down');
     await Promise.all(workers.map((w) => w.close()));
     await maintenanceQueue?.close();
+    await messagesQueue?.close();
+    await schedulerQueue?.close();
     await prisma?.$disconnect();
     process.exit(0);
   }

@@ -9,6 +9,7 @@ import {
   type TicketDetail,
   SPRINT1_AUDIT_ACTIONS,
   SPRINT2_AUDIT_ACTIONS,
+  SPRINT3_AUDIT_ACTIONS,
   AuditEventDetail,
   AuditEventListResponse,
   type StaffListItem,
@@ -91,6 +92,14 @@ beforeAll(async () => {
   const ids = Object.values(st).map((s) => s.id);
   await a.put('/api/ticket-statuses/order').send({ ids: [status.id, ...ids] }).expect(200); // ticket_status.reordered
   await a.patch('/api/shop/ticket-settings').send({ numberPrefix: 'R-', defaultTurnaroundDays: 3 }).expect(200); // shop.ticket_settings_updated
+
+  // Sprint 3 phase B (messaging/public): 3 actions.
+  const ms = (await a.get('/api/shop/messaging-settings').expect(200)).body as { version: number };
+  await a.patch('/api/shop/messaging-settings').send({ version: ms.version, quietStart: '20:30' }).expect(200); // shop.messaging_settings_updated
+  await a.put('/api/notification-templates/general_update/SMS').send({ body: 'Hi {{customer.firstName}}, news on {{ticket.number}}: {{links.status}}' }).expect(200); // notification_template.updated
+  const t3 = await checkInNew(a, { firstName: 'Linda', lastName: 'Link' });
+  await a.post(`/api/tickets/${t3.id}/public-link/copy`).expect(200);
+  await a.post(`/api/tickets/${t3.id}/public-link/reset`).expect(200); // public_link.revoked
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -98,14 +107,16 @@ afterAll(async () => {
   await app?.close();
 });
 
-// Sprint 3 actions are in the contracts (53 in total) but their routes arrive in Sprint 3 phase B, which adds them here.
-const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS];
+// Sprint 3 actions are in the contracts (53 in total); each phase-B half adds the actions its routes write.
+/** Sprint 3 phase B (messaging/public). */
+const SPRINT3_B_ACTIONS = ['notification_template.updated', 'shop.messaging_settings_updated', 'public_link.revoked'] as const;
+const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3_B_ACTIONS];
 
-describe('every audit action (22 Sprint 1 + 12 Sprint 2) writes an audit event', () => {
-  it('covers all 34 actions', () => {
+describe('every audit action (22 Sprint 1 + 12 Sprint 2 + Sprint 3) writes an audit event', () => {
+  it('covers all 34 Sprint 1–2 actions and the Sprint 3 B actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
-    expect(WRITTEN_ACTIONS).toHaveLength(34);
-    expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS);
+    expect(AUDIT_ACTIONS.slice(0, 34)).toEqual([...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS]);
+    for (const a of SPRINT3_B_ACTIONS) expect(SPRINT3_AUDIT_ACTIONS).toContain(a);
   });
 
   it.each(WRITTEN_ACTIONS.map((a) => [a]))('%s', async (action) => {

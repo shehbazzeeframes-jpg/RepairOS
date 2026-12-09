@@ -27,3 +27,5 @@ export * from './search';
 export * from './tax-engine';
 export * from './pricing';
 export * from './ticket-items';
+export * from './attachments';
+export * from './print';

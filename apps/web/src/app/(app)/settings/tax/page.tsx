@@ -41,7 +41,9 @@ import { apiFetch } from '@/lib/api';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { meQueryKey } from '@/lib/me';
 import { qk, useShopSettings, useTaxRates } from '@/lib/queries';
+import { priceListNotice, rememberPriceModeFlip } from '@/lib/price-mode-flip';
 import { useSession, useShopId } from '@/lib/shop-context';
+import { useServices } from '@/lib/sprint3-queries';
 
 const MARKET_HINT: Record<CountryCode, string> = {
   GB: 'UK shops usually show prices including VAT.',
@@ -231,11 +233,15 @@ function RateDialog({
 }
 
 function PricesIncludeTax({ value, country }: { value: boolean; country: CountryCode }) {
-  const canManage = useCan()('tax.manage');
+  const can = useCan();
+  const canManage = can('tax.manage');
   const shopId = useShopId();
   const queryClient = useQueryClient();
   const showToast = useToast();
   const [confirming, setConfirming] = useState<boolean | null>(null);
+  // PL4.4: how many services were entered in the current mode (they won't be recalculated).
+  const services = useServices('limit=100&archived=active', confirming !== null && can('pricelist.manage'));
+  const serviceCount = services.data ? `${services.data.items.length}${services.data.nextCursor ? '+' : ''}` : null;
   const update = useMutation({
     mutationFn: (pricesIncludeTax: boolean) =>
       apiFetch('/api/shop/tax-settings', TaxSettings, {
@@ -244,6 +250,7 @@ function PricesIncludeTax({ value, country }: { value: boolean; country: Country
       }),
     onSuccess: async (saved) => {
       setConfirming(null);
+      if (saved.pricesIncludeTax !== value) rememberPriceModeFlip(shopId, value);
       showToast({
         body: saved.pricesIncludeTax ? 'Prices now include tax' : 'Prices now exclude tax',
       });
@@ -273,7 +280,9 @@ function PricesIncludeTax({ value, country }: { value: boolean; country: Country
         isOpen={confirming !== null}
         onOpenChange={(open) => !open && setConfirming(null)}
         title={confirming ? 'Show prices including tax?' : 'Show prices excluding tax?'}
-        description="This changes how prices are entered and shown from now on. Past sales don't change."
+        description={`This changes how prices are entered and shown from now on. Past sales don't change.${
+          serviceCount && serviceCount !== '0' ? ` ${priceListNotice(serviceCount, value)}` : ''
+        }`}
         actionLabel="Change setting"
         actionVariant="primary"
         isActionLoading={update.isPending}

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ChangeTicketStatusInput } from '@repairos/contracts';
-import { meAs } from './support/fixtures';
-import { ME_WITH_SHOP } from './support/mock-api';
+import { ChangeTicketStatusInput, TaxSettings } from '@repairos/contracts';
+import { SHOP_SETTINGS, TAX_RATES, meAs } from './support/fixtures';
+import { ME_WITH_SHOP, toast } from './support/mock-api';
 import { ST, mockSprint2, ref, statusList, type FakeApi } from './support/sprint2';
 import { TERMS, makeItem, quoteFor } from './support/sprint3';
 
@@ -178,4 +178,37 @@ test('picker: no "Add to your price list" for front desk', async ({ page }) => {
   await page.getByRole('combobox', { name: 'Add a service or part' }).fill('Water damage clean');
   await expect(page.getByRole('listbox').or(page.getByText('Not in your price list. Add a custom line instead.')).first()).toBeVisible();
   await expect(page.getByRole('option', { name: /to your price list/ })).toHaveCount(0);
+});
+
+test('price list: turning off "Prices include tax" warns that prices are not recalculated, then a banner on the price list', async ({ page }) => {
+  let api: FakeApi | undefined = undefined;
+  api = await mockSprint2(page, {
+    me: ME_WITH_SHOP,
+    handlers: {
+      'GET /api/shop': (route) => route.fulfill({ status: 200, json: SHOP_SETTINGS }),
+      'GET /api/shop/tax-rates': (route) => route.fulfill({ status: 200, json: TAX_RATES }),
+      'PATCH /api/shop/tax-settings': (route) => {
+        const me = api!.me;
+        api!.me = { ...me, activeShop: { ...me.activeShop!, pricesIncludeTax: false } };
+        return route.fulfill({ status: 200, json: TaxSettings.parse({ pricesIncludeTax: false }) });
+      },
+    },
+  });
+  const count = api.s3.services.filter((s) => !s.archivedAt).length;
+  await page.goto('/settings/tax');
+  await page.getByRole('switch', { name: 'Prices include tax' }).click();
+  const notice = `Prices in your price list are not recalculated. ${count} services were entered including tax.`;
+  await expect(page.getByRole('alertdialog').getByText(notice, { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Change setting' }).click();
+  await expect(toast(page, 'Prices now exclude tax')).toBeVisible();
+
+  await page.goto('/settings/price-list');
+  const banner = page.getByText(notice);
+  await expect(banner).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Tax settings' })).toHaveAttribute('href', '/settings/tax');
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(banner).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'Services' })).toBeVisible();
+  await expect(page.getByText(notice)).toHaveCount(0);
 });

@@ -192,6 +192,13 @@ Migration `20261211090000_sprint3_messaging_public` (schema section "Sprint 3 B:
   `app_messaging_account_by_webhook_key` (webhooks resolve the shop from the URL key), `app_public_link_by_token_hash`
   (public pages), `app_message_by_provider_id` (Resend), `app_record_webhook_event` / `app_mark_webhook_event_processed`
   / `app_take_pending_webhook_events` (idempotency and early status callbacks), `app_purge_messaging` (daily).
+  Review M4: a webhook event is recorded (`app_record_webhook_event`) in the same transaction that applies it, as its
+  first statement (a duplicate delivery waits on the `(provider, eventId)` unique index, like the idempotency key at
+  level 0); a failure rolls the record back, so the provider's retry is processed. Review L3
+  (`20261212100000_take_pending_webhook_events_by_shop`): `app_take_pending_webhook_events(shopId, provider, id)`
+  returns only that shop's events, and only from that shop's context.
+- **Index** `messages_shopId_sentAt_idx` (review L7, `20261212110000_messages_sent_at_index`): the hourly/daily
+  automatic-message limits count by `sentAt`.
 - **Partial unique indexes:** `public_ticket_links_active_status_key` (one active status link per ticket),
   `public_ticket_links_active_opt_out_key` (one active unsubscribe link per customer), `messaging_accounts_live_key`.
 - `customers.emailBouncedAt` (Resend bounce; cleared when the email changes). Enum values added: `ConsentPurpose.SERVICE`,

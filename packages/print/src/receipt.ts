@@ -1,4 +1,5 @@
 import { code128 } from './barcode';
+import { qrCode } from './qr';
 import { htmlDocument, langOf } from './document';
 import { escapeHtml as e, formatDate, formatDateTime, formatMoney, paragraphs, safeImageDataUrl } from './format';
 import type { ChecklistResult, IntakeReceiptInput, Money, Quote, ReceiptPaper } from './types';
@@ -24,6 +25,15 @@ function ctx(input: IntakeReceiptInput): Ctx {
     money: (v) => formatMoney(v, currency, locale),
     dateTime: (v, weekday = false) => formatDateTime(v, locale, timeZone, weekday),
   };
+}
+
+/**
+ * PR1.3 title: the intake receipt must never pass for a tax document. Wording per market: US "invoice", UK "VAT
+ * invoice" (HMRC's term), PK "sales tax invoice" (FBR's term); "tax invoice" elsewhere.
+ */
+export function intakeReceiptTitle(country: string | null | undefined): string {
+  const what = country === 'US' ? 'an invoice' : country === 'GB' ? 'a VAT invoice' : country === 'PK' ? 'a sales tax invoice' : 'a tax invoice';
+  return `Repair intake receipt – not ${what}`;
 }
 
 const nonEmpty = (v: string | null | undefined): v is string => typeof v === 'string' && v.trim() !== '';
@@ -124,6 +134,38 @@ function signatureBlock(c: Ctx): string {
 </div>`;
 }
 
+/** Quote section body: the quote, or "Quote to follow" when there is neither a quote nor an estimate (PR1.3). */
+function quoteSection(c: Ctx, compact: boolean): string {
+  const q = c.input.quote;
+  if (q) return section(q.kind === 'quote' ? 'Quote' : 'Estimate', quoteTable(c, q, compact));
+  if (c.input.quoteToFollow) return section('Quote', '<p class="q-follow">Quote to follow</p><p class="q-note">We’ll contact you with a price to approve before we start.</p>');
+  return '';
+}
+
+function termsTitle(c: Ctx, base: string): string {
+  const v = c.input.termsVersion;
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? `${base} (version ${v})` : base;
+}
+
+/** The status link as a QR code when the shop prints one ('' when off, absent or not encodable). */
+function statusQr(c: Ctx, sizeMm: number): string {
+  const url = c.input.ticket.statusUrl;
+  if (!nonEmpty(url) || !c.input.ticket.statusQrCode) return '';
+  try {
+    return qrCode(url, { sizeMm }).html;
+  } catch {
+    return '';
+  }
+}
+
+/** Thermal: "Track your repair" with the status link, under its QR code when the shop prints one. */
+function trackBlock(c: Ctx, qrSizeMm: number): string {
+  const url = c.input.ticket.statusUrl;
+  if (!nonEmpty(url)) return '';
+  const qr = statusQr(c, qrSizeMm);
+  return `<div class="track${qr ? ' has-qr' : ''}">${qr}<div class="track-text"><strong>Track your repair</strong><br><span class="track-url">${e(url)}</span></div></div>`;
+}
+
 function logo(c: Ctx): string {
   const src = safeImageDataUrl(c.input.shop.logoDataUrl);
   return src ? `<img class="logo" src="${e(src)}" alt="">` : '';
@@ -208,8 +250,12 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 .sig-val{height:12mm;display:flex;align-items:flex-end;font-weight:600}
 .sig-cap{border-top:.75pt solid #000;font-size:7.5pt;color:#444;padding-top:.8mm}
 .sig-name{font-size:8.5pt;margin-top:1mm;font-weight:600}
-.status-url{font-size:8pt;margin-top:2mm;overflow-wrap:anywhere}
+.status-url{overflow-wrap:anywhere}
 .footer{margin-top:3.5mm;padding-top:2mm;border-top:.5pt solid #999;text-align:center;font-size:8pt;color:#333}
+.hdr-qr{flex:none;display:flex;flex-direction:column;align-items:center;margin:-1mm -1mm 0 -6mm}
+.hdr-qr-cap{font-size:6.8pt;font-weight:700;text-align:center;line-height:1.1;margin-top:-.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.q-follow{font-weight:700;font-size:10pt}
 `;
 
 function renderFullPage(c: Ctx): string {
@@ -218,18 +264,20 @@ function renderFullPage(c: Ctx): string {
   const taxId = s.taxId && nonEmpty(s.taxId.value) ? `<div class="taxid">${e(s.taxId.label)} ${e(s.taxId.value)}</div>` : '';
   const conditionNotes = nonEmpty(input.conditionNotes) ? `<p class="notes">${e(input.conditionNotes)}</p>` : '<p class="none">No visible damage noted</p>';
   const checklist = input.checklist.length ? `<ul class="checklist">${checklistItems(c)}</ul>` : '<p class="none">No checks recorded</p>';
+  const qr = statusQr(c, 21);
   const footerParts = [
-    nonEmpty(input.ticket.statusUrl) ? `Track your repair online: <strong>${e(input.ticket.statusUrl)}</strong>` : '',
+    nonEmpty(input.ticket.statusUrl) ? `Track your repair online: <strong class="status-url">${e(input.ticket.statusUrl)}</strong>` : '',
     nonEmpty(input.footer) ? e(input.footer) : '',
   ].filter(Boolean);
   return `<div class="sheet">
 <header class="hdr">
 <div class="shop">${logo(c)}<div class="shop-name">${e(s.name)}</div><div class="shop-lines">${shopContactLines(c).join('<br>')}</div>${taxId}</div>
 <div class="doc">
-<div class="doc-title">Repair intake receipt</div>
+<div class="doc-title">${e(intakeReceiptTitle(s.country))}</div>
 <div class="ticket-no">Ticket #${e(input.ticket.number)}</div>
 ${code128(input.ticket.number, { heightMm: 11, availableWidthMm: 70, align: 'right' }).html}
 </div>
+${qr ? `<div class="hdr-qr">${qr}<div class="hdr-qr-cap">Track your repair</div></div>` : ''}
 </header>
 <div class="cards">
 <div class="card"><h2>Ticket</h2>${kvTable(ticketMetaRows(c))}</div>
@@ -242,9 +290,9 @@ ${section('Condition at check-in', checklist)}
 ${section('Accessories left with device', accessoriesText(c))}
 ${section('Condition notes', conditionNotes)}
 </div>
-${input.quote ? section(input.quote.kind === 'quote' ? 'Quote' : 'Estimate', quoteTable(c, input.quote, false)) : ''}
+${quoteSection(c, false)}
 <div class="closing${nonEmpty(input.terms) ? '' : ' solo'}">
-${nonEmpty(input.terms) ? section('Terms and conditions', `<div class="terms">${paragraphs(input.terms)}</div>`) : ''}
+${nonEmpty(input.terms) ? section(termsTitle(c, 'Terms and conditions'), `<div class="terms">${paragraphs(input.terms)}</div>`) : ''}
 ${signatureBlock(c)}
 </div>
 ${footerParts.length ? `<footer class="footer">${footerParts.join('<br>')}</footer>` : ''}
@@ -303,7 +351,11 @@ h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em
 .sig-val{height:13mm;display:flex;align-items:flex-end;font-weight:700;font-size:7.8pt}
 .sig-cap{border-top:.8pt solid #000;font-size:7pt;padding-top:.5mm}
 .sig-name{font-size:7.8pt;font-weight:700;margin-top:.6mm}
-.status-url{font-size:7.6pt;margin-top:2mm;overflow-wrap:anywhere;text-align:center}
+.track{margin-top:2.5mm;text-align:center;font-size:7.8pt;overflow-wrap:anywhere}
+.track .qr{margin:0 auto 1.2mm}
+.qr svg{display:block;width:100%;height:100%}
+.track-url{font-size:7.4pt}
+.q-follow{font-weight:800;font-size:9.5pt}
 .footer{margin-top:2.5mm;text-align:center;font-size:8pt;font-weight:700}
 `;
 
@@ -313,11 +365,12 @@ function renderThermal(c: Ctx): string {
   const taxId = s.taxId && nonEmpty(s.taxId.value) ? `<div class="taxid">${e(s.taxId.label)} ${e(s.taxId.value)}</div>` : '';
   const conditionNotes = nonEmpty(input.conditionNotes) ? section('Condition notes', `<p class="notes">${e(input.conditionNotes)}</p>`) : '';
   const checklist = input.checklist.length ? section('Condition at check-in', `<ul class="checklist">${checklistItems(c)}</ul>`) : '';
-  const statusUrl = nonEmpty(input.ticket.statusUrl) ? `<p class="status-url">Track your repair:<br><strong>${e(input.ticket.statusUrl)}</strong></p>` : '';
+  const track = trackBlock(c, 30);
+  const quote = quoteSection(c, true);
   return `<div class="roll">
 <div class="c">${logo(c)}<div class="shop-name">${e(s.name)}</div><div class="shop-lines">${shopContactLines(c).join('<br>')}</div>${taxId}</div>
 <hr class="rule solid">
-<div class="c"><div class="doc-title">Repair intake receipt</div><div class="ticket-no">Ticket #${e(input.ticket.number)}</div><div class="bc">${code128(input.ticket.number, { heightMm: 12, availableWidthMm: 72 }).html}</div></div>
+<div class="c"><div class="doc-title">${e(intakeReceiptTitle(s.country))}</div><div class="ticket-no">Ticket #${e(input.ticket.number)}</div><div class="bc">${code128(input.ticket.number, { heightMm: 12, availableWidthMm: 72 }).html}</div></div>
 <hr class="rule">
 ${kvTable(ticketMetaRows(c))}
 <hr class="rule">
@@ -328,10 +381,10 @@ ${section('Reported issues', issuesList(c))}
 ${checklist}
 ${section('Accessories', accessoriesText(c))}
 ${conditionNotes}
-${input.quote ? `<hr class="rule">${section(input.quote.kind === 'quote' ? 'Quote' : 'Estimate', quoteTable(c, input.quote, true))}` : ''}
-${nonEmpty(input.terms) ? `<hr class="rule">${section('Terms', `<div class="terms">${paragraphs(input.terms)}</div>`)}` : ''}
+${quote ? `<hr class="rule">${quote}` : ''}
+${nonEmpty(input.terms) ? `<hr class="rule">${section(termsTitle(c, 'Terms'), `<div class="terms">${paragraphs(input.terms)}</div>`)}` : ''}
 ${signatureBlock(c)}
-${statusUrl}
+${track}
 ${nonEmpty(input.footer) ? `<hr class="rule"><footer class="footer">${e(input.footer)}</footer>` : ''}
 </div>`;
 }

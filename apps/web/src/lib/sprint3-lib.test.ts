@@ -8,6 +8,7 @@ import {
   computeLine,
   type AttachmentListResponse,
 } from '@repairos/contracts';
+import { renderIntakeReceipt } from '@repairos/print';
 import { describe, expect, it } from 'vitest';
 import { photoTile, photosOf, signedUrlsExpiring, withVisibility } from './attachments';
 import { buildCreateTicketInput, checkInProblems, checkInQuoteSummary, emptyCheckIn, isWorthDrafting } from './check-in';
@@ -278,6 +279,22 @@ describe('print mapping (PrintData → @repairos/print)', () => {
     expect(passcodeState('No passcode')).toBe('none');
     expect(taxIdFor({ ...data.shop, vatNumber: null, ntn: '1234567-8', strn: null })).toEqual({ label: 'Tax IDs', value: 'NTN 1234567-8' });
     expect(quoteFor({ source: 'none', lines: [], totals: null, estimate: null }, 'en-GB')).toBeNull();
+  });
+  it('BUG-01: title per country, terms version, QR when showQrCode is on, "Quote to follow" without a quote', () => {
+    const r = receiptInput({ ...data, quote: { source: 'none', lines: [], totals: null, estimate: null } });
+    expect(r.shop.country).toBe('GB');
+    expect(r.termsVersion).toBe(1);
+    expect(r.ticket.statusQrCode).toBe(true);
+    expect(r.quote).toBeNull();
+    expect(r.quoteToFollow).toBe(true);
+    expect(receiptInput(data).quoteToFollow).toBe(false);
+    expect(receiptInput({ ...data, settings: { ...data.settings, showQrCode: false } }).ticket.statusQrCode).toBe(false);
+    expect(receiptInput({ ...data, statusUrl: null }).ticket.statusQrCode).toBe(false);
+    const html = renderIntakeReceipt(r, { paper: 'a4' });
+    expect(html).toContain('Repair intake receipt – not a VAT invoice');
+    expect(html).toContain('Terms and conditions (version 1)');
+    expect(html).toContain('data-qr-value="https://app.example/s/abc"');
+    expect(html).toContain('Quote to follow');
   });
   it('format: asked, then remembered, then the shop default; thermal length', () => {
     expect(receiptFormatFor('A4', null, data.settings)).toBe('A4');

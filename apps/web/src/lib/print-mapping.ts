@@ -49,7 +49,7 @@ export function taxIdFor(shop: IntakeReceiptData['shop']): { label: string; valu
   return null;
 }
 
-/** lines → itemised quote; estimate → "Estimated total"; none → no quote block. */
+/** lines → itemised quote; estimate → "Estimated total"; none → null (the receipt prints "Quote to follow"). */
 export function quoteFor(q: IntakeReceiptData['quote'], locale: string): Quote | null {
   if (q.source === 'lines' && q.totals) {
     const t = q.totals;
@@ -114,6 +114,7 @@ export function receiptInput(d: IntakeReceiptData, images: PrintImages = {}): In
       locale: s.locale,
       currency: s.currency,
       timeZone: s.timezone,
+      country: s.country,
     },
     ticket: {
       number: d.ticket.numberLabel,
@@ -122,6 +123,8 @@ export function receiptInput(d: IntakeReceiptData, images: PrintImages = {}): In
       takenBy: d.ticket.staffFirstName,
       priority: d.ticket.priority === 'URGENT' ? 'Urgent' : null,
       statusUrl: d.statusUrl,
+      // PR1.3: QR to the status page ("Track your repair") when the shop prints one.
+      statusQrCode: d.settings.showQrCode && !!d.statusUrl,
     },
     customer: { name: d.customer.displayName, phone: d.customer.erased ? null : d.customer.primaryPhone },
     device: {
@@ -136,7 +139,9 @@ export function receiptInput(d: IntakeReceiptData, images: PrintImages = {}): In
     accessories: d.accessories,
     conditionNotes: [d.description, d.conditionNotes].filter(Boolean).join('\n') || null,
     quote: quoteFor(d.quote, s.locale),
+    quoteToFollow: d.quote.source === 'none' || quoteFor(d.quote, s.locale) === null,
     terms: d.terms?.body ?? null,
+    termsVersion: d.terms?.number ?? null,
     signature: d.signature
       ? { imageDataUrl: images.signatureDataUrl ?? null, name: d.signature.signerName, signedAt: d.signature.signedAt }
       : null,

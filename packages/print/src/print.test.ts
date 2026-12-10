@@ -2,6 +2,8 @@ import { toSVG } from 'bwip-js';
 import { describe, expect, it } from 'vitest';
 import {
   code128,
+  intakeReceiptTitle,
+  qrCode,
   formatDateTime,
   formatMoney,
   renderDeviceLabel,
@@ -86,6 +88,70 @@ describe('content', () => {
       expect(html).not.toContain('Terms');
       expect(html).toContain('None recorded');
     }
+  });
+});
+
+describe('PR1.3 receipt content (BUG-01)', () => {
+  const minimal: IntakeReceiptInput = {
+    shop: { name: 'Shop', addressLines: [], locale: 'en-US', currency: 'USD', timeZone: 'America/New_York', country: 'US' },
+    ticket: { number: 'T-1', createdAt: '2026-12-09T12:00:00Z', statusUrl: 'https://app.test/s/AbCdEfGhIjKlMnOpQrStUv', statusQrCode: true },
+    customer: { name: 'A B' },
+    device: { name: 'Phone' },
+    issues: [],
+    checklist: [],
+    accessories: [],
+    quoteToFollow: true,
+    terms: 'Be nice.',
+    termsVersion: 4,
+  };
+
+  it('the title says it is not an invoice, in each market\'s words', () => {
+    expect(intakeReceiptTitle('US')).toBe('Repair intake receipt – not an invoice');
+    expect(intakeReceiptTitle('GB')).toBe('Repair intake receipt – not a VAT invoice');
+    expect(intakeReceiptTitle('PK')).toBe('Repair intake receipt – not a sales tax invoice');
+    expect(intakeReceiptTitle(null)).toBe('Repair intake receipt – not a tax invoice');
+    for (const paper of ['letter', 'thermal-80mm'] as const) {
+      expect(renderIntakeReceipt(minimal, { paper })).toContain('<div class="doc-title">Repair intake receipt – not an invoice</div>');
+      expect(renderIntakeReceipt({ ...minimal, shop: { ...minimal.shop, country: 'GB' } }, { paper })).toContain('not a VAT invoice');
+    }
+  });
+
+  it('prints the terms version number', () => {
+    expect(renderIntakeReceipt(minimal, { paper: 'a4' })).toContain('<h2>Terms and conditions (version 4)</h2>');
+    expect(renderIntakeReceipt(minimal, { paper: 'thermal-80mm' })).toContain('<h2>Terms (version 4)</h2>');
+    expect(renderIntakeReceipt({ ...minimal, termsVersion: null }, { paper: 'a4' })).toContain('<h2>Terms and conditions</h2>');
+  });
+
+  it('"Quote to follow" when there is no quote or estimate; the quote wins when there is one', () => {
+    for (const paper of ['a4', 'thermal-80mm'] as const) expect(renderIntakeReceipt(minimal, { paper })).toContain('Quote to follow');
+    expect(renderIntakeReceipt({ ...minimal, quoteToFollow: false }, { paper: 'a4' })).not.toContain('Quote to follow');
+    expect(renderIntakeReceipt({ ...minimal, quote: US.quote }, { paper: 'a4' })).not.toContain('Quote to follow');
+  });
+
+  it('a QR code of the status link next to "Track your repair" when showQrCode is on', () => {
+    for (const paper of ['letter', 'thermal-80mm'] as const) {
+      const html = renderIntakeReceipt(minimal, { paper });
+      const svg = toSVG({ bcid: 'qrcode', text: minimal.ticket.statusUrl!, scale: 1, paddingwidth: 0, paddingheight: 0 });
+      const path = /<path[^>]*d="([^"]+)"/.exec(svg)![1]!;
+      expect(html).toContain('data-qr-value="https://app.test/s/AbCdEfGhIjKlMnOpQrStUv"');
+      expect(html).toContain(path);
+      expect(html).toContain('Track your repair');
+      expect((html.match(/<svg/g) ?? []).length).toBe(2);
+      const off = renderIntakeReceipt({ ...minimal, ticket: { ...minimal.ticket, statusQrCode: false } }, { paper });
+      expect(off).not.toContain('data-qr-value');
+      expect(off).toContain('https://app.test/s/AbCdEfGhIjKlMnOpQrStUv');
+    }
+  });
+
+  it('QR codes are sized with a 4-module quiet zone and refuse non-URLs', () => {
+    const q = qrCode('https://app.test/s/AbCdEfGhIjKlMnOpQrStUv', { sizeMm: 21 });
+    expect(q.modules).toBe(29); // version 3 for a 41-character link
+    expect((q.modules - 21) % 4).toBe(0);
+    expect(q.moduleMm).toBeGreaterThanOrEqual(0.33);
+    expect(q.html).toContain(`padding:${4 * q.moduleMm}mm`);
+    expect(() => qrCode('javascript:alert(1)', { sizeMm: 20 })).toThrow();
+    expect(() => qrCode('https://x.test/"><script>', { sizeMm: 20 })).not.toThrow();
+    expect(qrCode('https://x.test/"><script>', { sizeMm: 20 }).html).not.toContain('"><script>');
   });
 });
 

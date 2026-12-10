@@ -57,3 +57,22 @@ test('L9: the print preview frame is sandboxed and Chromium still runs its print
   });
   await expect.poll(() => consoleText.some((t) => /Ignored call to 'print\(\)'/.test(t))).toBe(true);
 });
+
+test('BUG-01: the intake receipt says "not a VAT invoice", prints the terms version, the QR code and "Quote to follow"', async ({ page, context }) => {
+  await context.addInitScript(() => {
+    window.print = () => undefined;
+  });
+  await mockSprint2(page, { me: ME_WITH_SHOP }).then((api) => {
+    quoteFor(api.s3, api.tickets.find((t) => t.id === 'tkt_1042')!).estimate = null;
+  });
+  await page.goto('/print/tickets/tkt_1042/intake_receipt?format=A4');
+  const frame = page.locator('iframe[title="Intake receipt preview"]');
+  await expect(frame).toBeVisible();
+  const doc = (await frame.getAttribute('srcdoc')) ?? '';
+  expect(doc).toContain('Repair intake receipt – not a VAT invoice');
+  expect(doc).toContain('Terms and conditions (version 3)');
+  expect(doc).toContain('data-qr-value="https://app.test/s/AbCdEfGhIjKlMnOpQrStUv"');
+  expect(doc).toContain('Track your repair');
+  expect(doc).toContain('Quote to follow');
+  await expect(frame.contentFrame().getByRole('img', { name: /^QR code: https:\/\/app\.test\/s\// })).toBeVisible();
+});

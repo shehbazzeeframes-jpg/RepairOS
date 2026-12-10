@@ -145,17 +145,19 @@ export function quoteTotalMinor(t: { lineCount: number; linesTotalMinor: number;
 
 /**
  * B3: which fields of a line write need `pos.discount`. Custom lines (B4) may set and change their own unit price
- * with `tickets.edit`; a discount always needs `pos.discount`. The API returns 403 FORBIDDEN naming these fields
- * (`issues[].path`); quantity and description stay editable.
+ * with `tickets.edit`; a discount always needs `pos.discount`. Review L4 (DECISIONS 2026-12-09): choosing EXEMPT tax
+ * on a custom line needs `pos.discount` too (front desk must not bypass tax). The API returns 403 FORBIDDEN naming
+ * these fields (`issues[].path`; EXEMPT → `taxClass`); quantity and description stay editable.
  */
 export function linePermissionProblems(
-  write: { kind: TicketItemKind; priceOverride?: unknown; unitPriceMinor?: unknown; discount?: unknown },
+  write: { kind: TicketItemKind; priceOverride?: unknown; unitPriceMinor?: unknown; discount?: unknown; taxClass?: TaxClass },
   canDiscount: boolean,
-): ('priceOverride' | 'discount')[] {
+): ('priceOverride' | 'discount' | 'taxClass')[] {
   if (canDiscount) return [];
-  const out: ('priceOverride' | 'discount')[] = [];
+  const out: ('priceOverride' | 'discount' | 'taxClass')[] = [];
   if (write.kind !== 'CUSTOM' && (write.priceOverride !== undefined || write.unitPriceMinor !== undefined)) out.push('priceOverride');
   if (write.discount !== undefined) out.push('discount');
+  if (write.kind === 'CUSTOM' && write.taxClass === 'EXEMPT') out.push('taxClass');
   return out;
 }
 

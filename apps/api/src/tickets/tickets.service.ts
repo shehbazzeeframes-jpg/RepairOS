@@ -16,6 +16,7 @@ import {
   dueAtFor,
   dueInputProblem,
   hasPermission,
+  linePermissionProblems,
   IDEMPOTENCY_WINDOW_MINUTES,
   type PasscodeReveal,
   PASSCODE_REVEALS_PER_HOUR,
@@ -38,7 +39,7 @@ import {
 } from '@repairos/contracts';
 import type { StagedUpload } from '@repairos/db';
 import { AttachmentsService } from '../attachments/attachments.service';
-import { addLines, finishLineWrite, lineContext, prefixIssues } from '../quotes/lines';
+import { addLines, finishLineWrite, forbiddenFields, lineContext, prefixIssues } from '../quotes/lines';
 import {
   decryptField,
   FieldDecryptError,
@@ -214,6 +215,13 @@ export class TicketsService {
       if ((input.newCustomer || input.newDevice || input.devicePasscode) && !hasPermission(actor.role, 'customers.manage')) {
         throw forbidden(API_ERROR_MESSAGES.FORBIDDEN);
       }
+      // Review L4: a tax-exempt custom line needs pos.discount, at check-in too.
+      const exempt = (input.items ?? []).flatMap((it, i) =>
+        linePermissionProblems({ kind: it.item.kind, taxClass: it.item.kind === 'CUSTOM' ? it.item.taxClass : undefined }, hasPermission(actor.role, 'pos.discount')).map(
+          () => `items.${i}.item.taxClass`,
+        ),
+      );
+      if (exempt.length) throw forbiddenFields(exempt);
 
       // Locks in the lock order (../repair/locks): INITIAL status → customer → warranty ticket(s) → device → number.
       const initialRef = await tx.ticketStatus.findFirst({ where: { systemRole: 'INITIAL' }, select: { id: true } });

@@ -107,16 +107,16 @@ describe('timesheets', () => {
 });
 
 describe('audit', () => {
-  it('has the 22 Sprint 1 + 12 Sprint 2 + 19 Sprint 3 actions, each in a group', () => {
+  it('has the 22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3 actions, each in a group', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT2_AUDIT_ACTIONS).toHaveLength(12);
-    expect(SPRINT3_AUDIT_ACTIONS).toHaveLength(19);
-    expect(AUDIT_ACTIONS).toHaveLength(53);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(53);
+    expect(SPRINT3_AUDIT_ACTIONS).toHaveLength(20);
+    expect(AUDIT_ACTIONS).toHaveLength(54);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(54);
     expect(Object.keys(AUDIT_ACTION_META).sort()).toEqual([...AUDIT_ACTIONS].sort());
     expect(auditActionsInGroup('business_hours')).toEqual(['shop.hours_updated']);
     expect(auditActionsInGroup('tickets')).toEqual(['ticket.cancelled', 'ticket.reopened', 'quote.decision_recorded', 'attachment.deleted']);
-    expect(auditActionsInGroup('pricing')).toHaveLength(11);
+    expect(auditActionsInGroup('pricing')).toHaveLength(12);
     expect(auditActionsInGroup('notifications')).toEqual(['notification_template.updated', 'shop.messaging_settings_updated']);
     expect(auditActionsInGroup('ticket_settings')).toEqual([
       'ticket_status.created',

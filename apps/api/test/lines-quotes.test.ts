@@ -183,6 +183,31 @@ describe('lines and totals through the engine (LI1–LI3)', () => {
   });
 });
 
+describe('custom lines: tax and price authority (review L4)', () => {
+  it('EXEMPT tax on a custom line needs pos.discount (add and check-in); a custom price change is audited', async () => {
+    const t = await checkInNew(us.frontDesk.agent);
+    const custom = (taxClass: string) => ({ itemsVersion: 0, item: { kind: 'CUSTOM', description: 'Data recovery', unitPrice: usd(5000), taxClass } });
+    const fd = await us.frontDesk.agent.post(`/api/tickets/${t.id}/items`).send(custom('EXEMPT'));
+    expect(fd.status).toBe(403);
+    expect(fd.body.issues).toEqual([{ path: ['item', 'taxClass'], message: 'Needs pos.discount' }]);
+    await us.frontDesk.agent.post(`/api/tickets/${t.id}/items`).send(custom('SERVICES')).expect(201);
+    const mgr = await us.manager.agent.post(`/api/tickets/${t.id}/items`).send({ ...custom('EXEMPT'), itemsVersion: 1 }).expect(201);
+    expect((mgr.body as TicketItemsResponse).items.at(-1)).toMatchObject({ taxClass: 'EXEMPT', taxMinor: 0 });
+    // Check-in with an exempt custom line: front desk → 403 at items[0].item.taxClass.
+    await expect(checkInNew(us.frontDesk.agent, { extra: { items: [{ item: { kind: 'CUSTOM', description: 'Exempt', unitPrice: usd(100), taxClass: 'EXEMPT' } }] } })).rejects.toThrow(
+      /check-in failed: 403 .*"path":\["items",0,"item","taxClass"\]/,
+    );
+    await checkInNew(us.manager.agent, { extra: { items: [{ item: { kind: 'CUSTOM', description: 'Exempt', unitPrice: usd(100), taxClass: 'EXEMPT' } }] } });
+
+    // tickets.edit may set a custom line's price; every change is audited.
+    const r = await items(us.frontDesk.agent, t.id);
+    const line = r.items.find((i) => i.taxClass === 'SERVICES')!;
+    await us.frontDesk.agent.patch(`/api/tickets/${t.id}/items/${line.id}`).send({ itemsVersion: r.itemsVersion, unitPriceMinor: 4500 }).expect(200);
+    const ev = (await auditOf(adminDb, us.owner.shopId, 'ticket_item.price_changed')).find((e) => e.entityId === line.id)!;
+    expect(ev).toMatchObject({ actorUserId: us.frontDesk.userId, before: { unitPriceMinor: 5000 }, after: { ticketId: t.id, itemId: line.id, unitPriceMinor: 4500 } });
+  });
+});
+
 describe('price overrides and discounts (LI2, B3)', () => {
   it('front desk and technicians get 403 naming the fields; quantity/description stay editable', async () => {
     const t = await checkInNew(us.frontDesk.agent);

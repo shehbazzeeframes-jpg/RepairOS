@@ -77,6 +77,17 @@ export function discountFields(d: ParsedDiscount | null | undefined) {
   return d.amountMinor !== undefined ? { discountMinor: d.amountMinor, discountPercentBp: undefined } : { discountMinor: undefined, discountPercentBp: d.percentBp };
 }
 
+/** 403 FORBIDDEN naming the fields that need `pos.discount` (`linePermissionProblems`; dotted paths). */
+export const forbiddenFields = (fields: string[]) =>
+  new ApiException(
+    403,
+    'FORBIDDEN',
+    fields.some((f) => f.endsWith('taxClass'))
+      ? 'Only an owner or manager can make a line tax-exempt, change a price or give a discount.'
+      : 'Only an owner or manager can change a price or give a discount.',
+    fields.map((f) => ({ path: f.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : x)), message: 'Needs pos.discount' })),
+  );
+
 const money = (amountMinor: number, currency: string) => ({ amountMinor, currency });
 
 export interface AddResult {

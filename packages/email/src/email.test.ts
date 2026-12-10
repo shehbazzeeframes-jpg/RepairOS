@@ -47,6 +47,20 @@ describe('ResendEmailProvider', () => {
     expect(err).toMatchObject({ status: 422, message: expect.stringContaining('Invalid from') });
   });
 
+  it('review M2: sends Idempotency-Key; network failures say whether the request may have been sent', async () => {
+    const ok = vi.fn(async () => new Response(JSON.stringify({ id: 'em_1' }), { status: 200 }));
+    await new ResendEmailProvider({ apiKey: 're_test', from: 'x@y.z', fetch: ok as typeof fetch }).send({ ...message, idempotencyKey: 'msg_123' });
+    expect(((ok.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<string, string>)['Idempotency-Key']).toBe('msg_123');
+    const refused = vi.fn(async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    });
+    await expect(new ResendEmailProvider({ apiKey: 're_test', from: 'x@y.z', fetch: refused as typeof fetch }).send(message)).rejects.toMatchObject({ failure: 'pre_send' });
+    const reset = vi.fn(async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    });
+    await expect(new ResendEmailProvider({ apiKey: 're_test', from: 'x@y.z', fetch: reset as typeof fetch }).send(message)).rejects.toMatchObject({ failure: 'interrupted' });
+  });
+
   it('throws EmailSendError when the network fails', async () => {
     const fetchMock = vi.fn(async () => {
       throw new TypeError('fetch failed');

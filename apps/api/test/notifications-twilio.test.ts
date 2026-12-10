@@ -90,6 +90,45 @@ describe('Twilio SMS adapter per shop (mocked HTTP)', () => {
     expect(await adminDb.message.count({ where: { ticketId: t.id } })).toBe(1);
   });
 
+  it('review M2: a timeout after the request was sent → FAILED (INTERRUPTED), never resent, no fallback, no refund', async () => {
+    const email = `int-${Date.now()}@example.com`;
+    respond = () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    };
+    const t = await checkIn(shop.agent, { phone: usPhone(), email });
+    const start = afterGrace();
+    await tick(app, start);
+    const before = calls.length;
+    let m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(m).toMatchObject({ status: 'FAILED', attempts: 1, errorCode: 'INTERRUPTED', nextAttemptAt: expect.any(Date) });
+    expect(m.segmentsCharged).toBeGreaterThan(0); // it may have gone out: the segments stay charged
+    respond = () => json(201, { sid: 'SMnever0000000000000000000000000001', status: 'queued' });
+    for (const s of [31_000, 200_000, 1_000_000]) await tick(app, new Date(start.getTime() + s));
+    expect(calls.length).toBe(before);
+    m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(m).toMatchObject({ status: 'FAILED', attempts: 1, errorCode: 'INTERRUPTED' });
+    expect(await adminDb.message.count({ where: { ticketId: t.id } })).toBe(1); // no email fallback either
+  });
+
+  it('review M2: a connection reset or a 500 is INTERRUPTED; a refused connection (pre-send) and 429 are retried', async () => {
+    const outcome = async (r: () => Response) => {
+      respond = r;
+      const t = await checkIn(shop.agent, { phone: usPhone() });
+      await tick(app, afterGrace());
+      return adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    };
+    const reset = () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) });
+    };
+    expect(await outcome(reset)).toMatchObject({ status: 'FAILED', errorCode: 'INTERRUPTED', attempts: 1 });
+    expect(await outcome(() => json(500, { message: 'oops' }))).toMatchObject({ status: 'FAILED', errorCode: 'INTERRUPTED', attempts: 1 });
+    const refused = () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+    };
+    expect(await outcome(refused)).toMatchObject({ status: 'QUEUED', errorCode: 'PROVIDER_UNAVAILABLE', attempts: 1, sendStartedAt: null });
+    expect(await outcome(() => json(429, { code: 20429, message: 'slow down' }))).toMatchObject({ status: 'QUEUED', errorCode: 'RATE_LIMITED', attempts: 1 });
+  });
+
   it('a delivery callback that arrives before the provider id is stored is kept and applied once the send completes', async () => {
     const sid = 'SMrace0000000000000000000000000001';
     // The callback arrives first (signed, recorded with its status, no message yet).

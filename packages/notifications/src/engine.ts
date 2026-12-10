@@ -497,7 +497,8 @@ export class NotificationEngine {
     try {
       result = await this.callProvider(shop, m);
     } catch (err) {
-      error = err instanceof MessagingSendError ? err : new MessagingSendError(err instanceof Error ? err.message : String(err), 'PROVIDER_UNAVAILABLE');
+      // Review M2: an unexpected error may have happened after the request went out: never retried automatically.
+      error = err instanceof MessagingSendError ? err : new MessagingSendError(err instanceof Error ? err.message : String(err), 'INTERRUPTED');
     }
     return db.tx(async (tx) => {
       if (result) {
@@ -526,16 +527,20 @@ export class NotificationEngine {
         this.deps.logger?.warn({ messageId: m.id, code: e.code, attempt: current.attempts }, 'message send failed (will retry)');
         return [];
       }
-      this.deps.logger?.warn({ messageId: m.id, code: e.code }, 'message send failed');
-      await this.refundSms(tx, current);
+      // Review M2: a failure after the request may have reached the provider (timeout/reset, or a 5xx other than 503)
+      // is INTERRUPTED: FAILED with no automatic resend, no channel fallback and no SMS refund (it may have gone out).
+      const ambiguous = e.code === 'INTERRUPTED' || (e.code === 'PROVIDER_UNAVAILABLE' && !e.retryable);
+      const code = ambiguous ? 'INTERRUPTED' : e.code;
+      this.deps.logger?.warn({ messageId: m.id, code, providerCode: e.code }, 'message send failed');
+      if (!ambiguous) await this.refundSms(tx, current);
       await tx.message.update({
         where: { id: m.id },
-        data: { status: 'FAILED', failedAt: now, errorCode: e.code, errorMessage: ERROR_WORDS[e.code] ?? 'Sending failed' },
+        data: { status: 'FAILED', failedAt: now, errorCode: code, errorMessage: ERROR_WORDS[code] ?? 'Sending failed' },
       });
       if (e.code === 'RECIPIENT_OPTED_OUT' && current.customerId && (current.channel === 'SMS' || current.channel === 'WHATSAPP')) {
         await this.applyOptOutToCustomers(tx, shop.id, [current.customerId], { kind: 'keyword', keyword: 'STOP', channel: current.channel }, now);
       }
-      const fallback = e.retryable ? null : await this.fallback(tx, shop, current, now);
+      const fallback = e.retryable || ambiguous ? null : await this.fallback(tx, shop, current, now);
       if (current.ticketId) await this.refreshTicketFlags(tx, current.ticketId);
       return fallback ? [fallback] : [];
     });
@@ -594,11 +599,12 @@ export class NotificationEngine {
           replyTo: shop.settings.replyToEmail ?? undefined,
           fromName: `${shop.name} via RepairOS`,
           headers,
+          // Review M2: Resend drops a second request with the same key (24 h).
+          idempotencyKey: m.id,
         });
         return { providerMessageId: r.id, provider: this.deps.providers.email.name === 'resend' ? 'RESEND' : 'EMAIL_OUTBOX', status: 'sent' };
       } catch (err) {
-        const status = (err as { status?: number }).status;
-        throw new MessagingSendError(err instanceof Error ? err.message : String(err), status && status >= 400 && status < 500 && status !== 429 ? 'BAD_REQUEST' : 'PROVIDER_UNAVAILABLE');
+        throw emailSendError(err);
       }
     }
     const provider: MessagingProvider | null = m.channel === 'SMS' ? this.deps.providers.sms(shop.smsAccount) : this.deps.providers.whatsapp(shop.whatsappAccount);
@@ -1000,6 +1006,18 @@ function numberOf(v: unknown): number | null {
 
 export function providerKind(channel: string): 'TWILIO' | 'RESEND' {
   return channel === 'EMAIL' ? 'RESEND' : 'TWILIO';
+}
+
+/** Email provider error → MessagingSendError with the review M2 retry rules (only pre-send, 429 and 503 retry). */
+export function emailSendError(err: unknown): MessagingSendError {
+  const message = err instanceof Error ? err.message : String(err);
+  const { status, failure } = err as { status?: number; failure?: 'pre_send' | 'interrupted' };
+  if (status === undefined) return new MessagingSendError(message, failure === 'pre_send' ? 'PROVIDER_UNAVAILABLE' : 'INTERRUPTED');
+  if (status === 429) return new MessagingSendError(message, 'RATE_LIMITED', { httpStatus: status });
+  if (status >= 500) return new MessagingSendError(message, 'PROVIDER_UNAVAILABLE', { httpStatus: status });
+  if (status === 401 || status === 403) return new MessagingSendError(message, 'AUTH', { httpStatus: status });
+  // 2xx without an id: the provider accepted something. Other 4xx: refused, not sent.
+  return new MessagingSendError(message, status < 300 ? 'INTERRUPTED' : 'BAD_REQUEST', { httpStatus: status });
 }
 
 export async function upsertTicketState(tx: ScopedTx, ticketId: string, data: { muted?: boolean; hasUnreadReply?: boolean; lastMessageFailed?: boolean }): Promise<void> {

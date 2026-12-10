@@ -62,6 +62,10 @@ describe('TwilioSmsProvider', () => {
     [401, 20003, 'AUTH', false],
     [429, 20429, 'RATE_LIMITED', true],
     [503, undefined, 'PROVIDER_UNAVAILABLE', true],
+    // Review M2: other 5xx answers are ambiguous (the message may have been accepted): never retried.
+    [500, undefined, 'PROVIDER_UNAVAILABLE', false],
+    [502, undefined, 'PROVIDER_UNAVAILABLE', false],
+    [504, undefined, 'PROVIDER_UNAVAILABLE', false],
   ])('HTTP %i code %s → %s (retryable %s)', async (status, code, expected, retryable) => {
     const f = mockFetch(status, { code, message: 'nope', more_info: 'https://www.twilio.com/docs/errors/x', status });
     const err = (await sms(f).send({ channel: 'sms', to: '+14155550100', body: 'x' }).catch((e: unknown) => e)) as MessagingSendError;
@@ -71,12 +75,38 @@ describe('TwilioSmsProvider', () => {
     expect(err.details.httpStatus).toBe(status);
   });
 
-  it('network failure is retryable; bad input never reaches Twilio', async () => {
+  const fetchError = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+
+  it.each([
+    ['ECONNREFUSED', 'PROVIDER_UNAVAILABLE', true],
+    ['ENOTFOUND', 'PROVIDER_UNAVAILABLE', true],
+    ['UND_ERR_CONNECT_TIMEOUT', 'PROVIDER_UNAVAILABLE', true],
+    ['ECONNRESET', 'INTERRUPTED', false],
+    ['UND_ERR_SOCKET', 'INTERRUPTED', false],
+    ['UND_ERR_HEADERS_TIMEOUT', 'INTERRUPTED', false],
+  ])('review M2: network error %s → %s (retryable %s)', async (code, expected, retryable) => {
     const f = vi.fn(async () => {
-      throw new TypeError('fetch failed');
+      throw fetchError(code);
     });
     const err = (await sms(f as unknown as FetchMock).send({ channel: 'sms', to: '+14155550100', body: 'x' }).catch((e: unknown) => e)) as MessagingSendError;
-    expect(err).toMatchObject({ code: 'PROVIDER_UNAVAILABLE', retryable: true });
+    expect(err).toMatchObject({ code: expected, retryable });
+  });
+
+  it('review M2: our timeout firing after the request was sent is INTERRUPTED, never retried', async () => {
+    const f = vi.fn(async (_url: string, init: RequestInit) => {
+      await new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+      return json(201, {});
+    });
+    const err = (await sms(f as unknown as FetchMock, { timeoutMs: 20 }).send({ channel: 'sms', to: '+14155550100', body: 'x' }).catch((e: unknown) => e)) as MessagingSendError;
+    expect(err).toMatchObject({ code: 'INTERRUPTED', retryable: false });
+    // An error without a cause code is ambiguous too.
+    const g = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    expect(await sms(g as unknown as FetchMock).send({ channel: 'sms', to: '+14155550100', body: 'x' }).catch((e: unknown) => e)).toMatchObject({ code: 'INTERRUPTED', retryable: false });
+  });
+
+  it('bad input never reaches Twilio', async () => {
 
     const g = mockFetch(201, { sid: 'SM1' });
     await expect(sms(g).send({ channel: 'sms', to: '03001234567', body: 'x' })).rejects.toMatchObject({ code: 'INVALID_RECIPIENT' });
@@ -222,7 +252,8 @@ describe('MetaWhatsAppProvider', () => {
     [400, 131026, 'INVALID_RECIPIENT', false],
     [401, 190, 'AUTH', false],
     [400, 130429, 'RATE_LIMITED', true],
-    [500, 131000, 'PROVIDER_UNAVAILABLE', true],
+    [500, 131000, 'PROVIDER_UNAVAILABLE', false], // review M2: a 500 may have sent it
+    [503, 131016, 'PROVIDER_UNAVAILABLE', true],
   ])('HTTP %i error %i → %s', async (status, code, expected, retryable) => {
     const f = mockFetch(status, { error: { message: 'Re-engagement message', type: 'OAuthException', code, error_data: { details: 'more than 24 hours' }, fbtrace_id: 'x' } });
     const err = (await meta(f).send({ channel: 'whatsapp', to: '+923001234567', body: 'hi' }).catch((e: unknown) => e)) as MessagingSendError;

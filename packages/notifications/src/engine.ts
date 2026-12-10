@@ -21,6 +21,8 @@ import {
   TEMPORARY_RETRY_DELAYS_SECONDS,
   US_FIRST_SMS_STOP_NOTICE,
   formatPhone,
+  isQuietHours,
+  nextQuietEnd,
   usageMonth,
   type UsableChannel,
 } from '@repairos/contracts';
@@ -484,10 +486,16 @@ export class NotificationEngine {
   async sendMessage(shopId: string, messageId: string, now = new Date()): Promise<string[]> {
     const db = this.db(shopId);
     const claimed = await db.tx(async (tx) => {
+      // Lock order: the customer (3) before the message (8): a STOP / address change either committed before this
+      // re-check (and is seen) or waits until the claim is committed.
+      const [peek] = await tx.$queryRaw<{ customerId: string | null }[]>`SELECT "customerId" FROM "messages" WHERE "id" = ${messageId}`;
+      if (peek?.customerId) await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${peek.customerId} FOR SHARE`;
       const [m] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${messageId} FOR UPDATE`;
       if (!m || m.status !== 'QUEUED' || m.sendStartedAt || (m.nextAttemptAt && m.nextAttemptAt.getTime() > now.getTime())) return null;
-      await tx.message.update({ where: { id: m.id }, data: { sendStartedAt: now, attempts: { increment: 1 } } });
+      if (m.customerId !== (peek?.customerId ?? null)) return null; // changed between the two reads (erase): next tick
       const shop = await loadShopCtx(tx, this.config);
+      if (await this.recheckAtSend(tx, shop, m, now)) return null;
+      await tx.message.update({ where: { id: m.id }, data: { sendStartedAt: now, attempts: { increment: 1 } } });
       return { m: { ...m, attempts: m.attempts + 1 }, shop };
     });
     if (!claimed) return [];
@@ -500,7 +508,7 @@ export class NotificationEngine {
       // Review M2: an unexpected error may have happened after the request went out: never retried automatically.
       error = err instanceof MessagingSendError ? err : new MessagingSendError(err instanceof Error ? err.message : String(err), 'INTERRUPTED');
     }
-    return db.tx(async (tx) => {
+    const out = await db.tx(async (tx) => {
       if (result) {
         const status: MessageStatus = result.status === 'queued' || result.status === 'accepted' || result.status === 'sending' ? 'QUEUED' : 'SENT';
         await tx.message.update({
@@ -513,11 +521,11 @@ export class NotificationEngine {
         for (const p of pending) await this.applyStatusInTx(tx, m.id, p.payload as unknown as StoredStatus, now);
         if (m.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
         this.deps.logger?.info({ messageId: m.id, channel: m.channel, provider: result.provider }, 'message sent');
-        return [];
+        return { fallbacks: [] as string[], optOut: null };
       }
       const e = error as MessagingSendError;
       const [current] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${m.id} FOR UPDATE`;
-      if (!current) return [];
+      if (!current) return { fallbacks: [], optOut: null };
       if (e.retryable && current.attempts <= TEMPORARY_RETRY_DELAYS_SECONDS.length) {
         const delay = TEMPORARY_RETRY_DELAYS_SECONDS[current.attempts - 1] ?? 600;
         await tx.message.update({
@@ -525,7 +533,7 @@ export class NotificationEngine {
           data: { sendStartedAt: null, nextAttemptAt: new Date(now.getTime() + delay * 1000), errorCode: e.code, errorMessage: ERROR_WORDS[e.code] ?? e.message },
         });
         this.deps.logger?.warn({ messageId: m.id, code: e.code, attempt: current.attempts }, 'message send failed (will retry)');
-        return [];
+        return { fallbacks: [], optOut: null };
       }
       // Review M2: a failure after the request may have reached the provider (timeout/reset, or a 5xx other than 503)
       // is INTERRUPTED: FAILED with no automatic resend, no channel fallback and no SMS refund (it may have gone out).
@@ -537,13 +545,70 @@ export class NotificationEngine {
         where: { id: m.id },
         data: { status: 'FAILED', failedAt: now, errorCode: code, errorMessage: ERROR_WORDS[code] ?? 'Sending failed' },
       });
-      if (e.code === 'RECIPIENT_OPTED_OUT' && current.customerId && (current.channel === 'SMS' || current.channel === 'WHATSAPP')) {
-        await this.applyOptOutToCustomers(tx, shop.id, [current.customerId], { kind: 'keyword', keyword: 'STOP', channel: current.channel }, now);
-      }
-      const fallback = e.retryable || ambiguous ? null : await this.fallback(tx, shop, current, now);
+      // Review L1: the provider says the customer opted out. Recording it locks the customer (level 3), which must not
+      // happen while this transaction holds the message (level 8): it is applied in its own transaction below, and
+      // the fallback channel is planned there too (after the opt-out, so the opted-out channel is never picked).
+      const optOut =
+        e.code === 'RECIPIENT_OPTED_OUT' && current.customerId && (current.channel === 'SMS' || current.channel === 'WHATSAPP')
+          ? { customerId: current.customerId, channel: current.channel as 'SMS' | 'WHATSAPP' }
+          : null;
+      const fallback = e.retryable || ambiguous || optOut ? null : await this.fallback(tx, shop, current, now);
       if (current.ticketId) await this.refreshTicketFlags(tx, current.ticketId);
+      return { fallbacks: fallback ? [fallback] : [], optOut };
+    });
+    if (!out.optOut) return out.fallbacks;
+    const { customerId, channel } = out.optOut;
+    return db.tx(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${customerId} FOR UPDATE`;
+      await this.applyOptOutToCustomers(tx, shop.id, [customerId], { kind: 'keyword', keyword: 'STOP', channel }, now);
+      const [failed] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${m.id} FOR UPDATE`;
+      if (!failed || failed.status !== 'FAILED') return [];
+      const fallback = await this.fallback(tx, shop, failed, now);
+      if (failed.ticketId) await this.refreshTicketFlags(tx, failed.ticketId);
       return fallback ? [fallback] : [];
     });
+  }
+
+  /**
+   * Review M3: re-check a QUEUED message right before it is handed to the provider (it may have waited for a retry or
+   * the queue): the customer may have replied STOP, changed or removed the address, or the channel may be off; quiet
+   * hours may have started since a retry was planned. Returns true when the message is not sent now: SKIPPED (with
+   * the SMS segments refunded) or rescheduled to the end of quiet hours (refunded; charged again when it is due).
+   * HELP auto-replies (KEYWORD_REPLY) are answers to the customer and are not re-checked.
+   */
+  private async recheckAtSend(tx: ScopedTx, shop: ShopCtx, m: MessageRow, now: Date): Promise<boolean> {
+    if (m.trigger === 'KEYWORD_REPLY' || !m.customerId) return false;
+    const finish = async (data: Prisma.MessageUpdateInput) => {
+      await this.refundSms(tx, m);
+      await tx.message.update({ where: { id: m.id }, data });
+      if (m.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
+      this.deps.logger?.info({ messageId: m.id, status: data.status, skipReason: data.skipReason ?? null }, 'message re-checked at send time: not sent');
+      return true;
+    };
+    const skip = (reason: MessageSkipReason) => finish({ status: 'SKIPPED', skipReason: reason, scheduledFor: null, nextAttemptAt: null });
+    const customer = await loadCustomerCtx(tx, m.customerId);
+    if (!customer || customer.erased) return skip('CUSTOMER_ERASED');
+    const pick = await this.pick(tx, shop, customer, {
+      purpose: m.trigger === 'STATUS' ? 'automatic' : 'manual',
+      content: m.customBody ? 'custom' : 'template',
+      key: m.templateKey ?? 'general_update',
+      now,
+    });
+    const usable = pick.usable.find((u) => u.channel === m.channel);
+    const excluded = pick.excluded.find((e) => e.channel === m.channel)?.reason;
+    // Already charged / already rendered: the quota and the WhatsApp window/template were settled when it was queued.
+    const settled = excluded === 'QUOTA_USED_UP' || excluded === 'OUTSIDE_WHATSAPP_WINDOW' || excluded === 'TEMPLATE_NOT_APPROVED';
+    if (!usable && excluded && !settled) {
+      if (excluded === 'OPTED_OUT') return skip('OPTED_OUT');
+      if (excluded === 'CUSTOMER_ERASED') return skip('CUSTOMER_ERASED');
+      if (excluded === 'CHANNEL_OFF' || excluded === 'CHANNEL_PENDING' || excluded === 'SMS_NOT_OFFERED') return skip('CHANNEL_OFF');
+      return skip('CONTACT_CHANGED');
+    }
+    if (usable && usable.to !== m.to) return skip('CONTACT_CHANGED');
+    if (m.channel !== 'EMAIL' && m.delivery === 'AUTOMATIC' && !m.quietHoursOverride && isQuietHours(now, shop.timezone, quietOf(shop))) {
+      return finish({ status: 'SCHEDULED', scheduledFor: nextQuietEnd(now, shop.timezone, quietOf(shop)), nextAttemptAt: null });
+    }
+    return false;
   }
 
   /** §6.3.3: after a PERMANENT failure of an automatic/quote message, the next usable channel is tried once. */
@@ -955,6 +1020,23 @@ export class NotificationEngine {
     const data: Record<string, unknown> = { ...effect.set };
     for (const ce of effect.consentEvents) if (ce.purpose === 'MARKETING' && ce.state === 'WITHDRAWN') data[marketingColumn[ce.channel] as string] = null;
     await tx.customer.updateMany({ where: { id: { in: customerIds } }, data });
+    // Review M3: QUEUED messages of the opted-out channel(s) not yet handed to the provider (waiting for a retry or
+    // the queue) are skipped now, SMS segments refunded. (PLANNED/SCHEDULED ones are re-checked when due.)
+    const stopped = (['SMS', 'WHATSAPP', 'EMAIL'] as const).filter(
+      (ch) => (effect.set as Record<string, unknown>)[ch === 'SMS' ? 'serviceOptOutSms' : ch === 'WHATSAPP' ? 'serviceOptOutWhatsapp' : 'serviceOptOutEmail'] === true,
+    );
+    if (stopped.length) {
+      const pending = await tx.$queryRaw<MessageRow[]>`
+        SELECT * FROM "messages"
+        WHERE "customerId" = ANY(${customerIds}::text[]) AND "channel" = ANY(${stopped}::text[]) AND "status" = 'QUEUED'
+          AND "sendStartedAt" IS NULL AND "direction" = 'OUTBOUND' AND ("trigger" IS NULL OR "trigger" <> 'KEYWORD_REPLY')
+        ORDER BY "id" COLLATE "C" FOR UPDATE`;
+      for (const p of pending) {
+        await this.refundSms(tx, p);
+        await tx.message.update({ where: { id: p.id }, data: { status: 'SKIPPED', skipReason: 'OPTED_OUT', scheduledFor: null, nextAttemptAt: null } });
+      }
+      for (const ticketId of new Set(pending.map((p) => p.ticketId).filter((x): x is string => !!x))) await this.refreshTicketFlags(tx, ticketId);
+    }
     if (effect.consentEvents.length) {
       await tx.customerConsentEvent.createMany({
         data: customerIds.flatMap((customerId) =>

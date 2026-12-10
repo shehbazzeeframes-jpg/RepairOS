@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, createTestApp, testConfig } from './helpers';
 import { usPhone } from './s2';
-import { activateAccount, afterGrace, checkIn, engineOf, PUBLIC_API, type SmsAccount, statusParams, tick, twilioRequest, quiesce } from './s3b';
+import { activateAccount, afterGrace, checkIn, engineOf, inboundParams, PUBLIC_API, type SmsAccount, statusParams, tick, twilioRequest, quiesce } from './s3b';
 
 type Call = { url: string; init: RequestInit };
 const calls: Call[] = [];
@@ -40,6 +40,7 @@ afterAll(async () => {
   await app?.close();
 });
 
+const sentToSince = (index: number) => calls.slice(index).map((x) => new URLSearchParams(x.init.body as string).get('To'));
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 describe('Twilio SMS adapter per shop (mocked HTTP)', () => {
@@ -127,6 +128,124 @@ describe('Twilio SMS adapter per shop (mocked HTTP)', () => {
     };
     expect(await outcome(refused)).toMatchObject({ status: 'QUEUED', errorCode: 'PROVIDER_UNAVAILABLE', attempts: 1, sendStartedAt: null });
     expect(await outcome(() => json(429, { code: 20429, message: 'slow down' }))).toMatchObject({ status: 'QUEUED', errorCode: 'RATE_LIMITED', attempts: 1 });
+  });
+
+  it('review M3: STOP while a retry is pending → the retry is not sent (SKIPPED OPTED_OUT, segments refunded)', async () => {
+    const phone = usPhone();
+    respond = () => json(503, { message: 'down' });
+    const t = await checkIn(shop.agent, { phone });
+    const start = afterGrace();
+    await tick(app, start);
+    let m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(m).toMatchObject({ status: 'QUEUED', attempts: 1 });
+    expect(m.segmentsCharged).toBeGreaterThan(0);
+    const usage = async () => (await adminDb.smsUsageMonth.findFirstOrThrow({ where: { shopId: shop.shopId, month: m.usageMonth! } })).segments;
+    const used = await usage();
+    const stop = twilioRequest(acc, 'inbound', inboundParams(acc, phone, 'STOP'));
+    await agentFor(app).post(stop.path).set('Content-Type', 'application/x-www-form-urlencoded').set('X-Twilio-Signature', stop.signature).send(stop.body).expect(200);
+    // The STOP itself skips the pending message and refunds its segment.
+    expect(await usage()).toBe(used - m.segmentsCharged);
+    expect(await adminDb.message.findFirstOrThrow({ where: { id: m.id } })).toMatchObject({ status: 'SKIPPED', skipReason: 'OPTED_OUT' });
+    respond = () => json(201, { sid: `SMafterstop${String(calls.length).padStart(24, '0')}`, status: 'queued' });
+    const before = calls.length;
+    await tick(app, new Date(start.getTime() + 31_000));
+    expect(sentToSince(before)).not.toContain(phone);
+    m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id, direction: 'OUTBOUND' } });
+    expect(m).toMatchObject({ status: 'SKIPPED', skipReason: 'OPTED_OUT', segmentsCharged: 0 });
+  });
+
+  it('review M3: the send-time re-check skips a queued message whose customer opted out (the claim reloads the customer)', async () => {
+    const phone = usPhone();
+    respond = () => json(503, { message: 'down' });
+    const t = await checkIn(shop.agent, { phone });
+    const start = afterGrace();
+    await tick(app, start);
+    // Opted out behind the engine's back (e.g. staff edit racing the queue): only the claim's re-check can catch it.
+    await adminDb.customer.update({ where: { id: t.customer.id }, data: { serviceOptOutSms: true } });
+    respond = () => json(201, { sid: `SMrecheck${String(calls.length).padStart(26, '0')}`, status: 'queued' });
+    const before = calls.length;
+    await tick(app, new Date(start.getTime() + 31_000));
+    expect(sentToSince(before)).not.toContain(phone);
+    expect(await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } })).toMatchObject({ status: 'SKIPPED', skipReason: 'OPTED_OUT', segmentsCharged: 0 });
+  });
+
+  it('review M3: an address change while a retry is pending → nothing goes to the old number', async () => {
+    const oldPhone = usPhone();
+    respond = () => json(503, { message: 'down' });
+    const t = await checkIn(shop.agent, { phone: oldPhone });
+    const start = afterGrace();
+    await tick(app, start);
+    const c = (await shop.agent.get(`/api/customers/${t.customer.id}`).expect(200)).body as { version: number };
+    const newPhone = usPhone();
+    await shop.agent.patch(`/api/customers/${t.customer.id}`).send({ version: c.version, phones: [{ number: newPhone, label: 'MOBILE', isPrimary: true }] }).expect(200);
+    respond = () => json(201, { sid: `SMnewnumber${String(calls.length).padStart(24, '0')}`, status: 'queued' });
+    const before = calls.length;
+    await tick(app, new Date(start.getTime() + 31_000));
+    expect(sentToSince(before)).not.toContain(oldPhone);
+    expect(await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } })).toMatchObject({ status: 'SKIPPED', skipReason: 'CONTACT_CHANGED', segmentsCharged: 0 });
+  });
+
+  it('review M3: quiet hours that started while a retry was pending → rescheduled to the end of quiet hours, refunded', async () => {
+    respond = () => json(503, { message: 'down' });
+    const phone = usPhone();
+    const t = await checkIn(shop.agent, { phone });
+    const start = afterGrace();
+    await tick(app, start);
+    const s = (await shop.agent.get('/api/shop/messaging-settings').expect(200)).body;
+    await shop.agent.patch('/api/shop/messaging-settings').send({ version: s.version, quietHoursEnabled: true, quietStart: '00:00', quietEnd: '23:59' }).expect(200);
+    try {
+      const before = calls.length;
+      await tick(app, new Date(start.getTime() + 31_000));
+      expect(sentToSince(before)).not.toContain(phone);
+      const m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+      expect(m).toMatchObject({ status: 'SCHEDULED', segmentsCharged: 0 });
+      expect(m.scheduledFor!.getTime()).toBeGreaterThan(start.getTime());
+    } finally {
+      const s2 = (await shop.agent.get('/api/shop/messaging-settings').expect(200)).body;
+      await shop.agent.patch('/api/shop/messaging-settings').send({ version: s2.version, quietHoursEnabled: false }).expect(200);
+    }
+  });
+
+  it('review L1: RECIPIENT_OPTED_OUT follows the lock order: the engine never holds the message while waiting for the customer', async () => {
+    respond = () => json(503, { message: 'down' });
+    const t = await checkIn(shop.agent, { phone: usPhone(), email: `l1-${Date.now()}@example.com` });
+    const start = afterGrace();
+    await tick(app, start);
+    const m = await adminDb.message.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(m.status).toBe('QUEUED');
+    respond = () => json(400, { code: 21610, message: 'Attempt to send to unsubscribed recipient', status: 400 });
+    // Another transaction (e.g. a STOP webhook) holds the customer (level 3) and will want the message (level 8) next.
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const holder = adminDb.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${t.customer.id} FOR UPDATE`;
+        locked();
+        await released;
+      },
+      { timeout: 20_000 },
+    );
+    await isLocked;
+    const sending = engineOf(app).sendMessage(shop.shopId, m.id, new Date(start.getTime() + 31_000));
+    let messageHeldByEngine = false;
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const r = await adminDb
+        .$transaction(async (tx) => tx.$queryRaw`SELECT "id" FROM "messages" WHERE "id" = ${m.id} FOR UPDATE NOWAIT`)
+        .then(() => 'free')
+        .catch(() => 'held');
+      if (r === 'held') messageHeldByEngine = true;
+    }
+    release();
+    await holder;
+    await sending;
+    expect(messageHeldByEngine).toBe(false);
+    expect(await adminDb.message.findFirstOrThrow({ where: { id: m.id } })).toMatchObject({ status: 'FAILED', errorCode: 'RECIPIENT_OPTED_OUT' });
+    expect((await adminDb.customer.findUniqueOrThrow({ where: { id: t.customer.id } })).serviceOptOutSms).toBe(true);
+    // The fallback is planned after the opt-out (never the opted-out channel).
+    expect(await adminDb.message.findFirst({ where: { fallbackOfMessageId: m.id } })).toMatchObject({ channel: 'EMAIL' });
   });
 
   it('a delivery callback that arrives before the provider id is stored is kept and applied once the send completes', async () => {

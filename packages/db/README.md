@@ -244,7 +244,10 @@ locked in **one statement, sorted by id** (`ORDER BY "id" COLLATE "C"`).
 
 Sprint 3 B notes: `notification_outbox` rows are taken `FOR UPDATE SKIP LOCKED` as the first statement of the outbox
 consumer (never waits, so it cannot join a cycle). Paths that change a customer from a message (STOP keyword, email
-bounce/complaint, `RECIPIENT_OPTED_OUT`) lock the customer (3) before the message (8). Phase A's ticket items / quote /
+bounce/complaint, `RECIPIENT_OPTED_OUT`) lock the customer (3) before the message (8). Review L1: the send-result transaction holds the message
+and records `RECIPIENT_OPTED_OUT` in a **second** transaction (customer → message → fallback). Review M3: the send
+claim takes the customer `FOR SHARE` (3) before the message (8) and re-checks opt-out/address/quiet hours there; an
+opt-out skips the customer's QUEUED messages of that channel (sorted by id, after the customer lock). Phase A's ticket items / quote /
 attachments sit between tickets (4) and devices (5) as the story says; nothing in phase B locks them.
 
 Per path (all through `tenantDb(...).tx`):

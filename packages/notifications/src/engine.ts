@@ -536,7 +536,7 @@ export class NotificationEngine {
         });
         // Status callbacks that arrived before we stored the provider id are applied now (§6.11 race).
         const pending = await tx.$queryRaw<{ eventId: string; payload: Prisma.JsonValue }[]>`
-          SELECT * FROM app_take_pending_webhook_events(${providerKind(m.channel)}, ${result.providerMessageId})`;
+          SELECT * FROM app_take_pending_webhook_events(${shop.id}, ${providerKind(m.channel)}, ${result.providerMessageId})`;
         const fallbacks: string[] = [];
         for (const p of pending) {
           const r = await this.applyStatusInTx(tx, m.id, p.payload as unknown as StoredStatus, now);

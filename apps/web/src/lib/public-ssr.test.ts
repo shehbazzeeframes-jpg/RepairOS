@@ -1,0 +1,49 @@
+import { NextRequest } from 'next/server';
+import { describe, expect, it } from 'vitest';
+import { proxy } from '../proxy';
+import { CLIENT_IP_HEADER, INTERNAL_SECRET_HEADER, clientIpFrom, normalizeIp, ssrApiHeaders, ssrOutcome } from './public-ssr';
+
+const h = (o: Record<string, string>) => new Headers(o);
+
+describe('public page server loader (H1)', () => {
+  it('takes the first x-forwarded-for hop, else x-real-ip', () => {
+    expect(clientIpFrom(h({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'x-real-ip': '10.0.0.1' }))).toBe('203.0.113.7');
+    expect(clientIpFrom(h({ 'x-real-ip': '198.51.100.4' }))).toBe('198.51.100.4');
+    expect(clientIpFrom(h({ 'x-forwarded-for': 'garbage', 'x-real-ip': '2001:db8::1' }))).toBe('2001:db8::1');
+    expect(clientIpFrom(h({}))).toBeNull();
+    expect(normalizeIp('[2001:db8::1]:443')).toBe('2001:db8::1');
+    expect(normalizeIp('203.0.113.7:5123')).toBe('203.0.113.7');
+    expect(normalizeIp('fe80::1%eth0')).toBe('fe80::1');
+    expect(normalizeIp('1.2.3.4\r\nX-Evil: 1')).toBeNull();
+  });
+
+  it('sends the browser IP with the shared secret, and never the values a browser sent', () => {
+    const incoming = h({
+      'x-forwarded-for': '203.0.113.7',
+      [CLIENT_IP_HEADER]: '6.6.6.6',
+      [INTERNAL_SECRET_HEADER]: 'forged',
+      cookie: 'a=b',
+    });
+    expect(ssrApiHeaders(incoming, 's3cret')).toEqual({ Accept: 'application/json', [CLIENT_IP_HEADER]: '203.0.113.7', [INTERNAL_SECRET_HEADER]: 's3cret' });
+    // No secret configured, or no IP: nothing to vouch for, so neither header is sent.
+    expect(ssrApiHeaders(incoming, undefined)).toEqual({ Accept: 'application/json' });
+    expect(ssrApiHeaders(h({ [CLIENT_IP_HEADER]: '6.6.6.6' }), 's3cret')).toEqual({ Accept: 'application/json' });
+  });
+
+  it('only a 404 is a dead end; 429, 5xx and other failures retry from the browser', () => {
+    expect(ssrOutcome(404)).toBe('invalid');
+    expect(ssrOutcome(200)).toBe('parse');
+    for (const s of [429, 500, 502, 503, 400, 403]) expect(ssrOutcome(s)).toBe('retry');
+  });
+
+  it('proxy.ts strips client-supplied internal headers from proxied API requests', () => {
+    const req = new NextRequest('http://localhost/api/public/s/abc', {
+      headers: { [CLIENT_IP_HEADER]: '6.6.6.6', [INTERNAL_SECRET_HEADER]: 'forged', accept: 'application/json' },
+    });
+    const res = proxy(req);
+    const kept = (res.headers.get('x-middleware-override-headers') ?? '').split(',');
+    expect(kept).toContain('accept');
+    expect(kept).not.toContain(CLIENT_IP_HEADER.toLowerCase());
+    expect(kept).not.toContain(INTERNAL_SECRET_HEADER.toLowerCase());
+  });
+});

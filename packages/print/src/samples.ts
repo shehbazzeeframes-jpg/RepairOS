@@ -16,6 +16,7 @@ const usReceipt: IntakeReceiptInput = {
     locale: 'en-US',
     currency: 'USD',
     timeZone: 'America/Chicago',
+    country: 'US',
   },
   ticket: {
     number: '1042',
@@ -23,7 +24,8 @@ const usReceipt: IntakeReceiptInput = {
     dueAt: '2026-12-11T23:00:00Z',
     takenBy: 'Maria G.',
     priority: null,
-    statusUrl: 'lonestardevice.example/status/k7Qm2x',
+    statusUrl: 'https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE',
+    statusQrCode: true,
   },
   customer: { name: 'Jordan Ellis', phone: '(512) 555-0198', email: 'jordan.ellis@example.com' },
   device: { name: 'Apple iPhone 14 Pro', type: 'Phone', color: 'Deep Purple', imei: '356789104523781', passcode: 'on_file' },
@@ -62,6 +64,7 @@ const usReceipt: IntakeReceiptInput = {
     'We are not responsible for data loss. Please back up your device before repair. Water-damaged devices may fail after repair.',
     'Devices not collected within 60 days of the ready notice may be recycled to cover costs, as permitted by Texas law.',
   ].join('\n\n'),
+  termsVersion: 2,
   signature: { name: 'Jordan Ellis', signedAt: '2026-12-09T15:46:00Z' },
   footer: 'Thank you for choosing Lone Star Device Repair · Open Mon–Sat 10am–7pm',
 };
@@ -76,8 +79,17 @@ const ukReceipt: IntakeReceiptInput = {
     locale: 'en-GB',
     currency: 'GBP',
     timeZone: 'Europe/London',
+    country: 'GB',
   },
-  ticket: { number: '2318', createdAt: '2026-12-09T10:05:00Z', dueAt: '2026-12-12T17:00:00Z', takenBy: 'Tom R.', priority: null },
+  ticket: {
+    number: '2318',
+    createdAt: '2026-12-09T10:05:00Z',
+    dueAt: '2026-12-12T17:00:00Z',
+    takenBy: 'Tom R.',
+    priority: null,
+    statusUrl: 'https://app.repairos.example/s/Qm7nT2xVb9LpR4cYd8EwZa',
+    statusQrCode: true,
+  },
   customer: { name: 'Priya Shah', phone: '07700 900123', email: 'priya.shah@example.co.uk' },
   device: { name: 'Apple MacBook Air 13" (M1, 2020)', type: 'Laptop', color: 'Space Grey', serial: 'C02FK3ABQ6L4', passcode: 'not_provided' },
   issues: ['Battery will not hold charge; shuts down at about 30%', 'Trackpad click feels stiff'],
@@ -110,6 +122,7 @@ const ukReceipt: IntakeReceiptInput = {
     'Please back up your data; we are not liable for data loss. We will contact you before any work not shown above.',
     'Items not collected within 90 days of our "ready" notice may be disposed of, after two reminders.',
   ].join('\n\n'),
+  termsVersion: 1,
   signature: { name: 'Priya Shah', signedAt: '2026-12-09T10:09:00Z' },
   footer: 'Camden Gadget Repair Ltd · Registered in England and Wales No. 01234567',
 };
@@ -123,8 +136,17 @@ const pkReceipt: IntakeReceiptInput = {
     locale: 'en-PK',
     currency: 'PKR',
     timeZone: 'Asia/Karachi',
+    country: 'PK',
   },
-  ticket: { number: '587', createdAt: '2026-12-09T13:20:00Z', dueAt: '2026-12-10T12:00:00Z', takenBy: 'Bilal', priority: 'Urgent' },
+  ticket: {
+    number: '587',
+    createdAt: '2026-12-09T13:20:00Z',
+    dueAt: '2026-12-10T12:00:00Z',
+    takenBy: 'Bilal',
+    priority: 'Urgent',
+    statusUrl: 'https://app.repairos.example/s/Lp4cYd8EwZaQm7nT2xVb9R',
+    statusQrCode: true,
+  },
   customer: { name: 'Ahmed Raza', phone: '0321 4567890' },
   device: { name: 'Samsung Galaxy A54 5G', type: 'Phone', color: 'Awesome Graphite', imei: '352781116042395', passcode: 'on_file' },
   issues: ['Screen cracked, green lines on display', 'Charging port loose'],
@@ -158,14 +180,26 @@ const pkReceipt: IntakeReceiptInput = {
     'No warranty on water-damaged phones. Screens carry a 15-day warranty against defects (not breakage).',
     'Please back up your data. The shop is not responsible for data loss.',
   ].join('\n\n'),
+  termsVersion: 3,
   signature: { name: 'Ahmed Raza' },
   footer: 'Shukriya! Thank you for your visit.',
+};
+
+/** A walk-in with no quote or estimate yet: "Quote to follow" (PR1.3). */
+const usQuoteToFollow: IntakeReceiptInput = {
+  ...usReceipt,
+  ticket: { ...usReceipt.ticket, number: '1043', priority: 'Urgent' },
+  checklist: usReceipt.checklist.slice(0, 4),
+  conditionNotes: null,
+  quote: null,
+  quoteToFollow: true,
 };
 
 export const SAMPLE_RECEIPTS: { id: string; paper: ReceiptPaper; input: IntakeReceiptInput }[] = [
   { id: 'us-receipt-letter', paper: 'letter', input: usReceipt },
   { id: 'uk-receipt-a4', paper: 'a4', input: ukReceipt },
   { id: 'pk-receipt-80mm', paper: 'thermal-80mm', input: pkReceipt },
+  { id: 'us-receipt-80mm-quote-to-follow', paper: 'thermal-80mm', input: usQuoteToFollow },
 ];
 
 export const SAMPLE_LABELS: { id: string; size: LabelSize; input: DeviceLabelInput }[] = [
@@ -206,6 +240,7 @@ export const SAMPLE_LABELS: { id: string; size: LabelSize; input: DeviceLabelInp
       issue: 'Screen cracked, green lines · charging port loose',
       dueAt: '2026-12-10T12:00:00Z',
       passcodeOnFile: true,
+      priority: 'Urgent',
     },
   },
 ];

@@ -29,12 +29,13 @@ body{font-size:7pt}
 .cust{font-weight:700}
 .shop{font-size:5.8pt;margin-top:auto;color:#000;text-transform:uppercase;letter-spacing:.05em}
 .pin{font-size:6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .7mm;margin-left:1mm;vertical-align:.3mm}
+.urgent{font-size:6.6pt;font-weight:800;background:#000;color:#fff;border-radius:.6mm;padding:0 .8mm;margin-left:1mm;vertical-align:.3mm;letter-spacing:.04em}
 @media screen{html{background:#e6e8ec}.label{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
 </style>
 </head>
 <body class="paper-57x32mm">
 <div class="label">
-<div class="top"><span class="no">#587<span class="pin">PIN</span></span><span class="due">Due Thu 10/12</span></div>
+<div class="top"><span class="no">#587<span class="urgent">URGENT</span><span class="pin">PIN</span></span><span class="due">Due Thu 10/12</span></div>
 <div class="bc"><div class="barcode" data-barcode-value="587" role="img" aria-label="Barcode 587" style="width:30.6mm;height:8mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 68 24" xmlns="http://www.w3.org/2000/svg">
 <path stroke="#000000" stroke-width="2" d="M1 24L1 0M12 24L12 0M30 24L30 0M38 24L38 0M47 24L47 0M56 24L56 0M67 24L67 0" />
 <path stroke="#000000" stroke-width="1" d="M3.50 24L3.50 0M6.50 24L6.50 0M19.50 24L19.50 0M26.50 24L26.50 0M44.50 24L44.50 0M51.50 24L51.50 0M64.50 24L64.50 0" />
@@ -79,6 +80,7 @@ body{font-size:7pt}
 .cust{font-weight:700}
 .issue,.shop{display:none}
 .pin{font-size:5.6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .6mm;margin-left:1mm;vertical-align:.3mm}
+.urgent{font-size:6pt;font-weight:800;background:#000;color:#fff;border-radius:.6mm;padding:0 .7mm;margin-left:1mm;vertical-align:.3mm;letter-spacing:.04em}
 @media screen{html{background:#e6e8ec}.label{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
 </style>
 </head>
@@ -129,6 +131,7 @@ body{font-size:7pt}
 .cust{font-weight:700}
 .issue,.shop{display:none}
 .pin{font-size:5.6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .6mm;margin-left:1mm;vertical-align:.3mm}
+.urgent{font-size:6pt;font-weight:800;background:#000;color:#fff;border-radius:.6mm;padding:0 .7mm;margin-left:1mm;vertical-align:.3mm;letter-spacing:.04em}
 @media screen{html{background:#e6e8ec}.label{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
 </style>
 </head>
@@ -220,7 +223,11 @@ h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em
 .sig-val{height:13mm;display:flex;align-items:flex-end;font-weight:700;font-size:7.8pt}
 .sig-cap{border-top:.8pt solid #000;font-size:7pt;padding-top:.5mm}
 .sig-name{font-size:7.8pt;font-weight:700;margin-top:.6mm}
-.status-url{font-size:7.6pt;margin-top:2mm;overflow-wrap:anywhere;text-align:center}
+.track{margin-top:2.5mm;text-align:center;font-size:7.8pt;overflow-wrap:anywhere}
+.track .qr{margin:0 auto 1.2mm}
+.qr svg{display:block;width:100%;height:100%}
+.track-url{font-size:7.4pt}
+.q-follow{font-weight:800;font-size:9.5pt}
 .footer{margin-top:2.5mm;text-align:center;font-size:8pt;font-weight:700}
 
 </style>
@@ -229,7 +236,7 @@ h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em
 <div class="roll">
 <div class="c"><div class="shop-name">Al-Madina Mobile Clinic</div><div class="shop-lines">Shop 12, Hafeez Centre, Gulberg III<br>Lahore 54660<br>042 3578 1234</div><div class="taxid">NTN 1234567-8</div></div>
 <hr class="rule solid">
-<div class="c"><div class="doc-title">Repair intake receipt</div><div class="ticket-no">Ticket #587</div><div class="bc"><div class="barcode" data-barcode-value="587" role="img" aria-label="Barcode 587" style="width:27.2mm;height:12mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 68 35" xmlns="http://www.w3.org/2000/svg">
+<div class="c"><div class="doc-title">Repair intake receipt – not a sales tax invoice</div><div class="ticket-no">Ticket #587</div><div class="bc"><div class="barcode" data-barcode-value="587" role="img" aria-label="Barcode 587" style="width:27.2mm;height:12mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 68 35" xmlns="http://www.w3.org/2000/svg">
 <path stroke="#000000" stroke-width="2" d="M1 35L1 0M12 35L12 0M30 35L30 0M38 35L38 0M47 35L47 0M56 35L56 0M67 35L67 0" />
 <path stroke="#000000" stroke-width="1" d="M3.50 35L3.50 0M6.50 35L6.50 0M19.50 35L19.50 0M26.50 35L26.50 0M44.50 35L44.50 0M51.50 35L51.50 0M64.50 35L64.50 0" />
 <path stroke="#000000" stroke-width="3" d="M15.50 35L15.50 0M23.50 35L23.50 0M34.50 35L34.50 0M41.50 35L41.50 0M61.50 35L61.50 0" />
@@ -245,7 +252,7 @@ h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em
 <section class="sec "><h2>Accessories</h2><p>Back cover</p></section>
 
 <hr class="rule"><section class="sec "><h2>Estimate</h2><table class="quote"><tbody><tr><td class="q-desc">Screen replacement (original)</td><td class="q-amt num">Rs 18,500</td></tr><tr><td class="q-desc">Charging port repair</td><td class="q-amt num">Rs 2,500</td></tr></tbody><tfoot><tr class="t-sub"><td colspan="1" class="t-label">Subtotal</td><td class="q-amt num">Rs 21,000</td></tr><tr class=""><td colspan="1" class="t-label">GST 18% (parts)</td><td class="q-amt num">Rs 3,330</td></tr><tr class=""><td colspan="1" class="t-label">Punjab sales tax 16% (services)</td><td class="q-amt num">Rs 400</td></tr><tr class="t-total"><td colspan="1" class="t-label">Estimated total</td><td class="q-amt num">Rs 24,730</td></tr><tr class=""><td colspan="1" class="t-label">Deposit paid</td><td class="q-amt num">Rs 5,000</td></tr><tr class="t-due"><td colspan="1" class="t-label">Balance due on collection</td><td class="q-amt num">Rs 19,730</td></tr></tfoot></table></section>
-<hr class="rule"><section class="sec "><h2>Terms</h2><div class="terms"><p>Collect your phone within 30 days. After that the shop is not responsible for it.</p><p>No warranty on water-damaged phones. Screens carry a 15-day warranty against defects (not breakage).</p><p>Please back up your data. The shop is not responsible for data loss.</p></div></section>
+<hr class="rule"><section class="sec "><h2>Terms (version 3)</h2><div class="terms"><p>Collect your phone within 30 days. After that the shop is not responsible for it.</p><p>No warranty on water-damaged phones. Screens carry a 15-day warranty against defects (not breakage).</p><p>Please back up your data. The shop is not responsible for data loss.</p></div></section>
 <div class="sig">
 <p class="sig-consent">I confirm the details above are correct and I agree to the terms.</p>
 <div class="sig-row">
@@ -254,7 +261,9 @@ h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em
 </div>
 <div class="sig-name">Ahmed Raza</div>
 </div>
-
+<div class="track has-qr"><div class="qr" data-qr-value="https://app.repairos.example/s/Lp4cYd8EwZaQm7nT2xVb9R" role="img" aria-label="QR code: https://app.repairos.example/s/Lp4cYd8EwZaQm7nT2xVb9R" style="width:30mm;height:30mm;padding:2.928mm;box-sizing:border-box;flex:none"><svg shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg">
+<path d="M0 66L14 66L14 52L0 52ZM16 66L18 66L18 64L16 64ZM20 66L22 66L22 64L20 64ZM28 66L30 66L30 64L28 64ZM38 66L44 66L44 62L42 62L42 64L38 64ZM48 66L50 66L50 62L52 62L52 60L48 60L48 62L46 62L46 64L48 64ZM52 66L54 66L54 62L52 62ZM56 66L60 66L60 64L56 64ZM62 66L64 66L64 64L62 64ZM2 64L2 54L12 54L12 64ZM24 64L26 64L26 62L24 62ZM30 64L38 64L38 62L30 62ZM4 62L10 62L10 56L4 56ZM26 62L28 62L28 60L26 60ZM40 62L42 62L42 60L40 60ZM44 62L46 62L46 56L44 56L44 54L46 54L46 50L44 50L44 48L46 48L46 46L42 46L42 48L40 48L40 50L38 50L38 52L42 52L42 58L44 58ZM56 62L62 62L62 58L60 58L60 60L58 60L58 58L60 58L60 56L58 56L58 54L64 54L64 52L60 52L60 50L66 50L66 40L62 40L62 44L64 44L64 48L60 48L60 42L58 42L58 48L54 48L54 44L50 44L50 46L52 46L52 48L48 48L48 58L52 58L52 60L54 60L54 58L56 58ZM64 62L66 62L66 60L64 60ZM16 60L20 60L20 54L16 54L16 56L18 56L18 58L16 58ZM24 60L26 60L26 58L30 58L30 56L32 56L32 54L28 54L28 46L32 46L32 44L36 44L36 48L38 48L38 46L42 46L42 44L50 44L50 42L48 42L48 38L38 38L38 36L36 36L36 38L34 38L34 40L32 40L32 38L30 38L30 40L26 40L26 38L28 38L28 36L24 36L24 40L22 40L22 38L20 38L20 40L18 40L18 42L26 42L26 54L24 54L24 56L22 56L22 58L24 58ZM30 60L32 60L32 58L30 58ZM34 60L36 60L36 58L34 58ZM38 60L40 60L40 56L38 56ZM32 58L34 58L34 56L32 56ZM50 56L50 50L56 50L56 56ZM64 56L66 56L66 54L64 54ZM32 54L34 54L34 52L32 52ZM52 54L54 54L54 52L52 52ZM16 52L22 52L22 50L24 50L24 48L22 48L22 46L20 46L20 48L18 48L18 46L20 46L20 44L16 44ZM0 50L2 50L2 48L0 48ZM6 50L8 50L8 46L4 46L4 42L2 42L2 44L0 44L0 46L2 46L2 48L6 48ZM12 50L14 50L14 48L12 48ZM30 50L36 50L36 48L34 48L34 46L32 46L32 48L30 48ZM10 48L12 48L12 46L14 46L14 44L10 44ZM22 46L24 46L24 44L22 44ZM6 44L8 44L8 42L6 42ZM28 44L28 42L30 42L30 44ZM38 44L38 42L40 42L40 44ZM54 44L56 44L56 38L54 38L54 36L52 36L52 34L50 34L50 36L48 36L48 38L50 38L50 42L52 42L52 40L54 40ZM12 42L16 42L16 40L18 40L18 38L14 38L14 40L12 40ZM40 42L40 40L42 40L42 42ZM0 40L6 40L6 38L8 38L8 36L0 36ZM8 40L12 40L12 38L14 38L14 36L10 36L10 38L8 38ZM18 38L20 38L20 36L18 36ZM32 38L34 38L34 34L32 34ZM60 38L66 38L66 36L60 36ZM8 36L10 36L10 34L8 34ZM20 36L24 36L24 34L20 34ZM42 36L44 36L44 34L46 34L46 32L44 32L44 30L42 30ZM46 36L48 36L48 34L46 34ZM54 36L56 36L56 34L54 34ZM58 36L60 36L60 34L58 34ZM0 34L2 34L2 30L0 30ZM4 34L8 34L8 32L4 32ZM12 34L18 34L18 30L16 30L16 26L14 26L14 28L8 28L8 32L10 32L10 30L14 30L14 32L12 32ZM28 34L30 34L30 32L28 32ZM34 34L36 34L36 30L38 30L38 28L34 28ZM38 34L40 34L40 32L38 32ZM48 34L50 34L50 32L48 32ZM52 34L54 34L54 32L56 32L56 34L58 34L58 30L62 30L62 34L64 34L64 28L66 28L66 18L64 18L64 20L60 20L60 22L62 22L62 24L64 24L64 26L62 26L62 28L58 28L58 26L60 26L60 22L58 22L58 20L56 20L56 16L54 16L54 18L52 18L52 16L50 16L50 18L48 18L48 22L46 22L46 26L48 26L48 28L50 28L50 30L52 30ZM22 32L24 32L24 30L26 30L26 28L28 28L28 26L24 26L24 28L18 28L18 30L22 30ZM30 32L32 32L32 30L30 30ZM46 32L48 32L48 28L44 28L44 30L46 30ZM2 30L4 30L4 28L2 28ZM28 30L30 30L30 28L28 28ZM54 30L54 22L56 22L56 30ZM0 28L2 28L2 26L0 26ZM6 28L8 28L8 26L6 26ZM30 28L34 28L34 26L30 26ZM38 28L40 28L40 26L38 26ZM42 28L44 28L44 26L42 26ZM8 26L14 26L14 24L8 24ZM16 26L18 26L18 24L16 24ZM20 26L24 26L24 24L26 24L26 20L24 20L24 18L28 18L28 16L26 16L26 12L24 12L24 14L22 14L22 18L18 18L18 20L20 20L20 22L18 22L18 24L20 24ZM0 24L4 24L4 22L0 22ZM14 24L16 24L16 18L14 18L14 20L12 20L12 22L14 22ZM28 24L36 24L36 20L32 20L32 22L28 22ZM40 24L44 24L44 22L46 22L46 18L44 18L44 20L42 20L42 22L40 22ZM50 24L50 20L52 20L52 24ZM4 22L10 22L10 20L8 20L8 16L6 16L6 20L4 20ZM38 22L40 22L40 20L38 20ZM2 20L4 20L4 18L2 18ZM36 20L38 20L38 18L36 18ZM0 18L2 18L2 16L0 16ZM10 18L14 18L14 16L10 16ZM16 18L18 18L18 16L16 16ZM30 18L34 18L34 16L30 16ZM38 18L40 18L40 16L38 16ZM42 18L44 18L44 14L42 14ZM28 16L30 16L30 10L28 10ZM34 16L38 16L38 12L40 12L40 8L36 8L36 14L34 14ZM46 16L50 16L50 4L48 4L48 6L44 6L44 8L46 8L46 10L48 10L48 14L46 14ZM0 14L14 14L14 0L0 0ZM16 14L18 14L18 10L16 10ZM20 14L22 14L22 12L24 12L24 10L28 10L28 6L26 6L26 4L24 4L24 8L22 8L22 10L20 10ZM32 14L34 14L34 12L32 12ZM40 14L42 14L42 12L40 12ZM44 14L46 14L46 10L42 10L42 12L44 12ZM52 14L66 14L66 0L52 0ZM2 12L2 2L12 2L12 12ZM54 12L54 2L64 2L64 12ZM4 10L10 10L10 4L4 4ZM18 10L20 10L20 8L18 8ZM32 10L34 10L34 8L32 8ZM56 10L62 10L62 4L56 4ZM20 8L22 8L22 6L20 6ZM34 8L36 8L36 6L40 6L40 8L42 8L42 4L34 4ZM18 6L20 6L20 4L18 4ZM28 6L32 6L32 0L30 0L30 4L28 4ZM46 4L48 4L48 0L44 0L44 2L46 2ZM18 2L20 2L20 0L18 0ZM24 2L26 2L26 0L24 0ZM36 2L40 2L40 0L36 0Z" fill-rule="evenodd" />
+</svg></div><div class="track-text"><strong>Track your repair</strong><br><span class="track-url">https://app.repairos.example/s/Lp4cYd8EwZaQm7nT2xVb9R</span></div></div>
 <hr class="rule"><footer class="footer">Shukriya! Thank you for your visit.</footer>
 </div>
 </body>
@@ -346,8 +355,12 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 .sig-val{height:12mm;display:flex;align-items:flex-end;font-weight:600}
 .sig-cap{border-top:.75pt solid #000;font-size:7.5pt;color:#444;padding-top:.8mm}
 .sig-name{font-size:8.5pt;margin-top:1mm;font-weight:600}
-.status-url{font-size:8pt;margin-top:2mm;overflow-wrap:anywhere}
+.status-url{overflow-wrap:anywhere}
 .footer{margin-top:3.5mm;padding-top:2mm;border-top:.5pt solid #999;text-align:center;font-size:8pt;color:#333}
+.hdr-qr{flex:none;display:flex;flex-direction:column;align-items:center;margin:-1mm -1mm 0 -6mm}
+.hdr-qr-cap{font-size:6.8pt;font-weight:700;text-align:center;line-height:1.1;margin-top:-.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.q-follow{font-weight:700;font-size:10pt}
 
 </style>
 </head>
@@ -356,7 +369,7 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 <header class="hdr">
 <div class="shop"><div class="shop-name">Camden Gadget Repair Ltd</div><div class="shop-lines">14 Parkway<br>London NW1 7AA<br>020 7946 0321 · repairs@camdengadget.example</div><div class="taxid">VAT No. GB 123 4567 89</div></div>
 <div class="doc">
-<div class="doc-title">Repair intake receipt</div>
+<div class="doc-title">Repair intake receipt – not a VAT invoice</div>
 <div class="ticket-no">Ticket #2318</div>
 <div class="barcode" data-barcode-value="2318" role="img" aria-label="Barcode 2318" style="width:22.8mm;height:11mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 57 32" xmlns="http://www.w3.org/2000/svg">
 <path stroke="#000000" stroke-width="2" d="M1 32L1 0M16 32L16 0M23 32L23 0M34 32L34 0M45 32L45 0M56 32L56 0" />
@@ -364,6 +377,9 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 <path stroke="#000000" stroke-width="3" d="M7.50 32L7.50 0M12.50 32L12.50 0M19.50 32L19.50 0M27.50 32L27.50 0M50.50 32L50.50 0" />
 </svg></div>
 </div>
+<div class="hdr-qr"><div class="qr" data-qr-value="https://app.repairos.example/s/Qm7nT2xVb9LpR4cYd8EwZa" role="img" aria-label="QR code: https://app.repairos.example/s/Qm7nT2xVb9LpR4cYd8EwZa" style="width:21mm;height:21mm;padding:2.048mm;box-sizing:border-box;flex:none"><svg shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg">
+<path d="M0 66L14 66L14 52L0 52ZM16 66L20 66L20 64L16 64ZM28 66L36 66L36 64L32 64L32 62L34 62L34 60L32 60L32 58L34 58L34 56L32 56L32 52L30 52L30 60L28 60L28 58L24 58L24 52L26 52L26 56L28 56L28 50L30 50L30 46L28 46L28 48L26 48L26 50L24 50L24 48L22 48L22 56L20 56L20 50L16 50L16 52L18 52L18 54L16 54L16 62L20 62L20 64L22 64L22 62L30 62L30 64L28 64ZM38 66L42 66L42 64L38 64ZM44 66L52 66L52 64L50 64L50 62L52 62L52 64L54 64L54 62L56 62L56 60L52 60L52 58L56 58L56 60L60 60L60 64L62 64L62 60L66 60L66 54L64 54L64 44L62 44L62 46L58 46L58 48L56 48L56 46L58 46L58 44L54 44L54 48L52 48L52 46L50 46L50 48L46 48L46 46L44 46L44 42L42 42L42 40L44 40L44 42L46 42L46 38L44 38L44 36L42 36L42 32L44 32L44 28L46 28L46 26L48 26L48 22L42 22L42 24L40 24L40 30L38 30L38 26L34 26L34 28L36 28L36 32L40 32L40 34L36 34L36 38L38 38L38 36L40 36L40 38L38 38L38 40L36 40L36 42L38 42L38 44L40 44L40 48L44 48L44 50L46 50L46 52L44 52L44 50L36 50L36 48L34 48L34 50L32 50L32 52L34 52L34 56L40 56L40 54L36 54L36 52L42 52L42 56L44 56L44 54L46 54L46 56L48 56L48 64L46 64L46 62L44 62L44 60L42 60L42 64L44 64ZM54 66L56 66L56 64L54 64ZM58 66L60 66L60 64L58 64ZM62 66L64 66L64 64L62 64ZM2 64L2 54L12 54L12 64ZM56 64L58 64L58 62L56 62ZM4 62L10 62L10 56L4 56ZM20 60L20 58L22 58L22 60ZM34 60L38 60L38 58L34 58ZM40 60L42 60L42 58L40 58ZM44 60L46 60L46 58L44 58ZM60 58L60 56L62 56L62 58ZM50 56L50 50L56 50L56 56ZM52 54L54 54L54 52L52 52ZM58 54L58 50L60 50L60 54ZM0 50L2 50L2 40L0 40ZM8 50L10 50L10 48L8 48ZM12 50L16 50L16 48L12 48ZM6 48L8 48L8 46L6 46ZM10 48L12 48L12 46L14 46L14 44L12 44L12 42L16 42L16 48L18 48L18 34L14 34L14 36L16 36L16 38L14 38L14 40L10 40L10 38L8 38L8 40L6 40L6 44L8 44L8 42L10 42ZM20 48L22 48L22 46L20 46ZM24 48L26 48L26 44L24 44L24 42L22 42L22 46L24 46ZM32 48L34 48L34 46L32 46ZM36 46L38 46L38 44L36 44ZM48 46L50 46L50 44L48 44ZM30 44L34 44L34 42L30 42ZM46 44L48 44L48 42L46 42ZM50 44L54 44L54 42L50 42ZM58 44L60 44L60 40L64 40L64 36L62 36L62 34L58 34L58 36L60 36L60 38L58 38L58 36L56 36L56 34L58 34L58 32L62 32L62 30L60 30L60 28L62 28L62 30L64 30L64 28L66 28L66 24L64 24L64 22L62 22L62 20L66 20L66 18L62 18L62 16L52 16L52 20L56 20L56 18L58 18L58 20L60 20L60 22L58 22L58 20L56 20L56 24L58 24L58 30L56 30L56 28L54 28L54 26L52 26L52 28L48 28L48 34L46 34L46 36L48 36L48 40L50 40L50 34L52 34L52 32L54 32L54 34L52 34L52 36L54 36L54 38L52 38L52 40L56 40L56 42L58 42ZM64 44L66 44L66 42L64 42ZM20 42L22 42L22 40L24 40L24 38L22 38L22 36L24 36L24 38L26 38L26 40L28 40L28 38L30 38L30 40L34 40L34 38L32 38L32 36L30 36L30 34L28 34L28 36L26 36L26 34L20 34ZM24 42L26 42L26 40L24 40ZM28 42L30 42L30 40L28 40ZM4 40L6 40L6 38L4 38ZM0 38L4 38L4 36L6 36L6 32L4 32L4 30L6 30L6 28L4 28L4 26L2 26L2 32L0 32L0 34L2 34L2 36L0 36ZM12 38L14 38L14 36L12 36ZM8 36L10 36L10 34L8 34ZM32 36L34 36L34 34L32 34ZM64 36L66 36L66 32L64 32ZM12 34L14 34L14 32L12 32ZM18 34L20 34L20 32L18 32ZM26 34L28 34L28 30L26 30ZM30 34L32 34L32 30L34 30L34 28L32 28L32 26L34 26L34 24L40 24L40 22L36 22L36 16L34 16L34 20L28 20L28 16L26 16L26 12L28 12L28 10L24 10L24 20L22 20L22 10L20 10L20 16L18 16L18 20L16 20L16 24L18 24L18 22L20 22L20 24L22 24L22 30L26 30L26 28L28 28L28 26L24 26L24 22L26 22L26 24L28 24L28 22L30 22L30 24L28 24L28 26L30 26L30 28L28 28L28 30L30 30ZM34 34L36 34L36 32L34 32ZM44 34L46 34L46 32L44 32ZM8 32L12 32L12 30L8 30ZM14 32L16 32L16 28L12 28L12 30L14 30ZM6 28L10 28L10 26L8 26L8 24L6 24L6 22L4 22L4 26L6 26ZM16 28L18 28L18 26L16 26ZM0 26L2 26L2 22L0 22ZM12 26L14 26L14 24L12 24ZM18 26L20 26L20 24L18 24ZM50 26L52 26L52 24L50 24ZM60 26L60 24L62 24L62 26ZM8 24L12 24L12 22L14 22L14 20L12 20L12 18L14 18L14 16L4 16L4 18L6 18L6 20L8 20L8 18L10 18L10 20L8 20ZM52 24L54 24L54 22L52 22ZM40 22L42 22L42 20L40 20ZM48 22L52 22L52 20L48 20ZM0 20L2 20L2 16L0 16ZM38 20L40 20L40 14L38 14ZM42 20L48 20L48 18L46 18L46 16L50 16L50 8L46 8L46 10L48 10L48 14L46 14L46 10L44 10L44 8L40 8L40 6L44 6L44 4L46 4L46 2L44 2L44 0L36 0L36 4L38 4L38 2L42 2L42 4L38 4L38 6L36 6L36 10L42 10L42 12L44 12L44 14L42 14L42 16L44 16L44 18L42 18ZM16 16L18 16L18 8L20 8L20 6L18 6L18 4L16 4ZM28 16L30 16L30 12L28 12ZM32 16L34 16L34 12L32 12ZM0 14L14 14L14 0L0 0ZM36 14L38 14L38 12L36 12ZM40 14L42 14L42 12L40 12ZM52 14L66 14L66 0L52 0ZM2 12L2 2L12 2L12 12ZM54 12L54 2L64 2L64 12ZM4 10L10 10L10 4L4 4ZM22 10L24 10L24 6L26 6L26 0L24 0L24 2L22 2L22 0L20 0L20 4L22 4ZM28 10L34 10L34 8L28 8ZM56 10L62 10L62 4L56 4ZM44 8L46 8L46 6L44 6ZM28 6L30 6L30 4L28 4ZM32 6L34 6L34 0L32 0L32 2L30 2L30 4L32 4ZM46 6L50 6L50 2L48 2L48 4L46 4ZM28 2L30 2L30 0L28 0ZM46 2L48 2L48 0L46 0Z" fill-rule="evenodd" />
+</svg></div><div class="hdr-qr-cap">Track your repair</div></div>
 </header>
 <div class="cards">
 <div class="card"><h2>Ticket</h2><dl class="kv"><dt>Received</dt><dd>09/12/2026, 10:05</dd><dt>Ready by</dt><dd>Sat, 12/12/2026, 17:00</dd><dt>Taken by</dt><dd>Tom R.</dd></dl></div>
@@ -378,7 +394,7 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 </div>
 <section class="sec "><h2>Quote</h2><table class="quote"><thead><tr><th class="q-desc">Description</th><th class="q-qty">Qty</th><th class="q-unit">Unit price</th><th class="q-amt">Amount</th></tr></thead><tbody><tr><td class="q-desc">Battery replacement<div class="q-detail">Genuine-spec cell · 6-month warranty</div></td><td class="q-qty num">1</td><td class="q-unit num">£129.00</td><td class="q-amt num">£129.00</td></tr><tr><td class="q-desc">Trackpad clean and adjustment</td><td class="q-qty num">1</td><td class="q-unit num">£20.00</td><td class="q-amt num">£20.00</td></tr></tbody><tfoot><tr class="t-sub"><td colspan="3" class="t-label">Subtotal</td><td class="q-amt num">£149.00</td></tr><tr class="t-total"><td colspan="3" class="t-label">Total</td><td class="q-amt num">£149.00</td></tr><tr class="t-incl"><td colspan="3" class="t-label">Includes VAT 20%</td><td class="q-amt num">£24.83</td></tr><tr class="t-due"><td colspan="3" class="t-label">Balance due on collection</td><td class="q-amt num">£149.00</td></tr></tfoot></table></section>
 <div class="closing">
-<section class="sec "><h2>Terms and conditions</h2><div class="terms"><p>All prices include VAT at 20%. Quotes are valid for 30 days.</p><p>Repairs are guaranteed for 6 months on parts and labour. This does not affect your statutory rights under the Consumer Rights Act 2015.</p><p>Please back up your data; we are not liable for data loss. We will contact you before any work not shown above.</p><p>Items not collected within 90 days of our &quot;ready&quot; notice may be disposed of, after two reminders.</p></div></section>
+<section class="sec "><h2>Terms and conditions (version 1)</h2><div class="terms"><p>All prices include VAT at 20%. Quotes are valid for 30 days.</p><p>Repairs are guaranteed for 6 months on parts and labour. This does not affect your statutory rights under the Consumer Rights Act 2015.</p><p>Please back up your data; we are not liable for data loss. We will contact you before any work not shown above.</p><p>Items not collected within 90 days of our &quot;ready&quot; notice may be disposed of, after two reminders.</p></div></section>
 <div class="sig">
 <p class="sig-consent">I confirm the details above are correct and I agree to the terms.</p>
 <div class="sig-row">
@@ -388,7 +404,125 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 <div class="sig-name">Priya Shah</div>
 </div>
 </div>
-<footer class="footer">Camden Gadget Repair Ltd · Registered in England and Wales No. 01234567</footer>
+<footer class="footer">Track your repair online: <strong class="status-url">https://app.repairos.example/s/Qm7nT2xVb9LpR4cYd8EwZa</strong><br>Camden Gadget Repair Ltd · Registered in England and Wales No. 01234567</footer>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > receipt us-receipt-80mm-quote-to-follow 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intake receipt – Ticket #1043 – Lone Star Device Repair</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+body{font-size:8.6pt;line-height:1.32}
+.roll{width:80mm;padding:3mm 4mm 6mm}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2.2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.1em}
+.ticket-no{font-size:17pt;font-weight:800;line-height:1.1;margin:.6mm 0 1.4mm;overflow-wrap:anywhere}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.8mm}
+.sec{margin-top:2mm}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2mm;row-gap:.4mm}
+.kv dd{font-weight:700;overflow-wrap:break-word;min-width:0;text-align:right}
+.issues{padding-left:3.6mm}
+.issues li{overflow-wrap:anywhere}
+.none{font-style:italic}
+.checklist{list-style:none}
+.ck{display:flex;justify-content:space-between;gap:2mm;padding:.35mm 0}
+.ck-label{min-width:0;overflow-wrap:anywhere}
+.ck-note{display:block;font-size:7.6pt}
+.ck-res{flex:none;font-weight:700;font-size:7.6pt;text-transform:uppercase}
+.ck-fail .ck-res{background:#000;color:#fff;padding:0 1mm}
+.notes{white-space:pre-wrap;overflow-wrap:anywhere}
+.quote td{vertical-align:top;padding:.45mm 0}
+.q-desc{overflow-wrap:anywhere;padding-right:2mm!important}
+.q-detail{font-size:7.6pt}
+.q-amt{text-align:right;white-space:nowrap}
+.quote tfoot tr:first-child td{border-top:.8pt dashed #000;padding-top:1.2mm}
+.t-label{text-align:left}
+.t-total td{font-size:11pt;font-weight:800}
+.t-incl td{font-size:7.8pt}
+.t-due td{font-weight:800}
+.q-note{font-size:7.6pt;margin-top:1mm}
+.terms{font-size:7pt;line-height:1.3}
+.terms p{margin-bottom:1mm}
+.sig{margin-top:2.5mm}
+.sig-consent{font-size:7.6pt;margin-bottom:1mm}
+.sig-row{display:flex;gap:3mm;align-items:flex-end}
+.sig-field{display:flex;flex-direction:column;justify-content:flex-end}
+.sig-main{flex:1;min-width:0}
+.sig-date{width:20mm}
+.sig-img{display:block;height:13mm;max-width:100%;object-fit:contain;object-position:left bottom}
+.sig-blank{height:13mm}
+.sig-val{height:13mm;display:flex;align-items:flex-end;font-weight:700;font-size:7.8pt}
+.sig-cap{border-top:.8pt solid #000;font-size:7pt;padding-top:.5mm}
+.sig-name{font-size:7.8pt;font-weight:700;margin-top:.6mm}
+.track{margin-top:2.5mm;text-align:center;font-size:7.8pt;overflow-wrap:anywhere}
+.track .qr{margin:0 auto 1.2mm}
+.qr svg{display:block;width:100%;height:100%}
+.track-url{font-size:7.4pt}
+.q-follow{font-weight:800;font-size:9.5pt}
+.footer{margin-top:2.5mm;text-align:center;font-size:8pt;font-weight:700}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll">
+<div class="c"><div class="shop-name">Lone Star Device Repair</div><div class="shop-lines">2401 S Lamar Blvd, Suite 104<br>Austin, TX 78704<br>(512) 555-0147 · hello@lonestardevice.example · lonestardevice.example</div></div>
+<hr class="rule solid">
+<div class="c"><div class="doc-title">Repair intake receipt – not an invoice</div><div class="ticket-no">Ticket #1043</div><div class="bc"><div class="barcode" data-barcode-value="1043" role="img" aria-label="Barcode 1043" style="width:22.8mm;height:12mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 57 35" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 35L1 0M12 35L12 0M25 35L25 0M45 35L45 0M56 35L56 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 35L3.50 0M15.50 35L15.50 0M19.50 35L19.50 0M22.50 35L22.50 0M38.50 35L38.50 0M42.50 35L42.50 0M53.50 35L53.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 35L7.50 0M30.50 35L30.50 0M50.50 35L50.50 0" />
+<path stroke="#000000" stroke-width="4" d="M35 35L35 0" />
+</svg></div></div></div>
+<hr class="rule">
+<dl class="kv"><dt>Received</dt><dd>12/09/2026, 9:42 AM</dd><dt>Ready by</dt><dd>Fri, 12/11/2026, 5:00 PM</dd><dt>Taken by</dt><dd>Maria G.</dd><dt>Priority</dt><dd>Urgent</dd></dl>
+<hr class="rule">
+<section class="sec "><h2>Customer</h2><dl class="kv"><dt>Name</dt><dd>Jordan Ellis</dd><dt>Phone</dt><dd>(512) 555-0198</dd><dt>Email</dt><dd>jordan.ellis@<wbr>example.com</dd></dl></section>
+<section class="sec "><h2>Device</h2><dl class="kv"><dt>Device</dt><dd>Apple iPhone 14 Pro</dd><dt>Type</dt><dd>Phone</dd><dt>Color</dt><dd>Deep Purple</dd><dt>IMEI</dt><dd>356789104523781</dd><dt>Passcode</dt><dd>On file (stored securely)</dd></dl></section>
+<hr class="rule">
+<section class="sec "><h2>Reported issues</h2><ul class="issues"><li>Cracked screen after a drop; lower-left corner does not respond to touch</li><li>Battery drains fast (battery health 79%)</li></ul></section>
+<section class="sec "><h2>Condition at check-in</h2><ul class="checklist"><li class="ck ck-pass"><span class="ck-label">Powers on</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-fail"><span class="ck-label">Display &amp; touch<span class="ck-note">Dead zone lower-left</span></span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✗</span> Fail</span></li><li class="ck ck-pass"><span class="ck-label">Front camera</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li><li class="ck ck-pass"><span class="ck-label">Rear cameras</span><span class="ck-res"><span class="ck-mark" aria-hidden="true">✓</span> Pass</span></li></ul></section>
+<section class="sec "><h2>Accessories</h2><p>Clear MagSafe case</p></section>
+
+<hr class="rule"><section class="sec "><h2>Quote</h2><p class="q-follow">Quote to follow</p><p class="q-note">We’ll contact you with a price to approve before we start.</p></section>
+<hr class="rule"><section class="sec "><h2>Terms (version 2)</h2><div class="terms"><p>Diagnosis is free. Estimates are valid for 14 days; we contact you for approval before any extra work or cost.</p><p>Repairs carry a 90-day warranty on parts and labor. The warranty does not cover new physical or liquid damage.</p><p>We are not responsible for data loss. Please back up your device before repair. Water-damaged devices may fail after repair.</p><p>Devices not collected within 60 days of the ready notice may be recycled to cover costs, as permitted by Texas law.</p></div></section>
+<div class="sig">
+<p class="sig-consent">I confirm the details above are correct and I agree to the terms.</p>
+<div class="sig-row">
+<div class="sig-field sig-main"><div class="sig-blank"></div><div class="sig-cap">Customer signature</div></div>
+<div class="sig-field sig-date"><div class="sig-val">12/09/2026</div><div class="sig-cap">Date</div></div>
+</div>
+<div class="sig-name">Jordan Ellis</div>
+</div>
+<div class="track has-qr"><div class="qr" data-qr-value="https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" role="img" aria-label="QR code: https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" style="width:30mm;height:30mm;padding:2.928mm;box-sizing:border-box;flex:none"><svg shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg">
+<path d="M0 66L14 66L14 52L0 52ZM16 66L18 66L18 64L16 64ZM20 66L22 66L22 62L24 62L24 60L18 60L18 58L16 58L16 62L18 62L18 64L20 64ZM24 66L30 66L30 62L34 62L34 60L36 60L36 58L38 58L38 56L40 56L40 50L38 50L38 52L34 52L34 50L30 50L30 48L32 48L32 44L34 44L34 40L40 40L40 38L38 38L38 36L36 36L36 38L32 38L32 40L30 40L30 44L28 44L28 46L26 46L26 50L28 50L28 54L30 54L30 52L32 52L32 54L34 54L34 56L32 56L32 60L30 60L30 58L28 58L28 60L26 60L26 62L28 62L28 64L24 64ZM34 66L38 66L38 64L40 64L40 62L34 62ZM40 66L44 66L44 64L40 64ZM46 66L48 66L48 64L46 64ZM50 66L52 66L52 64L50 64ZM56 66L62 66L62 64L58 64L58 62L56 62L56 58L58 58L58 56L60 56L60 58L64 58L64 56L66 56L66 54L58 54L58 52L60 52L60 48L48 48L48 44L46 44L46 48L44 48L44 50L48 50L48 52L44 52L44 54L46 54L46 56L44 56L44 58L42 58L42 56L40 56L40 60L42 60L42 62L44 62L44 60L46 60L46 58L54 58L54 60L48 60L48 64L50 64L50 62L52 62L52 64L56 64ZM2 64L2 54L12 54L12 64ZM44 64L46 64L46 62L44 62ZM64 64L66 64L66 62L64 62ZM4 62L10 62L10 56L4 56ZM24 60L26 60L26 58L28 58L28 54L26 54L26 56L24 56ZM64 60L66 60L66 58L64 58ZM18 58L20 58L20 56L18 56ZM16 56L18 56L18 52L20 52L20 50L16 50ZM20 56L24 56L24 54L26 54L26 52L20 52ZM30 56L32 56L32 54L30 54ZM42 56L44 56L44 54L42 54ZM50 56L50 50L56 50L56 56ZM52 54L54 54L54 52L52 52ZM42 52L44 52L44 50L42 50ZM0 50L2 50L2 48L0 48ZM8 50L10 50L10 48L12 48L12 46L8 46ZM12 50L16 50L16 48L12 48ZM22 50L24 50L24 44L22 44ZM34 50L36 50L36 48L34 48ZM62 50L64 50L64 48L62 48ZM2 48L4 48L4 46L2 46ZM18 48L20 48L20 44L18 44L18 40L16 40L16 46L18 46ZM36 48L38 48L38 46L36 46ZM4 46L8 46L8 42L14 42L14 40L12 40L12 38L14 38L14 36L10 36L10 38L6 38L6 42L4 42ZM12 46L14 46L14 44L12 44ZM34 46L36 46L36 44L34 44ZM52 46L54 46L54 44L52 44ZM62 46L66 46L66 40L64 40L64 38L62 38L62 40L58 40L58 36L60 36L60 34L62 34L62 30L60 30L60 20L62 20L62 22L64 22L64 24L66 24L66 20L64 20L64 18L66 18L66 16L62 16L62 18L60 18L60 16L58 16L58 20L56 20L56 18L54 18L54 16L52 16L52 20L50 20L50 22L52 22L52 24L56 24L56 22L58 22L58 24L56 24L56 26L58 26L58 28L56 28L56 36L54 36L54 28L52 28L52 30L46 30L46 32L44 32L44 30L42 30L42 34L44 34L44 36L48 36L48 32L50 32L50 36L52 36L52 38L50 38L50 40L54 40L54 38L56 38L56 42L58 42L58 44L60 44L60 42L64 42L64 44L62 44ZM0 44L2 44L2 42L4 42L4 36L2 36L2 38L0 38ZM20 44L22 44L22 42L20 42ZM24 44L26 44L26 42L24 42ZM40 44L46 44L46 40L40 40ZM50 44L52 44L52 42L50 42ZM26 42L28 42L28 40L30 40L30 38L32 38L32 34L30 34L30 32L28 32L28 30L30 30L30 26L34 26L34 24L28 24L28 26L26 26L26 32L22 32L22 36L24 36L24 34L26 34L26 36L28 36L28 38L26 38L26 36L24 36L24 40L26 40ZM48 42L50 42L50 40L48 40ZM14 40L16 40L16 38L14 38ZM18 40L22 40L22 36L20 36L20 38L18 38ZM46 40L48 40L48 38L46 38ZM16 38L18 38L18 36L20 36L20 34L18 34L18 32L16 32ZM40 38L42 38L42 34L40 34ZM48 38L50 38L50 36L48 36ZM60 38L62 38L62 36L60 36ZM0 36L2 36L2 34L0 34ZM4 36L8 36L8 32L10 32L10 34L14 34L14 32L12 32L12 30L10 30L10 28L12 28L12 26L6 26L6 28L8 28L8 30L6 30L6 32L4 32L4 30L2 30L2 34L4 34ZM64 36L66 36L66 34L64 34ZM36 34L40 34L40 32L38 32L38 30L36 30ZM14 32L16 32L16 30L14 30ZM30 32L32 32L32 30L30 30ZM0 30L2 30L2 28L4 28L4 26L6 26L6 24L8 24L8 16L4 16L4 18L6 18L6 20L2 20L2 16L0 16L0 24L2 24L2 22L4 22L4 24L2 24L2 26L0 26ZM12 30L14 30L14 28L12 28ZM16 30L22 30L22 26L26 26L26 22L22 22L22 18L20 18L20 20L18 20L18 22L20 22L20 26L18 26L18 28L16 28ZM38 30L42 30L42 28L40 28L40 26L38 26ZM44 30L46 30L46 28L44 28ZM14 28L16 28L16 26L14 26ZM50 28L52 28L52 26L50 26ZM54 28L56 28L56 26L54 26ZM62 28L64 28L64 24L62 24ZM12 26L14 26L14 24L12 24ZM44 26L48 26L48 24L50 24L50 22L48 22L48 18L44 18L44 16L42 16L42 22L44 22ZM10 24L12 24L12 22L14 22L14 20L12 20L12 18L16 18L16 16L10 16ZM14 24L18 24L18 22L14 22ZM34 24L36 24L36 22L34 22ZM26 22L28 22L28 18L24 18L24 20L26 20ZM32 22L34 22L34 20L32 20ZM36 22L38 22L38 20L36 20ZM34 20L36 20L36 18L38 18L38 20L40 20L40 16L38 16L38 12L40 12L40 10L36 10L36 14L34 14L34 10L36 10L36 8L32 8L32 10L30 10L30 12L32 12L32 14L30 14L30 18L34 18ZM48 18L50 18L50 12L48 12L48 14L46 14L46 12L44 12L44 16L48 16ZM16 16L22 16L22 12L20 12L20 14L18 14L18 12L16 12ZM24 16L26 16L26 12L24 12ZM0 14L14 14L14 0L0 0ZM28 14L30 14L30 12L28 12ZM40 14L42 14L42 12L40 12ZM52 14L66 14L66 0L52 0ZM2 12L2 2L12 2L12 12ZM18 12L20 12L20 10L22 10L22 12L24 12L24 10L26 10L26 6L24 6L24 4L22 4L22 0L16 0L16 4L18 4L18 2L20 2L20 6L22 6L22 8L18 8ZM54 12L54 2L64 2L64 12ZM4 10L10 10L10 4L4 4ZM44 10L46 10L46 6L48 6L48 0L46 0L46 2L44 2L44 6L42 6L42 8L44 8ZM48 10L50 10L50 8L48 8ZM56 10L62 10L62 4L56 4ZM16 8L18 8L18 6L16 6ZM36 8L40 8L40 6L38 6L38 2L40 2L40 6L42 6L42 2L44 2L44 0L36 0L36 2L34 2L34 0L32 0L32 4L36 4ZM26 6L32 6L32 4L30 4L30 0L28 0L28 4L26 4ZM24 2L26 2L26 0L24 0Z" fill-rule="evenodd" />
+</svg></div><div class="track-text"><strong>Track your repair</strong><br><span class="track-url">https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE</span></div></div>
+<hr class="rule"><footer class="footer">Thank you for choosing Lone Star Device Repair · Open Mon–Sat 10am–7pm</footer>
 </div>
 </body>
 </html>
@@ -479,8 +613,12 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 .sig-val{height:12mm;display:flex;align-items:flex-end;font-weight:600}
 .sig-cap{border-top:.75pt solid #000;font-size:7.5pt;color:#444;padding-top:.8mm}
 .sig-name{font-size:8.5pt;margin-top:1mm;font-weight:600}
-.status-url{font-size:8pt;margin-top:2mm;overflow-wrap:anywhere}
+.status-url{overflow-wrap:anywhere}
 .footer{margin-top:3.5mm;padding-top:2mm;border-top:.5pt solid #999;text-align:center;font-size:8pt;color:#333}
+.hdr-qr{flex:none;display:flex;flex-direction:column;align-items:center;margin:-1mm -1mm 0 -6mm}
+.hdr-qr-cap{font-size:6.8pt;font-weight:700;text-align:center;line-height:1.1;margin-top:-.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.q-follow{font-weight:700;font-size:10pt}
 
 </style>
 </head>
@@ -489,7 +627,7 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 <header class="hdr">
 <div class="shop"><div class="shop-name">Lone Star Device Repair</div><div class="shop-lines">2401 S Lamar Blvd, Suite 104<br>Austin, TX 78704<br>(512) 555-0147 · hello@lonestardevice.example · lonestardevice.example</div></div>
 <div class="doc">
-<div class="doc-title">Repair intake receipt</div>
+<div class="doc-title">Repair intake receipt – not an invoice</div>
 <div class="ticket-no">Ticket #1042</div>
 <div class="barcode" data-barcode-value="1042" role="img" aria-label="Barcode 1042" style="width:22.8mm;height:11mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 57 32" xmlns="http://www.w3.org/2000/svg">
 <path stroke="#000000" stroke-width="2" d="M1 32L1 0M12 32L12 0M25 32L25 0M45 32L45 0M56 32L56 0" />
@@ -498,6 +636,9 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 <path stroke="#000000" stroke-width="4" d="M37 32L37 0" />
 </svg></div>
 </div>
+<div class="hdr-qr"><div class="qr" data-qr-value="https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" role="img" aria-label="QR code: https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" style="width:21mm;height:21mm;padding:2.048mm;box-sizing:border-box;flex:none"><svg shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg">
+<path d="M0 66L14 66L14 52L0 52ZM16 66L18 66L18 64L16 64ZM20 66L22 66L22 62L24 62L24 60L18 60L18 58L16 58L16 62L18 62L18 64L20 64ZM24 66L30 66L30 62L34 62L34 60L36 60L36 58L38 58L38 56L40 56L40 50L38 50L38 52L34 52L34 50L30 50L30 48L32 48L32 44L34 44L34 40L40 40L40 38L38 38L38 36L36 36L36 38L32 38L32 40L30 40L30 44L28 44L28 46L26 46L26 50L28 50L28 54L30 54L30 52L32 52L32 54L34 54L34 56L32 56L32 60L30 60L30 58L28 58L28 60L26 60L26 62L28 62L28 64L24 64ZM34 66L38 66L38 64L40 64L40 62L34 62ZM40 66L44 66L44 64L40 64ZM46 66L48 66L48 64L46 64ZM50 66L52 66L52 64L50 64ZM56 66L62 66L62 64L58 64L58 62L56 62L56 58L58 58L58 56L60 56L60 58L64 58L64 56L66 56L66 54L58 54L58 52L60 52L60 48L48 48L48 44L46 44L46 48L44 48L44 50L48 50L48 52L44 52L44 54L46 54L46 56L44 56L44 58L42 58L42 56L40 56L40 60L42 60L42 62L44 62L44 60L46 60L46 58L54 58L54 60L48 60L48 64L50 64L50 62L52 62L52 64L56 64ZM2 64L2 54L12 54L12 64ZM44 64L46 64L46 62L44 62ZM64 64L66 64L66 62L64 62ZM4 62L10 62L10 56L4 56ZM24 60L26 60L26 58L28 58L28 54L26 54L26 56L24 56ZM64 60L66 60L66 58L64 58ZM18 58L20 58L20 56L18 56ZM16 56L18 56L18 52L20 52L20 50L16 50ZM20 56L24 56L24 54L26 54L26 52L20 52ZM30 56L32 56L32 54L30 54ZM42 56L44 56L44 54L42 54ZM50 56L50 50L56 50L56 56ZM52 54L54 54L54 52L52 52ZM42 52L44 52L44 50L42 50ZM0 50L2 50L2 48L0 48ZM8 50L10 50L10 48L12 48L12 46L8 46ZM12 50L16 50L16 48L12 48ZM22 50L24 50L24 44L22 44ZM34 50L36 50L36 48L34 48ZM62 50L64 50L64 48L62 48ZM2 48L4 48L4 46L2 46ZM18 48L20 48L20 44L18 44L18 40L16 40L16 46L18 46ZM36 48L38 48L38 46L36 46ZM4 46L8 46L8 42L14 42L14 40L12 40L12 38L14 38L14 36L10 36L10 38L6 38L6 42L4 42ZM12 46L14 46L14 44L12 44ZM34 46L36 46L36 44L34 44ZM52 46L54 46L54 44L52 44ZM62 46L66 46L66 40L64 40L64 38L62 38L62 40L58 40L58 36L60 36L60 34L62 34L62 30L60 30L60 20L62 20L62 22L64 22L64 24L66 24L66 20L64 20L64 18L66 18L66 16L62 16L62 18L60 18L60 16L58 16L58 20L56 20L56 18L54 18L54 16L52 16L52 20L50 20L50 22L52 22L52 24L56 24L56 22L58 22L58 24L56 24L56 26L58 26L58 28L56 28L56 36L54 36L54 28L52 28L52 30L46 30L46 32L44 32L44 30L42 30L42 34L44 34L44 36L48 36L48 32L50 32L50 36L52 36L52 38L50 38L50 40L54 40L54 38L56 38L56 42L58 42L58 44L60 44L60 42L64 42L64 44L62 44ZM0 44L2 44L2 42L4 42L4 36L2 36L2 38L0 38ZM20 44L22 44L22 42L20 42ZM24 44L26 44L26 42L24 42ZM40 44L46 44L46 40L40 40ZM50 44L52 44L52 42L50 42ZM26 42L28 42L28 40L30 40L30 38L32 38L32 34L30 34L30 32L28 32L28 30L30 30L30 26L34 26L34 24L28 24L28 26L26 26L26 32L22 32L22 36L24 36L24 34L26 34L26 36L28 36L28 38L26 38L26 36L24 36L24 40L26 40ZM48 42L50 42L50 40L48 40ZM14 40L16 40L16 38L14 38ZM18 40L22 40L22 36L20 36L20 38L18 38ZM46 40L48 40L48 38L46 38ZM16 38L18 38L18 36L20 36L20 34L18 34L18 32L16 32ZM40 38L42 38L42 34L40 34ZM48 38L50 38L50 36L48 36ZM60 38L62 38L62 36L60 36ZM0 36L2 36L2 34L0 34ZM4 36L8 36L8 32L10 32L10 34L14 34L14 32L12 32L12 30L10 30L10 28L12 28L12 26L6 26L6 28L8 28L8 30L6 30L6 32L4 32L4 30L2 30L2 34L4 34ZM64 36L66 36L66 34L64 34ZM36 34L40 34L40 32L38 32L38 30L36 30ZM14 32L16 32L16 30L14 30ZM30 32L32 32L32 30L30 30ZM0 30L2 30L2 28L4 28L4 26L6 26L6 24L8 24L8 16L4 16L4 18L6 18L6 20L2 20L2 16L0 16L0 24L2 24L2 22L4 22L4 24L2 24L2 26L0 26ZM12 30L14 30L14 28L12 28ZM16 30L22 30L22 26L26 26L26 22L22 22L22 18L20 18L20 20L18 20L18 22L20 22L20 26L18 26L18 28L16 28ZM38 30L42 30L42 28L40 28L40 26L38 26ZM44 30L46 30L46 28L44 28ZM14 28L16 28L16 26L14 26ZM50 28L52 28L52 26L50 26ZM54 28L56 28L56 26L54 26ZM62 28L64 28L64 24L62 24ZM12 26L14 26L14 24L12 24ZM44 26L48 26L48 24L50 24L50 22L48 22L48 18L44 18L44 16L42 16L42 22L44 22ZM10 24L12 24L12 22L14 22L14 20L12 20L12 18L16 18L16 16L10 16ZM14 24L18 24L18 22L14 22ZM34 24L36 24L36 22L34 22ZM26 22L28 22L28 18L24 18L24 20L26 20ZM32 22L34 22L34 20L32 20ZM36 22L38 22L38 20L36 20ZM34 20L36 20L36 18L38 18L38 20L40 20L40 16L38 16L38 12L40 12L40 10L36 10L36 14L34 14L34 10L36 10L36 8L32 8L32 10L30 10L30 12L32 12L32 14L30 14L30 18L34 18ZM48 18L50 18L50 12L48 12L48 14L46 14L46 12L44 12L44 16L48 16ZM16 16L22 16L22 12L20 12L20 14L18 14L18 12L16 12ZM24 16L26 16L26 12L24 12ZM0 14L14 14L14 0L0 0ZM28 14L30 14L30 12L28 12ZM40 14L42 14L42 12L40 12ZM52 14L66 14L66 0L52 0ZM2 12L2 2L12 2L12 12ZM18 12L20 12L20 10L22 10L22 12L24 12L24 10L26 10L26 6L24 6L24 4L22 4L22 0L16 0L16 4L18 4L18 2L20 2L20 6L22 6L22 8L18 8ZM54 12L54 2L64 2L64 12ZM4 10L10 10L10 4L4 4ZM44 10L46 10L46 6L48 6L48 0L46 0L46 2L44 2L44 6L42 6L42 8L44 8ZM48 10L50 10L50 8L48 8ZM56 10L62 10L62 4L56 4ZM16 8L18 8L18 6L16 6ZM36 8L40 8L40 6L38 6L38 2L40 2L40 6L42 6L42 2L44 2L44 0L36 0L36 2L34 2L34 0L32 0L32 4L36 4ZM26 6L32 6L32 4L30 4L30 0L28 0L28 4L26 4ZM24 2L26 2L26 0L24 0Z" fill-rule="evenodd" />
+</svg></div><div class="hdr-qr-cap">Track your repair</div></div>
 </header>
 <div class="cards">
 <div class="card"><h2>Ticket</h2><dl class="kv"><dt>Received</dt><dd>12/09/2026, 9:42 AM</dd><dt>Ready by</dt><dd>Fri, 12/11/2026, 5:00 PM</dd><dt>Taken by</dt><dd>Maria G.</dd></dl></div>
@@ -512,7 +653,7 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 </div>
 <section class="sec "><h2>Estimate</h2><table class="quote"><thead><tr><th class="q-desc">Description</th><th class="q-qty">Qty</th><th class="q-unit">Unit price</th><th class="q-amt">Amount</th></tr></thead><tbody><tr><td class="q-desc">Screen assembly (OLED)<div class="q-detail">Premium replacement part · 90-day warranty</div></td><td class="q-qty num">1</td><td class="q-unit num">$229.00</td><td class="q-amt num">$229.00</td></tr><tr><td class="q-desc">Battery replacement<div class="q-detail">Includes new adhesive seal</div></td><td class="q-qty num">1</td><td class="q-unit num">$89.00</td><td class="q-amt num">$89.00</td></tr><tr><td class="q-desc">Labor</td><td class="q-qty num">1</td><td class="q-unit num">$45.00</td><td class="q-amt num">$45.00</td></tr></tbody><tfoot><tr class="t-sub"><td colspan="3" class="t-label">Subtotal</td><td class="q-amt num">$363.00</td></tr><tr class=""><td colspan="3" class="t-label">Sales tax 8.25% (parts)</td><td class="q-amt num">$26.24</td></tr><tr class="t-total"><td colspan="3" class="t-label">Estimated total</td><td class="q-amt num">$389.24</td></tr><tr class=""><td colspan="3" class="t-label">Deposit paid</td><td class="q-amt num">$50.00</td></tr><tr class="t-due"><td colspan="3" class="t-label">Balance due on collection</td><td class="q-amt num">$339.24</td></tr></tfoot></table><p class="q-note">We will call you for approval before any work beyond this estimate.</p></section>
 <div class="closing">
-<section class="sec "><h2>Terms and conditions</h2><div class="terms"><p>Diagnosis is free. Estimates are valid for 14 days; we contact you for approval before any extra work or cost.</p><p>Repairs carry a 90-day warranty on parts and labor. The warranty does not cover new physical or liquid damage.</p><p>We are not responsible for data loss. Please back up your device before repair. Water-damaged devices may fail after repair.</p><p>Devices not collected within 60 days of the ready notice may be recycled to cover costs, as permitted by Texas law.</p></div></section>
+<section class="sec "><h2>Terms and conditions (version 2)</h2><div class="terms"><p>Diagnosis is free. Estimates are valid for 14 days; we contact you for approval before any extra work or cost.</p><p>Repairs carry a 90-day warranty on parts and labor. The warranty does not cover new physical or liquid damage.</p><p>We are not responsible for data loss. Please back up your device before repair. Water-damaged devices may fail after repair.</p><p>Devices not collected within 60 days of the ready notice may be recycled to cover costs, as permitted by Texas law.</p></div></section>
 <div class="sig">
 <p class="sig-consent">I confirm the details above are correct and I agree to the terms.</p>
 <div class="sig-row">
@@ -522,7 +663,7 @@ h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em
 <div class="sig-name">Jordan Ellis</div>
 </div>
 </div>
-<footer class="footer">Track your repair online: <strong>lonestardevice.example/status/k7Qm2x</strong><br>Thank you for choosing Lone Star Device Repair · Open Mon–Sat 10am–7pm</footer>
+<footer class="footer">Track your repair online: <strong class="status-url">https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE</strong><br>Thank you for choosing Lone Star Device Repair · Open Mon–Sat 10am–7pm</footer>
 </div>
 </body>
 </html>

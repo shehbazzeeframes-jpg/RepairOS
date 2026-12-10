@@ -1,7 +1,7 @@
 # @repairos/print
 
 Pure functions that turn typed input into complete, self-contained print HTML: inline CSS, `@page` size, a CSP meta
-that blocks every network fetch, inline SVG barcodes (Code 128 via `bwip-js`). Nothing external is loaded, all user
+that blocks every network fetch, inline SVG barcodes (Code 128 via `bwip-js`) and QR codes (`bwip-js` `qrcode`). Nothing external is loaded, all user
 text is HTML-escaped, and only raster `data:` URLs are accepted for the logo and signature.
 
 | Template | Sizes |
@@ -22,6 +22,7 @@ import {
   type ChecklistItem, type Money, type ReceiptPaper, type LabelSize,
   PAPER_SIZES,                                       // mm sizes and @page values
   code128, QUIET_ZONE_MODULES,                       // inline Code 128 SVG sized by module width
+  qrCode, QR_QUIET_ZONE_MODULES, intakeReceiptTitle, // inline QR SVG (4-module quiet zone); title per country
   formatMoney, formatDateTime, formatDate, formatShortDate, escapeHtml, safeImageDataUrl,
   SAMPLE_RECEIPTS, SAMPLE_LABELS,                    // fictional fixtures for previews and tests
 } from '@repairos/print';
@@ -36,7 +37,13 @@ Input notes (the API maps its records to these):
 - **Device passcode**: only `'on_file' | 'none' | 'not_provided'`; the passcode itself is never printed.
 - **Tax id**: `shop.taxId = { label: 'VAT No.' | 'NTN' | …, value }`, printed only when present.
 - **Signature**: `signature.imageDataUrl` (PNG/JPEG/WebP data URL from the signature pad) or a blank line to sign.
-- **Status URL**: printed as text (a QR code can be added later with `bwip-js` `qrcode`).
+- **Receipt title** (PR1.3): from `shop.country` — US "– not an invoice", GB "– not a VAT invoice", PK "– not a sales
+  tax invoice", otherwise "– not a tax invoice".
+- **Status URL**: printed as text under "Track your repair"; with `ticket.statusQrCode` also as a QR code (header of
+  A4/Letter, above the link on 80 mm).
+- **Terms version**: `termsVersion` prints "Terms and conditions (version n)".
+- **No quote yet**: `quoteToFollow: true` (and no `quote`) prints "Quote to follow".
+- **Label**: `priority: 'Urgent'` prints an inverted URGENT marker next to the ticket number.
 
 ## Printing
 

@@ -77,6 +77,7 @@ export function CheckInQuote({
   device,
   issues,
   canSeeParts,
+  canManagePriceList = false,
   money,
   priceMode,
   pickerRef,
@@ -86,6 +87,7 @@ export function CheckInQuote({
   device: { id?: string | null; type: string; brand: string; model: string } | null;
   issues: readonly IssueCode[];
   canSeeParts: boolean;
+  canManagePriceList?: boolean;
   money: (n: number) => string;
   priceMode: string;
   pickerRef?: Ref<HTMLElement>;
@@ -99,6 +101,7 @@ export function CheckInQuote({
           device={device}
           issueCodes={issues}
           canSeeParts={canSeeParts}
+          canManagePriceList={canManagePriceList}
           money={money}
           modelHint={device?.model.split(' ').slice(-1)[0] ?? null}
           isFull={lines.length >= MAX_TICKET_LINES}
@@ -140,9 +143,9 @@ export function CheckInQuote({
               />
             ))}
           </List>
-          <Text weight="medium">{`Total at list price ${money(total)} ${priceMode}`}</Text>
+          <Text weight="medium">{`Subtotal ${money(total)} (${priceMode})`}</Text>
           <Text type="supporting" color="secondary">
-            Tax and the final total are worked out on the ticket. Price changes and discounts are made there.
+            At list price. Discounts, tax and the total are worked out on the ticket.
           </Text>
         </>
       ) : null}

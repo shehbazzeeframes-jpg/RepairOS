@@ -350,6 +350,25 @@ describe('auth rate limiting', () => {
   });
 });
 
+describe('auth rate limits are shared across API instances (backlog B32)', () => {
+  it('failed sign-ins counted on one instance are refused on another (same Redis prefix)', async () => {
+    const prefix = `rl-b32-${Date.now()}`;
+    const a = await createTestApp({ authRateLimitMax: 2, rateLimitPrefix: prefix });
+    const b = await createTestApp({ authRateLimitMax: 2, rateLimitPrefix: prefix });
+    try {
+      const signIn = (app: NestExpressApplication) =>
+        request(app.getHttpServer()).post('/api/auth/sign-in/email').set('Origin', APP_URL).send({ email: 'shared@test.repairos.dev', password: 'wrong-password' });
+      expect((await signIn(a)).status).toBe(401);
+      expect((await signIn(b)).status).toBe(401);
+      expect((await signIn(a)).status).toBe(429);
+      expect((await signIn(b)).status).toBe(429);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+});
+
 describe('security hardening', () => {
   it('refuses to boot with a superuser / owner database role', async () => {
     await expect(createTestApp({ databaseUrl: process.env.DATABASE_URL_TEST })).rejects.toThrow(/Refusing to start/);
@@ -385,6 +404,8 @@ describe('security hardening', () => {
       RESEND_WEBHOOK_SECRET: 'whsec_dGVzdA==',
       MESSAGING_SMS_PROVIDER: 'none',
       MESSAGING_WHATSAPP_PROVIDER: 'none',
+      // Review H1: the web app's SSR secret is required in production.
+      INTERNAL_SSR_SECRET: 'p'.repeat(40),
     };
     expect(() => loadConfig(prodBase)).toThrow(/STORAGE_PROVIDER/);
     expect(() => loadConfig({ ...prodBase, STORAGE_PROVIDER: 'local' })).toThrow(/only allowed in development\/test/);

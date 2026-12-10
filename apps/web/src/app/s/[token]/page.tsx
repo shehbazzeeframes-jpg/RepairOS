@@ -1,6 +1,7 @@
-import { PUBLIC_PATHS, PublicStatusPage, PublicToken } from '@repairos/contracts';
+import { PublicToken } from '@repairos/contracts';
 import type { Metadata } from 'next';
-import { PublicDeadEnd, PublicStatusPageClient, type PublicLoad } from '@/components/public/PublicStatusView';
+import { PublicDeadEnd, PublicStatusPageClient } from '@/components/public/PublicStatusView';
+import { loadPublicOnServer } from '@/lib/public-load';
 import { publicQuery } from '@/lib/public-status';
 
 export const dynamic = 'force-dynamic';
@@ -15,27 +16,9 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 /**
  * Server-rendered when the API is reachable from the web server (readable without JavaScript);
- * otherwise the browser loads it. Invalid, revoked and expired links all get the same page (SEC1.2).
- * Headers (no-store, no-referrer, noindex) are set in next.config.ts.
+ * otherwise, or on a 429, the browser loads it. Invalid, revoked and expired links all get the same
+ * page (SEC1.2). Headers (no-store, no-referrer, noindex) are set in next.config.ts; CSP in proxy.ts.
  */
-async function loadOnServer(token: string, search: string): Promise<PublicLoad> {
-  const api = (process.env.API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
-  try {
-    const res = await fetch(`${api}${PUBLIC_PATHS.page.replace(':token', encodeURIComponent(token))}${search}`, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(3000),
-    });
-    if (res.status === 404) return { kind: 'invalid' };
-    if (res.status === 429) return { kind: 'rate-limited' };
-    if (!res.ok) return { kind: 'unknown' };
-    const parsed = PublicStatusPage.safeParse(await res.json());
-    return parsed.success ? { kind: 'ok', page: parsed.data } : { kind: 'unknown' };
-  } catch {
-    return { kind: 'unknown' };
-  }
-}
-
 export default async function PublicStatusRoute({
   params,
   searchParams,
@@ -48,6 +31,6 @@ export default async function PublicStatusRoute({
   if (!PublicToken.safeParse(token).success) return <PublicDeadEnd kind="invalid" />;
   const v = one(sp.v);
   const q = one(sp.q);
-  const initial = await loadOnServer(token, publicQuery({ v, q }));
+  const initial = await loadPublicOnServer(token, publicQuery({ v, q }));
   return <PublicStatusPageClient token={token} v={v} q={q} initial={initial} />;
 }

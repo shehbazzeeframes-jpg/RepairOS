@@ -413,6 +413,8 @@ describe('FIELD_ENCRYPTION_KEY startup check', () => {
     RESEND_WEBHOOK_SECRET: 'whsec_dGVzdA==',
     MESSAGING_SMS_PROVIDER: 'none',
     MESSAGING_WHATSAPP_PROVIDER: 'none',
+    // Review H1: the web app's SSR secret (production requirement, not under test here).
+    INTERNAL_SSR_SECRET: 'p'.repeat(40),
   };
   const key = randomBytes(32).toString('base64');
 

@@ -136,6 +136,9 @@ test('QL-03 US 8.875% exclusive totals match hand calculation (odd cents, quanti
     [900, 80, 980],
   ]);
   expect(it.totals).toMatchObject({ currency: 'USD', pricesIncludeTax: false, subtotalMinor: 19884, discountTotalMinor: 100, taxTotalMinor: 1765, totalMinor: 21649 });
+  // M1: the displayed Subtotal is the gross (19984); gross − discount + tax = total.
+  expect(it.totals.grossSubtotalMinor).toBe(19984);
+  expect(it.totals.grossSubtotalMinor - it.totals.discountTotalMinor + it.totals.taxTotalMinor).toBe(it.totals.totalMinor);
   expect(it.totals.taxLines).toEqual([expect.objectContaining({ rateMilliPct: 8875, taxMinor: 1765 })]);
   // Ticket list column (quoteTotal) shows the same total.
   const detail = await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}`);
@@ -153,13 +156,18 @@ test('QL-04 UK 20% VAT inclusive (seeded Camden shop) matches hand calculation',
     [10833, 2166, 12999],
     [4000, 800, 4800],
   ]);
-  expect(it.totals).toMatchObject({ currency: 'GBP', pricesIncludeTax: true, subtotalMinor: 14833, taxTotalMinor: 2966, totalMinor: 17799 });
+  expect(it.totals).toMatchObject({ currency: 'GBP', pricesIncludeTax: true, subtotalMinor: 14833, taxTotalMinor: 2966, totalMinor: 17799, grossSubtotalMinor: 17799 });
   await signInContext(page, 'owner.uk@demo.test');
   await page.goto(`/tickets/${t.id}`);
   const quote = page.getByRole('region', { name: 'Quote' });
   await expect(quote.getByText('£177.99').first()).toBeVisible();
   await expect(quote.getByText(/includes VAT/i).first()).toBeVisible();
   await expect(quote.getByText('£29.66').first()).toBeVisible();
+  // M1: Subtotal / Total, then "Includes VAT 20%" (the old "Subtotal (excl. tax)" net row is gone).
+  const totals = quote.getByRole('region', { name: 'Totals' });
+  await expect(totals.getByText('Subtotal', { exact: true })).toBeVisible();
+  await expect(totals.getByText('Subtotal (excl. tax)')).toHaveCount(0);
+  await expect(totals.getByText('Includes VAT 20%')).toBeVisible();
   await page.screenshot({ path: shot3('ql-04-uk-inclusive'), fullPage: true });
 });
 
@@ -181,6 +189,8 @@ test('QL-05 PK GST 18% + services 16% exclusive, whole rupees (incl. a 7% discou
   ]);
   for (const i of it.items as Json[]) for (const k of ['netMinor', 'taxMinor', 'totalMinor', 'discountMinor']) expect(i[k] % 100, `${k} whole rupees`).toBe(0);
   expect(it.totals).toMatchObject({ currency: 'PKR', subtotalMinor: 717800, discountTotalMinor: 7000, taxTotalMinor: 117400, totalMinor: 835200 });
+  // M1: gross 724800 − discount 7000 + tax 117400 = 835200.
+  expect(it.totals.grossSubtotalMinor - it.totals.discountTotalMinor + it.totals.taxTotalMinor).toBe(it.totals.totalMinor);
   // Tax rows grouped by rate, descending.
   expect(it.totals.taxLines.map((r: Json) => [r.rateMilliPct, r.taxMinor])).toEqual([
     [18000, 22500],

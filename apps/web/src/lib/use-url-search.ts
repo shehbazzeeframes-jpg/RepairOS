@@ -5,12 +5,24 @@ import { useEffect, useRef, useState } from 'react';
 export type HistoryMode = 'push' | 'replace';
 
 /**
+ * What a search commit does with the history. One search is one history entry: its first commit pushes and later
+ * commits replace that entry, but only once the push has reached the URL. Next's router applies the LAST
+ * navigation of a burst: a replace issued while the previous push is still rendering supersedes the push and
+ * overwrites the entry BEFORE the search (the list itself), so Back would skip the list (the flaky BUG-03 test, on
+ * a busy machine). Pushing again instead would leave two entries when both land. So a commit made while the push
+ * is in flight waits, and is applied as a replace as soon as the push lands.
+ */
+export function searchCommitMode(inSearch: boolean, entryLanded: boolean): HistoryMode | 'wait' {
+  if (!inSearch) return 'push';
+  return entryLanded ? 'replace' : 'wait';
+}
+
+/**
  * A list page's search box bound to the URL's `q` (CU5.5 / TL1.4: "in the URL, back button works").
  *
- * - Typing is debounced into the URL. One search is one history entry: its first commit pushes, later
- *   commits of the same search (more typing after a pause) replace that entry. Leaving the box, another
- *   filter or Back/Forward starts a new search.
- * - Back/Forward (any URL change that isn't this box's own commit) puts the URL's `q` back in the box.
+ * - Typing is debounced into the URL; see `searchCommitMode` for push vs replace. Leaving the box, another filter or
+ *   Back/Forward starts a new search.
+ * - Back/Forward (any URL change that isn't one of this search's own commits) puts the URL's `q` back in the box.
  * - `reset` (Clear filters) cancels a pending commit, so a commit made from filters captured before
  *   the clear can't put them back (the customer-list flake).
  */
@@ -20,12 +32,15 @@ export function useUrlSearch(
   debounceMs: number,
 ) {
   const [value, setValue] = useState(urlQ);
-  // The URL value last seen, and the value this box last committed (to tell its own URL changes apart).
+  // The URL value last seen, and this search's own commits (to tell its own URL changes apart).
   const [seenQ, setSeenQ] = useState(urlQ);
-  const [ownQ, setOwnQ] = useState<string | null>(null);
+  const [own, setOwn] = useState<readonly string[]>([]);
   const timer = useRef<number | undefined>(undefined);
   const inSearch = useRef(false);
-  const lastCommitted = useRef<string | null>(null);
+  const entryLanded = useRef(false);
+  /** The latest search typed while this search's push was still in flight (applied when it lands). */
+  const queued = useRef<string | null>(null);
+  const ownRef = useRef<readonly string[]>([]);
   const commitRef = useRef(commit);
   const urlQRef = useRef(urlQ);
   useEffect(() => {
@@ -36,13 +51,35 @@ export function useUrlSearch(
 
   if (urlQ !== seenQ) {
     setSeenQ(urlQ);
-    setOwnQ(null);
-    if (urlQ !== ownQ) setValue(urlQ);
+    if (!own.includes(urlQ)) {
+      // Back/Forward, a link or Clear filters: show the URL's search.
+      setOwn([]);
+      setValue(urlQ);
+    }
   }
+  const send = (q: string, mode: HistoryMode) => {
+    ownRef.current = [...ownRef.current, q];
+    setOwn(ownRef.current);
+    commitRef.current(q, mode);
+  };
+  const sendRef = useRef(send);
   useEffect(() => {
-    // A URL change from elsewhere (Back, a link, Clear filters) ends the current search.
-    if (urlQ !== lastCommitted.current) inSearch.current = false;
-    lastCommitted.current = null;
+    sendRef.current = send;
+  });
+  useEffect(() => {
+    // One of this search's commits reached the URL: its history entry exists (a search typed meanwhile now
+    // replaces it, even if the box was left in between). Anything else ends the search.
+    if (ownRef.current.includes(urlQ)) {
+      entryLanded.current = true;
+      const next = queued.current;
+      queued.current = null;
+      if (next !== null && next !== urlQ) sendRef.current(next, 'replace');
+    } else {
+      inSearch.current = false;
+      entryLanded.current = false;
+      queued.current = null;
+      ownRef.current = [];
+    }
   }, [urlQ]);
 
   const cancel = () => {
@@ -56,11 +93,19 @@ export function useUrlSearch(
     timer.current = window.setTimeout(() => {
       timer.current = undefined;
       const q = next.trim();
+      const mode = searchCommitMode(inSearch.current, entryLanded.current);
+      if (mode === 'wait') {
+        queued.current = q;
+        return;
+      }
       if (q === urlQRef.current) return;
-      setOwnQ(q);
-      lastCommitted.current = q;
-      commitRef.current(q, inSearch.current ? 'replace' : 'push');
+      if (mode === 'push') {
+        ownRef.current = [];
+        entryLanded.current = false;
+        queued.current = null;
+      }
       inSearch.current = true;
+      sendRef.current(q, mode);
     }, debounceMs);
   };
 
@@ -74,6 +119,7 @@ export function useUrlSearch(
     /** Set the box without committing (Clear filters), cancelling any pending commit. */
     reset: (next = '') => {
       cancel();
+      queued.current = null;
       inSearch.current = false;
       setValue(next);
     },

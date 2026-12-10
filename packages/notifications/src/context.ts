@@ -122,7 +122,7 @@ export async function ensureTemplates(tx: ScopedTx, shopId: string, country: Cou
   if (rows.length) await tx.notificationTemplate.createMany({ data: rows, skipDuplicates: true });
 }
 
-export async function loadShopCtx(tx: ScopedTx, config: Pick<NotifyConfig, 'smsSegmentsPlan'>): Promise<ShopCtx> {
+export async function loadShopCtx(tx: ScopedTx, config: Pick<NotifyConfig, 'smsSegmentsPlan' | 'smsSegmentsTrial' | 'billingAssumePaid'>): Promise<ShopCtx> {
   const [shop] = await tx.$queryRaw<ShopRow[]>`
     SELECT s."id", s."name", s."country"::text AS "country", s."currency"::text AS "currency", s."locale", s."timezone", s."phone",
            s."addressLine1", s."addressLine2", s."city", s."region", s."postcode", st."numberPrefix",
@@ -152,7 +152,9 @@ export async function loadShopCtx(tx: ScopedTx, config: Pick<NotifyConfig, 'smsS
     ),
     hours: shop.hours,
     settings,
-    smsAllowance: settings.smsMonthlyAllowance ?? config.smsSegmentsPlan,
+    // Backlog: there is no billing yet, so every shop is on the trial allowance (SMS_SEGMENTS_TRIAL) unless
+    // BILLING_ASSUME_PAID=1 (demos) gives the plan's (SMS_SEGMENTS_PLAN). A shop override always wins.
+    smsAllowance: settings.smsMonthlyAllowance ?? (config.billingAssumePaid ? config.smsSegmentsPlan : config.smsSegmentsTrial),
     smsAccount: accounts.find((a) => a.channel === 'SMS') ?? null,
     whatsappAccount: accounts.find((a) => a.channel === 'WHATSAPP') ?? null,
   };

@@ -72,6 +72,8 @@ export const SPRINT2_AUDIT_ACTIONS = [
  *   `{ name, sku, priceMinor, costMinor, taxClass }`; `product.archived` / `product.restored`: `{ archivedAt }`.
  * - `ticket_item.price_overridden`: after `{ ticketId, itemId, reason }`, before/after `{ unitPriceMinor }`.
  * - `ticket_item.discounted`: after `{ ticketId, itemId, reason, discountPercentBp }`, before/after `{ discountMinor }`.
+ * - `ticket_item.price_changed` (review L4): a custom line's own price changed; after `{ ticketId, itemId }`,
+ *   before/after `{ unitPriceMinor }`.
  * - `quote.decision_recorded` (entity Ticket): after `{ revisionId, revisionNumber, decision, channel }`.
  * - `attachment.deleted`: after `{ ticketId, kind, reason }` (reason code; never a file name or caption).
  * - `shop.logo_updated` (entity Shop): after `{ logoAttachmentId }` (null = removed).
@@ -94,6 +96,7 @@ export const SPRINT3_AUDIT_ACTIONS = [
   'product.restored',
   'ticket_item.price_overridden',
   'ticket_item.discounted',
+  'ticket_item.price_changed',
   'quote.decision_recorded',
   'attachment.deleted',
   'shop.logo_updated',
@@ -203,6 +206,7 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'product.restored': { label: 'Restored part', group: 'pricing', entityType: 'Product' },
   'ticket_item.price_overridden': { label: 'Changed a line price', group: 'pricing', entityType: 'TicketItem' },
   'ticket_item.discounted': { label: 'Discounted a line', group: 'pricing', entityType: 'TicketItem' },
+  'ticket_item.price_changed': { label: 'Changed a custom line price', group: 'pricing', entityType: 'TicketItem' },
   'quote.decision_recorded': { label: 'Recorded quote decision', group: 'tickets', entityType: 'Ticket' },
   'attachment.deleted': { label: 'Deleted photo', group: 'tickets', entityType: 'Attachment' },
   'shop.logo_updated': { label: 'Changed logo', group: 'shop_settings', entityType: 'Shop' },

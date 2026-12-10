@@ -14,7 +14,7 @@
 | ORM | **Prisma** | Typed queries, migrations |
 | Multi-tenancy | Shared DB, `shop_id` on every tenant row, Prisma client extension that scopes queries + Postgres **Row-Level Security** as a backstop | Cheap to run, safe |
 | Auth | **Better Auth** (email/password, magic link, organizations, roles), sessions in Postgres | Self-hosted, no per-user fees |
-| Background jobs | **BullMQ + Redis** | SMS/email sending, reminders, low-stock alerts, report exports |
+| Background jobs | **BullMQ + Redis** (Redis **7 or later**: the shared rate limits use `EXPIRE NX`; the API refuses to start on an older Redis) | SMS/email sending, reminders, low-stock alerts, report exports |
 | SMS | **Twilio** (abstracted behind a `MessagingProvider` interface) | Swap providers per market later |
 | Email | **Resend** (React Email templates) | |
 | Subscription billing | **Stripe Billing** + Customer Portal; webhooks update `subscription_status` | $50/store/month, trial, usage add-ons (SMS) |
@@ -82,6 +82,44 @@ Invite links (`/invite/<token>`) and password-reset links (`/reset-password?toke
   `/reset-password?token=…`, because those are page URLs. Keep the web host's request-log retention short (days, not
   months), restrict who can read those logs, and never forward them to third-party log sinks without URL scrubbing.
   Invite tokens expire after 7 days and reset tokens after 1 hour, and both are single-use.
+
+## Client IP (rate limits, quote decisions)
+Per-IP rate limits (auth, public status page, invalid-token guard, unsubscribe, webhooks) and the IP recorded with a
+quote decision use the client IP the API computes:
+
+1. **Server-rendered public page (review H1).** The web server renders `/s/[token]`, so every customer would otherwise
+   arrive from the web server's IP and one attacker could lock everyone out. The web's server-side loader sends the
+   browser's IP in `X-RepairOS-Client-IP` together with `X-RepairOS-Internal: <INTERNAL_SSR_SECRET>`. The API uses the
+   forwarded IP only when the secret matches (constant-time compare) and the value is an IP address; otherwise both
+   headers are ignored. Both headers are dropped from the API logs. `INTERNAL_SSR_SECRET` is required in production and
+   must be the same on both apps (dev/test default `dev-internal-ssr-secret-not-for-production`).
+2. **Everything else:** express `req.ip`, governed by `TRUST_PROXY` (express `trust proxy`): the API walks
+   `X-Forwarded-For` from the right and stops at the first address that is not trusted.
+
+| Host | `TRUST_PROXY` | Why |
+|---|---|---|
+| Local dev (`next dev`/`next start` on the same machine, `/api` rewrite) | `loopback` (default) | Only the local Next proxy may set `X-Forwarded-For` |
+| Single VM behind nginx (web + API on the box, nginx terminates TLS) | `loopback` | nginx and Next both connect from 127.0.0.1; nginx must **set** (not append to) the header: `proxy_set_header X-Forwarded-For $remote_addr;` |
+| Vercel (web) → Railway (API) | `1` | Railway's edge is the single hop in front of the API and appends the connecting address; with 1 hop the API takes the address Railway saw (the Vercel function for `/api` rewrites, which is why the SSR page uses the secret header above). Browser calls that go through the Vercel `/api` rewrite share Vercel egress IPs: keep those limits per user/token where possible |
+
+**Never `true`.** `true` trusts every hop, so `req.ip` becomes the left-most `X-Forwarded-For` entry, which the client
+writes itself: anyone could pick a fresh IP per request and walk around every per-IP limit (or frame another IP). A
+hop count or an address list only trusts what the platform itself appends. A test
+(`apps/api/test/public-client-ip.test.ts`) checks that a spoofed `X-Forwarded-For` from a non-loopback peer is ignored
+with `loopback`.
+
+## Rate limits and Redis
+Rate limits shared by all API instances live in Redis (`apps/api/src/common/rate-limit-store.ts`): public page per IP
+and per token, invalid tokens per IP, quote decisions per token, unsubscribe per IP, manual sends, provider webhooks per
+IP (`WEBHOOK_RATE_LIMIT_MAX`, default 600/min, review L10), sign-in/sign-up/reset (review B32) and uploads per user.
+Redis 7+ is required (startup check, review L6). If Redis is unreachable at request time the limit **fails open** and
+the API logs a warn-level line starting `ALERT rate-limit-fail-open name=<limit>`: alert on it in the log platform.
+
+## SMS allowance until billing exists
+There is no billing yet, so every shop is treated as a **trial** shop: its monthly SMS allowance is `SMS_SEGMENTS_TRIAL`
+(default 50). For demos, `BILLING_ASSUME_PAID=1` treats every shop as paid (`SMS_SEGMENTS_PLAN`, default 300). A
+per-shop override (`shop_messaging_settings.smsMonthlyAllowance`) always wins. Owners get an email when the month's
+allowance reaches 80 % and 100 % (once per month per threshold, `sms_usage_months.warnedAt` / `usedUpAt`).
 
 ## Runtime mode
 The API and worker refuse to start without an explicit `NODE_ENV`. Any value other than `development` or `test` is

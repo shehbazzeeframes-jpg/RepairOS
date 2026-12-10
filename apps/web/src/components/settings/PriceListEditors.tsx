@@ -104,7 +104,19 @@ function PartPicker({ onPick }: { onPick: (p: ProductSearchResult) => void }) {
   );
 }
 
-export function ServiceEditor({ id, onClose }: { id: string | null; onClose: () => void }) {
+export function ServiceEditor({
+  id,
+  onClose,
+  initial,
+  onCreated,
+}: {
+  id: string | null;
+  onClose: () => void;
+  /** Prefill for a new service (the picker's "Add “q” to your price list"). */
+  initial?: { name?: string; deviceType?: string | null; brand?: string | null; model?: string | null };
+  /** Called with a newly created service (before closing). */
+  onCreated?: (s: Service) => void;
+}) {
   const { shop } = useSession();
   const client = useQueryClient();
   const showToast = useToast();
@@ -126,32 +138,34 @@ export function ServiceEditor({ id, onClose }: { id: string | null; onClose: () 
         </VStack>
       </Dialog>
     );
-  return <ServiceForm key={s?.id ?? 'new'} service={s ?? null} rates={rates.data?.items ?? []} onClose={onClose} canSeeParts={can('inventory.view')} onSaved={(saved, isNew) => {
+  return <ServiceForm key={s?.id ?? 'new'} service={s ?? null} initial={initial} rates={rates.data?.items ?? []} onClose={onClose} canSeeParts={can('inventory.view')} onSaved={(saved, isNew) => {
     void client.invalidateQueries({ queryKey: qk3.priceList(shop.id) });
     showToast({ body: isNew ? 'Service added' : 'Service saved' });
-    void saved;
+    if (isNew) onCreated?.(saved);
     onClose();
   }} />;
 }
 
 function ServiceForm({
   service,
+  initial,
   rates,
   canSeeParts,
   onClose,
   onSaved,
 }: {
   service: Service | null;
+  initial?: { name?: string; deviceType?: string | null; brand?: string | null; model?: string | null };
   rates: { id: string; name: string; rateMilliPct: number; appliesTo: string; archivedAt: string | null; isDefaultGoods: boolean; isDefaultServices: boolean }[];
   canSeeParts: boolean;
   onClose: () => void;
   onSaved: (s: Service, isNew: boolean) => void;
 }) {
   const { shop } = useSession();
-  const [name, setName] = useState(service?.name ?? '');
-  const [deviceType, setDeviceType] = useState<string>(service?.deviceType ?? '');
-  const [brand, setBrand] = useState(service?.brand ?? '');
-  const [model, setModel] = useState(service?.model ?? '');
+  const [name, setName] = useState(service?.name ?? initial?.name ?? '');
+  const [deviceType, setDeviceType] = useState<string>(service?.deviceType ?? initial?.deviceType ?? '');
+  const [brand, setBrand] = useState(service?.brand ?? initial?.brand ?? '');
+  const [model, setModel] = useState(service?.model ?? initial?.model ?? '');
   const [price, setPrice] = useState(service ? major(service.priceMinor, shop.currency) : '');
   const [taxClass, setTaxClass] = useState<TaxClass>(service?.taxClass ?? 'SERVICES');
   const [taxRateId, setTaxRateId] = useState(service?.taxRate?.id ?? '');

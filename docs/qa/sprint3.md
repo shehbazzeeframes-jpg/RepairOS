@@ -37,20 +37,25 @@ Prerequisites: local Postgres and Redis, Chromium from `PLAYWRIGHT_BROWSERS_PATH
    STORAGE_PROVIDER=local  STORAGE_LOCAL_DIR=<worktree>/.storage  STORAGE_SIGNING_SECRET=<any 32+ chars>
    AUTH_RATE_LIMIT_MAX=1000  SHOP_CREATE_PER_HOUR=500  SHOP_OWNED_LIMIT=50  INVITE_PREVIEW_RATE_LIMIT=2000
    PASSWORD_RESET_PER_EMAIL_HOUR=50  UPLOAD_RATE_LIMIT_MAX=1000  RATE_LIMIT_PREFIX=rl-s3qa
+   NOTIFICATION_GRACE_SECONDS=5   BILLING_ASSUME_PAID=1
+   INTERNAL_SSR_SECRET=<32+ random characters, the same value for the API and the web server>
    ```
+   `NOTIFICATION_GRACE_SECONDS=5` (development/test only) shortens the automatic-message grace delay so NT-01 doesn't wait a minute. `BILLING_ASSUME_PAID=1` gives every shop the plan SMS allowance: without it new shops get the 50-segment trial allowance, which breaks the quota tests (NT-04 sets its own lower allowance). `INTERNAL_SSR_SECRET` (review H1) lets the web server's public-page load pass the browser's IP to the API; the web runs `next start` (NODE_ENV=production), where it refuses a missing or short secret and then sends no client IP.
    `STORAGE_SIGNING_SECRET` must be fixed (not random per process): PH-06 signs an expired URL with it to prove the expiry check, and signed URLs must survive an API restart. `TRUST_PROXY=loopback` makes the API take the client IP from `X-Forwarded-For` behind the Next proxy, which PS-02 uses to keep the per-IP limiters apart.
    Then `pnpm install && pnpm turbo run build --filter='./packages/*' && pnpm db:migrate && pnpm db:seed` (the notifications seed needs the built packages).
 2. Build: `pnpm --filter @repairos/api build && pnpm --filter @repairos/worker build`, then `API_URL=http://localhost:4900 NEXT_PUBLIC_DEV_OUTBOX=1 pnpm --filter @repairos/web build`.
-3. Start: `(cd apps/api && pnpm start)`, `(cd apps/worker && pnpm start)`, `(cd apps/web && API_URL=http://localhost:4900 pnpm exec next start --port 3900)`.
+3. Start: `(cd apps/api && pnpm start)`, `(cd apps/worker && pnpm start)`, `(cd apps/web && API_URL=http://localhost:4900 INTERNAL_SSR_SECRET=<same as the API> pnpm exec next start --port 3900)`.
 4. Run everything (Sprints 1–3): `REAL_BASE_URL=http://localhost:3900 REAL_API_LOG=<api log> pnpm e2e:real`. Only Sprint 3: `… pnpm --filter @repairos/e2e test:real -- real/2[3-9] real/3[01]`. `REAL_SKIP_RESET=1` skips the truncate-and-reseed.
 
-**Waiting for messages.** The grace delay is a constant (`GRACE_DELAY_SECONDS = 60` in `@repairos/notifications`; there is no setting to shorten it), and the worker plans automatic messages from the `status_changed` event on its next scheduler tick (every 15 s). Tests therefore **poll** (never fixed sleeps): NT-01 runs five scenarios (send, revert, STOP, quiet hours, PK click-to-chat) against one wait of about 75 s. Manual sends (`sendAt: 'now'`) go out within a few seconds.
+**Waiting for messages.** The grace delay is `NOTIFICATION_GRACE_SECONDS` (default 60; the how-to sets 5 in development/test), and the worker plans automatic messages from the `status_changed` event on its next scheduler tick (every 15 s). Tests therefore **poll** (never fixed sleeps) for the grace delay plus two ticks; `graceSeconds()` in `e2e/real/support/sprint3.ts` reads the value. NT-01 runs five scenarios (send, revert, STOP, quiet hours, PK click-to-chat) against one wait. Manual sends (`sendAt: 'now'`) go out within a few seconds.
 
-**SMS without real Twilio.** Assisted setup (B24) has no API to activate an account, so `activateSms()` requests the SMS account through the API (PENDING) and then marks it ACTIVE in SQL with a subaccount SID, a from number and an auth token encrypted exactly as the API does (`encryptAuthToken` from the built `@repairos/notifications` with the `.env` `FIELD_ENCRYPTION_KEY`). The test then signs inbound webhooks with `X-Twilio-Signature` = base64 HMAC-SHA1 of `PUBLIC_WEBHOOK_BASE_URL` (dev default `API_URL`) + path + sorted form params, as the API verifies. The SMS quota test lowers the shop's `smsMonthlyAllowance` / `smsOverflowAllowance` in `shop_messaging_settings` (the per-shop override the config describes).
+**SMS without real Twilio.** Assisted setup (B24) has no API to activate an account, so `activateSms()` runs the backend's dev/test activator, `pnpm dev:activate-sms -- --shop <shopId> --from <number>` (or `--owner <email>`): it marks the shop's SMS account ACTIVE with a fake subaccount SID, the from number and an auth token encrypted as the API stores it, and prints `{ webhookKey, accountSid, authToken, … }` as JSON. The test then signs inbound webhooks with `X-Twilio-Signature` = base64 HMAC-SHA1 of `PUBLIC_WEBHOOK_BASE_URL` (dev default `API_URL`) + path + sorted form params, as the API verifies. The SMS quota test lowers the shop's `smsMonthlyAllowance` / `smsOverflowAllowance` in `shop_messaging_settings` (the per-shop override the config describes).
 
 ## Bugs (ranked)
 
 ### BUG-01: The intake receipt misses four PR1.3 items: "– not a tax invoice", the terms version number, the QR code and "Quote to follow" (minor)
+
+> **Fixed** on `fix/sprint3-web` (2026-12-10): title per market (US "– not an invoice", UK "– not a VAT invoice", PK "– not a sales tax invoice"), "Terms and conditions (version n)", QR code next to "Track your repair" when `showQrCode` is on, "Quote to follow". `PR-01b`'s `test.fail` marker removed; its title check expects the US wording.
 
 PR1.3 lists the receipt content in order: title "Repair intake receipt – not a tax invoice"; … **quote** (lines + totals, or "Estimate (approximate) $X", or **"Quote to follow"**); **terms & conditions (current version, version number printed)**; …; **QR code** to the public status page with "Track your repair" (if the public page is on; `showQrCode` default on).
 
@@ -62,6 +67,8 @@ PR1.3 lists the receipt content in order: title "Repair intake receipt – not a
 - **Fix area:** `@repairos/print` receipt template (title, terms version, QR via `bwip-js` as ARCHITECTURE.md says) and `print-mapping.ts` (`quoteFor` none → "Quote to follow", pass `terms.number` and `showQrCode`).
 
 ### BUG-02: The device label has no "Urgent" marker for urgent tickets (minor)
+
+> **Fixed** on `fix/sprint3-web` (2026-12-10): an inverted URGENT tag next to the ticket number. `PR-02b`'s `test.fail` marker removed (screenshot now `pr-02b-label-urgent.png`).
 
 PR2.1: the label prints ticket number, barcode, first name + last initial, device, due date, **"Urgent marker if urgent"**.
 
@@ -124,7 +131,7 @@ Legend: ✅ pass · ❌ bug (test marked `test.fail`) · ➖ not tested here (re
 | LI3 US | 8.875% exclusive: 129.99 → tax 11.54; 19.95 × 3 → 5.31; 10.00 − 10% → 0.80; totals subtotal 198.84, discount 1.00, tax 17.65, total 216.49; ticket detail `quote.total` equal | QL-03 | ✅ |
 | LI3 UK | Camden 20% inclusive: £129.99 → net 108.33 / VAT 21.66; £24 × 2 → 40.00 / 8.00; total £177.99, VAT £29.66; panel shows "includes VAT" | QL-04 | ✅ |
 | LI3 PK, B6, R16 | Lahore: services 16% Rs 4,999 → tax Rs 800; GST 18% Rs 1,250 → 225; Rs 999 − 7% (69.93 → 70) → net 929, tax 149; every amount whole rupees; tax rows by rate descending | QL-05 | ✅ |
-| DoD | Ticket, receipt print-data and public page show the same totals (UK: 175.49, VAT 29.24); public page for an inclusive shop has no subtotal row and "Includes VAT" (R13) | EDGE-01 | ✅ |
+| DoD | Ticket, receipt print-data and public page show the same totals (UK: 175.49, VAT 29.24); public page for an inclusive shop shows Subtotal / Total then "Includes VAT" (decision M1 replaced R13's "no subtotal") | EDGE-01 | ✅ |
 | LI4 | Ready still editable; Collected → 409 TICKET_CLOSED, `canEdit` false, picker hidden; reopen unlocks | QL-06 | ✅ |
 | LI5, B9 | Estimate ticket shows "Estimate (approximate)"; Send quote → 409 QUOTE_EMPTY; "Turn estimate into a line" creates "Repair estimate" (SERVICES), shows "Original estimate $120", estimate becomes read-only (409) | QL-07 | ✅ |
 | QA4 | After a sent quote, adding a line → `isOutOfDate`, banner "Changed since Q1 was sent", "Send updated quote" | QL-07 | ✅ |

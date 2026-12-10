@@ -47,6 +47,65 @@ import { formatMoney } from '@/lib/format';
 import { PROGRESS_LABELS, nbTicket, nextUrlExpiry, publicQuery, statusSentence, statusTone, stepLabel } from '@/lib/public-status';
 import { apiPath } from '@/lib/sprint3-queries';
 
+/** Class of the Approve/Decline buttons that need JavaScript; hidden by the <noscript> style. */
+const JS_ONLY = 'repairos-js-only';
+
+/** Tokens for the no-JS form's native fields (Astryx inputs are controlled and drop `name`, so can't post a form). */
+const nativeField: CSSProperties = {
+  font: 'inherit',
+  padding: 'var(--spacing-2) var(--spacing-3)',
+  border: 'var(--border-width) solid var(--color-border)',
+  borderRadius: 'var(--radius-container)',
+  background: 'var(--color-background-surface)',
+  color: 'inherit',
+  width: '100%',
+};
+const nativeCheck: CSSProperties = { width: 'var(--spacing-5)', height: 'var(--spacing-5)', flex: 'none', margin: 0 };
+const nativeLabel: CSSProperties = { display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start' };
+const nativeStack: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)' };
+
+/**
+ * Approve / Decline without JavaScript (SEC1.7 form fallback): plain forms that POST urlencoded to the API's decision
+ * path (`application/x-www-form-urlencoded`; the API records the decision and answers 303 to `/s/{token}#quote`).
+ * Inside <noscript>, so browsers with JavaScript never see them. Native fields because they must post by `name`.
+ */
+export function NoScriptDecision({ token, revisionId, total, via }: { token: string; revisionId: string; total: string; via: string | null }) {
+  const action = apiPath(PUBLIC_PATHS.decision, { token, revisionId });
+  const viaField = via && ['s', 'w', 'e', 'p', 'c'].includes(via) ? <input type="hidden" name="via" value={via} /> : null;
+  return (
+    <noscript>
+      {/* Hides the buttons that need JavaScript (they would do nothing). */}
+      <style>{`.${JS_ONLY}{display:none!important}`}</style>
+      <VStack gap={5}>
+        <form method="post" action={action} aria-label="Approve quote">
+          {viaField}
+          <VStack gap={3}>
+            <label style={nativeLabel}>
+              <input type="checkbox" name="accept" value="on" required style={nativeCheck} />
+              <Text>{`I approve this repair for ${total} and accept the repair terms`}</Text>
+            </label>
+            <label style={nativeStack}>
+              <Text weight="medium">Your name (optional)</Text>
+              <input type="text" name="name" maxLength={80} autoComplete="name" style={nativeField} />
+            </label>
+            <Button label="Approve quote" variant="primary" type="submit" name="decision" value="APPROVED" width="100%" size="lg" />
+          </VStack>
+        </form>
+        <form method="post" action={action} aria-label="Decline quote">
+          {viaField}
+          <VStack gap={3}>
+            <label style={nativeStack}>
+              <Text weight="medium">Why are you declining? (optional)</Text>
+              <textarea name="reason" maxLength={500} rows={3} style={nativeField} />
+            </label>
+            <Button label="Decline quote" variant="secondary" type="submit" name="decision" value="DECLINED" width="100%" size="lg" />
+          </VStack>
+        </form>
+      </VStack>
+    </noscript>
+  );
+}
+
 export type PublicLoad = { kind: 'ok'; page: PublicStatusPage } | { kind: 'invalid' } | { kind: 'rate-limited' } | { kind: 'unknown' };
 
 const logoStyle: CSSProperties = {
@@ -165,6 +224,11 @@ export function PublicStatusPageClient({
   useEffect(() => {
     if (initial.kind === 'unknown') void refetchRef.current();
   }, [initial.kind]);
+  // <html lang> is set from the shop locale by the server render; when the browser loaded the page, set it here.
+  const locale = load.kind === 'ok' ? load.page.shop.locale : null;
+  useEffect(() => {
+    if (locale && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(locale)) document.documentElement.lang = locale;
+  }, [locale]);
   // Signed photo/logo URLs last 5 minutes: fetch fresh ones shortly before they expire.
   const expiry = load.kind === 'ok' ? nextUrlExpiry(load.page) : null;
   useEffect(() => {
@@ -420,8 +484,11 @@ export function PublicStatusView({
                   </form>
                 ) : (
                   <VStack gap={2}>
-                    <Button label="Approve quote" variant="primary" size="lg" width="100%" onClick={() => setMode('approve')} />
-                    <Button label="Decline" variant="secondary" size="lg" width="100%" onClick={() => setMode('decline')} />
+                    <NoScriptDecision token={token} revisionId={q.revisionId} total={money(q.totals.totalMinor)} via={via} />
+                    <VStack gap={2} className={JS_ONLY}>
+                      <Button label="Approve quote" variant="primary" size="lg" width="100%" onClick={() => setMode('approve')} />
+                      <Button label="Decline" variant="secondary" size="lg" width="100%" onClick={() => setMode('decline')} />
+                    </VStack>
                     <Text type="supporting" color="secondary">
                       Not sure? Call us before you decide. Nothing is charged until you collect your device.
                     </Text>

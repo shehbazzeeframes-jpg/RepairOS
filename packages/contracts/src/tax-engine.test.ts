@@ -14,6 +14,7 @@ import {
   roundHalfUpDiv,
   roundingUnitMinor,
   ticketTotalProblem,
+  withGrossSubtotal,
 } from './index';
 
 const US: EngineOptions = { pricesIncludeTax: false, currency: 'USD' };
@@ -209,6 +210,7 @@ describe('computeTicketTotals', () => {
       stored(line(250_000, 18_000, { taxClass: 'GOODS' }), PK, 'GST'),
     ]);
     expect(t).toEqual({
+      grossSubtotalMinor: 749_900,
       subtotalMinor: 749_900,
       discountTotalMinor: 0,
       taxTotalMinor: 125_000,
@@ -256,7 +258,7 @@ describe('computeTicketTotals', () => {
 
   it('empty ticket → zeros', () => {
     expect(computeTicketTotals([])).toEqual({
-      subtotalMinor: 0, discountTotalMinor: 0, taxTotalMinor: 0, taxLines: [], totalMinor: 0, exemptNetMinor: 0, lineCount: 0,
+      grossSubtotalMinor: 0, subtotalMinor: 0, discountTotalMinor: 0, taxTotalMinor: 0, taxLines: [], totalMinor: 0, exemptNetMinor: 0, lineCount: 0,
     });
   });
 
@@ -297,6 +299,9 @@ describe('computeTicketTotals', () => {
         expect(t.totalMinor).toBe(sum('totalMinor'));
         expect(t.discountTotalMinor).toBe(sum('discountMinor'));
         expect(t.subtotalMinor + t.taxTotalMinor).toBe(t.totalMinor);
+        // Review M1: the displayed rows add up.
+        if (opts.pricesIncludeTax) expect(t.grossSubtotalMinor - t.discountTotalMinor).toBe(t.totalMinor);
+        else expect(t.grossSubtotalMinor - t.discountTotalMinor + t.taxTotalMinor).toBe(t.totalMinor);
         expect(t.taxLines.reduce((s, r) => s + r.taxMinor, 0)).toBe(t.taxTotalMinor);
         expect(t.taxLines.reduce((s, r) => s + r.netMinor, 0) + t.exemptNetMinor).toBe(t.subtotalMinor);
         if (unit === 100) expect(t.totalMinor % 100).toBe(0);
@@ -307,6 +312,62 @@ describe('computeTicketTotals', () => {
   it('the wire schema accepts the engine output', () => {
     const t = computeTicketTotals([stored(line(12_999, 20_000), UK, 'VAT')]);
     expect(QuoteTotals.parse({ ...t, currency: 'GBP', pricesIncludeTax: true })).toMatchObject({ totalMinor: 12_999 });
+  });
+});
+
+describe('displayed totals add up (review M1: grossSubtotalMinor)', () => {
+  /** The rows a customer sees, by price mode (DECISIONS 2026-12-09, totals M1). */
+  function displayedRowsSum(t: ReturnType<typeof computeTicketTotals>, inclusive: boolean): number {
+    return inclusive ? t.grossSubtotalMinor - t.discountTotalMinor : t.grossSubtotalMinor - t.discountTotalMinor + t.taxTotalMinor;
+  }
+
+  it('US exclusive (8.875%): Subtotal $259.98 − Discount $20.00 + Tax $21.30 = Total $261.28', () => {
+    const lines = [
+      stored(line(12_999, 8875, { quantity: 2, discountMinor: 2000 }), US, 'Sales tax'),
+      stored(line(0, 8875), US, 'Sales tax'),
+    ];
+    const t = computeTicketTotals(lines);
+    expect(t.grossSubtotalMinor).toBe(25_998);
+    expect(t.discountTotalMinor).toBe(2000);
+    expect(t.taxTotalMinor).toBe(2130); // 239.98 × 8.875% = 21.298… → 21.30
+    expect(t.totalMinor).toBe(26_128);
+    expect(displayedRowsSum(t, false)).toBe(t.totalMinor);
+    // The old Subtotal (net, after discount) shown above a Discount row did not add up:
+    expect(t.subtotalMinor - t.discountTotalMinor + t.taxTotalMinor).not.toBe(t.totalMinor);
+  });
+
+  it('UK inclusive (VAT 20%): Subtotal £199.00 − Discount £19.90 = Total £179.10, includes VAT £29.85', () => {
+    const t = computeTicketTotals([stored(line(19_900, 20_000, { discountPercentBp: 1000 }), UK, 'VAT'), stored(line(1500, 0, { taxClass: 'EXEMPT' }), UK, 'VAT')]);
+    expect(t.grossSubtotalMinor).toBe(21_400);
+    expect(t.discountTotalMinor).toBe(1990);
+    expect(t.totalMinor).toBe(19_410);
+    expect(t.taxTotalMinor).toBe(2985); // 179.10 / 1.2 = 149.25 → VAT 29.85
+    expect(displayedRowsSum(t, true)).toBe(t.totalMinor);
+  });
+
+  it('PK exclusive (GST 18% / services 16%), whole rupees: Rs 24,999 × 2 − 12.5% + tax adds up', () => {
+    const t = computeTicketTotals([
+      stored(line(2_499_900, 18_000, { quantity: 2, discountPercentBp: 1250, taxClass: 'GOODS' }), PK, 'GST'),
+      stored(line(149_900, 16_000), PK, 'Sales tax on services'),
+    ]);
+    expect(t.grossSubtotalMinor).toBe(5_149_700);
+    expect(t.discountTotalMinor).toBe(625_000); // 12.5% of Rs 49,998 = 6,249.75 → Rs 6,250
+    for (const v of [t.grossSubtotalMinor, t.discountTotalMinor, t.taxTotalMinor, t.totalMinor]) expect(v % 100).toBe(0);
+    expect(displayedRowsSum(t, false)).toBe(t.totalMinor);
+  });
+
+  it('PK inclusive, whole rupees: gross − discount = total', () => {
+    const t = computeTicketTotals([stored(line(799_900, 18_000, { quantity: 3, discountPercentBp: 333 }), PK_INCL, 'GST')]);
+    expect(t.grossSubtotalMinor).toBe(2_399_700);
+    expect(t.discountTotalMinor % 100).toBe(0);
+    expect(t.totalMinor % 100).toBe(0);
+    expect(displayedRowsSum(t, true)).toBe(t.totalMinor);
+  });
+
+  it('withGrossSubtotal: old revision snapshots get it from their lines; new ones are kept', () => {
+    const { grossSubtotalMinor: _g, ...old } = { ...computeTicketTotals([stored(line(1000, 0, { quantity: 3 }), US, 'Tax')]), currency: 'USD' as const, pricesIncludeTax: false };
+    expect(withGrossSubtotal(old, [{ grossMinor: 3000 }]).grossSubtotalMinor).toBe(3000);
+    expect(withGrossSubtotal({ ...old, grossSubtotalMinor: 7 }, [{ grossMinor: 3000 }]).grossSubtotalMinor).toBe(7);
   });
 });
 

@@ -1717,6 +1717,7 @@ function CheckInForm({
             device={quoteDevice}
             issues={state.issues}
             canSeeParts={can('inventory.view')}
+            canManagePriceList={can('pricelist.manage')}
             money={money}
             priceMode={priceModeLabel(
               ctx?.pricesIncludeTax ?? shop.pricesIncludeTax,

@@ -232,7 +232,20 @@ export function PrintPreview({
       </Text>
       {html ? (
         <HStack hAlign="center">
-          <iframe ref={iframe} title={`${PRINT_TITLES[doc]} preview`} srcDoc={html} style={frame(effectiveFormat)} onLoad={onFrameLoad} />
+          {/*
+            L9: sandboxed. No allow-scripts (the print HTML has none and its own CSP); allow-modals so
+            print() opens the dialog; allow-same-origin because this page calls contentWindow.print()
+            and measures the thermal roll in the frame's document, which a cross-origin (opaque)
+            frame refuses. Without allow-scripts the frame still can't run code with that origin.
+          */}
+          <iframe
+            ref={iframe}
+            title={`${PRINT_TITLES[doc]} preview`}
+            srcDoc={html}
+            sandbox="allow-modals allow-same-origin"
+            style={frame(effectiveFormat)}
+            onLoad={onFrameLoad}
+          />
         </HStack>
       ) : null}
     </VStack>

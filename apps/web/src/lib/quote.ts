@@ -260,6 +260,14 @@ export const TAX_CLASS_CHOICES: { value: TaxClass; label: string }[] = [
   { value: 'EXEMPT', label: 'Exempt' },
 ];
 
+/**
+ * Tax choices for a custom line (decision L4, 2026-12-09): EXEMPT needs `pos.discount` (the API refuses it
+ * otherwise), so it is not offered to front desk or technicians.
+ */
+export function customLineTaxChoices(canDiscount: boolean): { value: TaxClass; label: string }[] {
+  return canDiscount ? TAX_CLASS_CHOICES : TAX_CLASS_CHOICES.filter((c) => c.value !== 'EXEMPT');
+}
+
 /** "1 h 30 min" / "45 min" / "2 days". */
 export function durationText(minutes: number | null): string | null {
   if (!minutes) return null;

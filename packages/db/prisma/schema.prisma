@@ -1450,6 +1450,7 @@ model Message {
   @@index([shopId, createdAt])
   @@index([shopId, from, createdAt])
   @@index([shopId, customerId, createdAt])
+  @@index([shopId, sentAt])
   @@map("messages")
 }
 

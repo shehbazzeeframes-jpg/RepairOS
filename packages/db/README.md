@@ -192,6 +192,13 @@ Migration `20261211090000_sprint3_messaging_public` (schema section "Sprint 3 B:
   `app_messaging_account_by_webhook_key` (webhooks resolve the shop from the URL key), `app_public_link_by_token_hash`
   (public pages), `app_message_by_provider_id` (Resend), `app_record_webhook_event` / `app_mark_webhook_event_processed`
   / `app_take_pending_webhook_events` (idempotency and early status callbacks), `app_purge_messaging` (daily).
+  Review M4: a webhook event is recorded (`app_record_webhook_event`) in the same transaction that applies it, as its
+  first statement (a duplicate delivery waits on the `(provider, eventId)` unique index, like the idempotency key at
+  level 0); a failure rolls the record back, so the provider's retry is processed. Review L3
+  (`20261212100000_take_pending_webhook_events_by_shop`): `app_take_pending_webhook_events(shopId, provider, id)`
+  returns only that shop's events, and only from that shop's context.
+- **Index** `messages_shopId_sentAt_idx` (review L7, `20261212110000_messages_sent_at_index`): the hourly/daily
+  automatic-message limits count by `sentAt`.
 - **Partial unique indexes:** `public_ticket_links_active_status_key` (one active status link per ticket),
   `public_ticket_links_active_opt_out_key` (one active unsubscribe link per customer), `messaging_accounts_live_key`.
 - `customers.emailBouncedAt` (Resend bounce; cleared when the email changes). Enum values added: `ConsentPurpose.SERVICE`,
@@ -244,7 +251,10 @@ locked in **one statement, sorted by id** (`ORDER BY "id" COLLATE "C"`).
 
 Sprint 3 B notes: `notification_outbox` rows are taken `FOR UPDATE SKIP LOCKED` as the first statement of the outbox
 consumer (never waits, so it cannot join a cycle). Paths that change a customer from a message (STOP keyword, email
-bounce/complaint, `RECIPIENT_OPTED_OUT`) lock the customer (3) before the message (8). Phase A's ticket items / quote /
+bounce/complaint, `RECIPIENT_OPTED_OUT`) lock the customer (3) before the message (8). Review L1: the send-result transaction holds the message
+and records `RECIPIENT_OPTED_OUT` in a **second** transaction (customer → message → fallback). Review M3: the send
+claim takes the customer `FOR SHARE` (3) before the message (8) and re-checks opt-out/address/quiet hours there; an
+opt-out skips the customer's QUEUED messages of that channel (sorted by id, after the customer lock). Phase A's ticket items / quote /
 attachments sit between tickets (4) and devices (5) as the story says; nothing in phase B locks them.
 
 Per path (all through `tenantDb(...).tx`):
@@ -307,7 +317,7 @@ customer → ticket → ticket items / quote / attachments → device → counte
 | Collect with a pickup signature | statuses → customer → ticket → staged signature → device |
 | Erase (Sprint 3 part) | after `app_erase_customer` (customer → tickets → devices): the customer's attachments and decisions. Safe although after the devices: every writer of those rows holds the ticket lock, which erase already holds |
 
-Grants: `quote_revisions` has no DELETE; `quote_decisions` is append-only except `UPDATE ("ip", "userAgent")` (erase);
+Grants: `quote_revisions` has no DELETE; `quote_decisions` is append-only except `UPDATE ("ip", "userAgent", "signerName", "reason")` (erase; review M5, migration `20261212090000_erase_quote_decisions`: the name is nulled, the reason becomes `[erased]`);
 `terms_versions` is SELECT/INSERT only. `tickets.pricesIncludeTax` is set by a BEFORE INSERT trigger from the shop (B7).
 Functions: `app_ensure_quote_defaults(shopId)`, `app_due_storage_cleanup(limit)` / `app_finish_storage_cleanup(ids)`
 (DEFINER, worker). Both compare `TIMESTAMP(3)` columns with one UTC clock truncated to milliseconds

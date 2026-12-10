@@ -19,9 +19,12 @@ import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
+import { Typeahead, TypeaheadItem } from '@astryxdesign/core/Typeahead';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import {
+  GLOBAL_SEARCH_PATH,
+  GlobalSearchResponse,
   MESSAGE_CHANNEL_LABELS,
   MESSAGING_PATHS,
   NotificationTemplate,
@@ -33,7 +36,7 @@ import {
   type NotificationTemplateListResponse,
 } from '@repairos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { RowsSkeleton, LoadError } from '@/components/PageStates';
 import { MessagePreview } from '@/components/notifications/ComposeParts';
 import { SmsSegmentIndicator } from '@/components/ui/SmsSegmentIndicator';
@@ -137,6 +140,54 @@ function TemplateEditor({ group }: { group: ReturnType<typeof templateGroups>[nu
   );
 }
 
+interface TicketOption {
+  id: string;
+  label: string;
+  auxiliaryData: { customer: string; device: string };
+}
+
+/** Tickets for "Preview with ticket" (global search, tickets only). */
+export function ticketOptions(r: GlobalSearchResponse): TicketOption[] {
+  return r.tickets.map((t) => ({ id: t.id, label: t.numberLabel, auxiliaryData: { customer: t.customerDisplayName, device: t.deviceLabel } }));
+}
+
+/**
+ * "Preview with ticket" (spec §10 template editor): search by number or customer; the preview then renders with that
+ * ticket instead of the sample (`TemplatePreviewInput.ticketId`). Clearing returns to the sample ticket.
+ */
+function PreviewTicketPicker({ value, onChange }: { value: TicketOption | null; onChange: (t: TicketOption | null) => void }) {
+  const source = useMemo(
+    () => ({
+      bootstrap: async (): Promise<TicketOption[]> => [],
+      search: async (q: string): Promise<TicketOption[]> => {
+        try {
+          return ticketOptions(await apiFetch(`${GLOBAL_SEARCH_PATH}?q=${encodeURIComponent(q.trim())}`, GlobalSearchResponse));
+        } catch {
+          return [];
+        }
+      },
+    }),
+    [],
+  );
+  return (
+    <Typeahead<TicketOption>
+      label="Preview with ticket"
+      description={value ? undefined : 'Showing the sample ticket'}
+      placeholder="Ticket number or customer"
+      startIcon="search"
+      searchSource={source}
+      value={value}
+      minQueryLength={2}
+      debounceMs={200}
+      maxMenuItems={8}
+      width={320}
+      emptySearchText="No tickets match"
+      onChange={(item) => onChange(item ?? null)}
+      renderItem={(item) => <TypeaheadItem item={item} description={`${item.auxiliaryData.customer} · ${item.auxiliaryData.device}`} />}
+    />
+  );
+}
+
 function ChannelEditor({ t }: { t: NotificationTemplate }) {
   const { shop } = useSession();
   const client = useQueryClient();
@@ -144,15 +195,22 @@ function ChannelEditor({ t }: { t: NotificationTemplate }) {
   const [body, setBody] = useState(t.body);
   const [subject, setSubject] = useState(t.subject ?? '');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [previewTicket, setPreviewTicket] = useState<TicketOption | null>(null);
   const wrap = useRef<HTMLElement>(null);
   const debounced = useDebounced(`${subject}\u0000${body}`, 300);
   const [dSubject, dBody] = debounced.split('\u0000') as [string, string];
   const preview = useQuery({
-    queryKey: ['shop', shop.id, 'messaging', 'template-preview', t.key, t.channel, debounced],
+    queryKey: ['shop', shop.id, 'messaging', 'template-preview', t.key, t.channel, debounced, previewTicket?.id ?? null],
     queryFn: () =>
       apiFetch(MESSAGING_PATHS.templatePreview, TemplatePreview, {
         method: 'POST',
-        json: { key: t.key, body: dBody, ...(t.channel === 'EMAIL' ? { subject: dSubject } : {}), channel: t.channel },
+        json: {
+          key: t.key,
+          body: dBody,
+          ...(t.channel === 'EMAIL' ? { subject: dSubject } : {}),
+          channel: t.channel,
+          ...(previewTicket ? { ticketId: previewTicket.id } : {}),
+        },
       }),
     enabled: dBody.trim().length > 0,
     retry: false,
@@ -204,6 +262,7 @@ function ChannelEditor({ t }: { t: NotificationTemplate }) {
           />
         </HStack>
       </VStack>
+      <PreviewTicketPicker value={previewTicket} onChange={setPreviewTicket} />
       <MessagePreview preview={preview.data ?? null} isLoading={preview.isFetching} />
       {sms ? (
         <VStack gap={2}>

@@ -310,7 +310,7 @@ export class TicketQueryService {
   }
 }
 
-type EventRow = { id: string; type: string; data: Prisma.JsonValue; noteId: string | null; actorUserId: string | null; createdAt: Date };
+export type EventRow = { id: string; type: string; data: Prisma.JsonValue; noteId: string | null; actorUserId: string | null; createdAt: Date };
 
 export function toNoteDto(
   n: { id: string; body: string; visibility: 'INTERNAL' | 'CUSTOMER'; authorUserId: string; createdAt: Date; editedAt: Date | null },
@@ -544,8 +544,11 @@ export async function mapTimeline(
   return out;
 }
 
-/** Sprint 3 A references of a page of events: photo batches (PH1.6), attachments, quote revisions. */
-async function sprint3Refs(tx: ScopedTx, rows: EventRow[]) {
+/**
+ * Sprint 3 A references of a page of events: photo batches (PH1.6), attachments, quote revisions. Review L8: a fixed
+ * number of queries per page (the photo batches of every `attachment_added` event come from ONE query, grouped here).
+ */
+export async function sprint3Refs(tx: Pick<ScopedTx, 'attachment' | 'quoteRevision'>, rows: EventRow[]) {
   const d = (r: EventRow) => (r.data ?? {}) as Record<string, unknown>;
   const firstIds = rows.filter((r) => r.type === 'attachment_added').map((r) => String(d(r).firstAttachmentId ?? ''));
   const attIds = rows.filter((r) => r.type === 'attachment_visibility_changed').map((r) => String(d(r).attachmentId ?? ''));
@@ -557,21 +560,31 @@ async function sprint3Refs(tx: ScopedTx, rows: EventRow[]) {
   ]);
   const batches = new Map<string, Attachment[]>();
   const firstBy = new Map(firsts.map((a) => [a.id, a]));
-  for (const r of rows) {
-    if (r.type !== 'attachment_added') continue;
-    const first = firstBy.get(String(d(r).firstAttachmentId ?? ''));
-    if (!first?.ticketId) continue;
-    // The batch: this uploader's photos on the ticket in [event, event + 60 s) (events are append-only).
+  const windowMs = ATTACHMENT_BATCH_WINDOW_SECONDS * 1000;
+  // The batch of an event: its uploader's photos on the ticket in [event, event + 60 s) (events are append-only).
+  const wanted = rows
+    .filter((r) => r.type === 'attachment_added')
+    .map((r) => ({ r, first: firstBy.get(String(d(r).firstAttachmentId ?? '')) }))
+    .filter((x): x is { r: EventRow; first: Attachment } => !!x.first?.ticketId);
+  if (wanted.length) {
+    const from = Math.min(...wanted.map((w) => w.r.createdAt.getTime()));
+    const to = Math.max(...wanted.map((w) => w.r.createdAt.getTime())) + windowMs;
     const photos = await tx.attachment.findMany({
       where: {
-        ticketId: first.ticketId,
+        ticketId: { in: [...new Set(wanted.map((w) => w.first.ticketId as string))] },
         kind: 'PHOTO',
-        uploadedByUserId: first.uploadedByUserId,
-        createdAt: { gte: r.createdAt, lt: new Date(r.createdAt.getTime() + ATTACHMENT_BATCH_WINDOW_SECONDS * 1000) },
+        uploadedByUserId: { in: [...new Set(wanted.map((w) => w.first.uploadedByUserId).filter((x): x is string => !!x))] },
+        createdAt: { gte: new Date(from), lt: new Date(to) },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    batches.set(r.id, photos.length ? photos : [first]);
+    for (const { r, first } of wanted) {
+      const start = r.createdAt.getTime();
+      const batch = photos.filter(
+        (p) => p.ticketId === first.ticketId && p.uploadedByUserId === first.uploadedByUserId && p.createdAt.getTime() >= start && p.createdAt.getTime() < start + windowMs,
+      );
+      batches.set(r.id, batch.length ? batch : [first]);
+    }
   }
   return { batches, attachments: new Map(atts.map((a) => [a.id, a])), revisions: new Map(revs.map((v) => [v.id, v])) };
 }

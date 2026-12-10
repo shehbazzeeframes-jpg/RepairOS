@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DEFAULT_SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_TRIAL } from '@repairos/contracts';
+import { DEFAULT_SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_TRIAL, GRACE_DELAY_SECONDS } from '@repairos/contracts';
 import { type FieldKeyring, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
 import { isDevNodeEnv, requireNodeEnv } from '@repairos/email';
 
@@ -17,12 +17,35 @@ export interface NotifyConfig {
    * `{publicApiUrl}/api/public/unsubscribe/{token}`. Never taken from a Host header.
    */
   publicApiUrl: string;
+  /** Monthly SMS segments of a paid shop (SMS_SEGMENTS_PLAN, B28). */
   smsSegmentsPlan: number;
+  /**
+   * Monthly SMS segments of a shop without a paid subscription (SMS_SEGMENTS_TRIAL). Until billing exists every shop
+   * is on trial, unless `billingAssumePaid`.
+   */
   smsSegmentsTrial: number;
+  /** BILLING_ASSUME_PAID=1: treat every shop as paid (plan allowance), for demos until billing exists. */
+  billingAssumePaid: boolean;
   /** AES-256-GCM keys for public-link tokens and subaccount auth tokens (FIELD_ENCRYPTION_KEY). */
   keyring: FieldKeyring;
   /** Svix secret of the Resend webhook (`whsec_…`); null = Resend webhooks are refused (403). */
   resendWebhookSecret: string | null;
+  /**
+   * Grace delay of automatic status messages in seconds (NOTIFICATION_GRACE_SECONDS, default contracts
+   * GRACE_DELAY_SECONDS = 60, allowed 0–600; below 60 only in development/test, so the real-stack QA suite can wait
+   * less).
+   */
+  graceSeconds: number;
+}
+
+/** NOTIFICATION_GRACE_SECONDS → seconds (see NotifyConfig.graceSeconds). */
+export function parseGraceSeconds(raw: string | undefined, dev: boolean): number {
+  const v = raw?.trim();
+  if (!v) return GRACE_DELAY_SECONDS;
+  const n = Number(v);
+  if (!/^\d+$/.test(v) || n > 600) throw new Error('NOTIFICATION_GRACE_SECONDS must be a whole number of seconds from 0 to 600');
+  if (n < GRACE_DELAY_SECONDS && !dev) throw new Error(`NOTIFICATION_GRACE_SECONDS below ${GRACE_DELAY_SECONDS} is only allowed in development/test`);
+  return n;
 }
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -57,7 +80,9 @@ export function loadNotifyConfig(env: NodeJS.ProcessEnv = process.env): NotifyCo
     publicApiUrl,
     smsSegmentsPlan: positiveInt(env.SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_PLAN),
     smsSegmentsTrial: positiveInt(env.SMS_SEGMENTS_TRIAL, DEFAULT_SMS_SEGMENTS_TRIAL),
+    billingAssumePaid: env.BILLING_ASSUME_PAID?.trim() === '1',
     keyring,
     resendWebhookSecret,
+    graceSeconds: parseGraceSeconds(env.NOTIFICATION_GRACE_SECONDS, dev),
   };
 }

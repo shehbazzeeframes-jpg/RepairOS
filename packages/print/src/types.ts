@@ -26,6 +26,11 @@ export interface ShopInfo {
   currency: string;
   /** IANA time zone, e.g. "America/Chicago". */
   timeZone: string;
+  /**
+   * ISO 3166 country ("US", "GB", "PK"): picks the receipt title's wording ("– not an invoice" / "– not a VAT
+   * invoice" / "– not a sales tax invoice"). Other or absent: "– not a tax invoice".
+   */
+  country?: string | null;
 }
 
 export type ChecklistResult = 'pass' | 'fail' | 'untested';
@@ -80,8 +85,10 @@ export interface IntakeReceiptInput {
     takenBy?: string | null;
     /** e.g. "Urgent"; omitted when normal. */
     priority?: string | null;
-    /** Public status page URL, printed as text (no QR code yet). */
+    /** Public status page URL, printed under "Track your repair". */
     statusUrl?: string | null;
+    /** Also print `statusUrl` as a QR code (the shop's `showQrCode` setting). */
+    statusQrCode?: boolean;
   };
   customer: {
     name: string;
@@ -103,8 +110,12 @@ export interface IntakeReceiptInput {
   accessories: string[];
   conditionNotes?: string | null;
   quote?: Quote | null;
+  /** No quote and no estimate yet: prints "Quote to follow" in the quote section. Ignored when `quote` is set. */
+  quoteToFollow?: boolean;
   /** Shop terms; blank lines separate paragraphs. */
   terms?: string | null;
+  /** Version number of those terms, printed in the heading ("Terms and conditions (version 3)"). */
+  termsVersion?: number | null;
   signature?: {
     /** PNG/JPEG/WebP data URL of the captured signature; a blank signature line is printed when absent. */
     imageDataUrl?: string | null;
@@ -126,6 +137,8 @@ export interface DeviceLabelInput {
   createdAt?: DateInput | null;
   /** Prints a small "PIN" flag so the technician knows a passcode is on file. */
   passcodeOnFile?: boolean;
+  /** "Urgent" prints a bold URGENT marker next to the ticket number (PR2.1); anything else prints nothing. */
+  priority?: 'Urgent' | null;
 }
 
 export type ReceiptPaper = 'thermal-80mm' | 'a4' | 'letter';

@@ -215,8 +215,8 @@ test('PR-04 scan anywhere: a fast burst of the ticket number + Enter opens the t
   expect(JSON.stringify(r)).toContain(t.id);
 });
 
-test('PR-01b receipt content per PR1.3: title "– not a tax invoice", terms version number, QR code to the status page, "Quote to follow"', async ({ page }) => {
-  test.fail(true, 'BUG-01 intake receipt misses "not a tax invoice", the terms version number, the QR code and "Quote to follow" (PR1.3)');
+test('PR-01b receipt content per PR1.3: title "– not an invoice" (US wording), terms version number, QR code to the status page, "Quote to follow"', async ({ page }) => {
+  // BUG-01 fixed. The title's wording is per market (US "not an invoice", UK "not a VAT invoice", PK "not a sales tax invoice").
   const s = await freshShop('US', 'PR1b');
   const t = await checkIn(s.owner.ctx);
   await signInContext(page, s.owner.email);
@@ -225,16 +225,15 @@ test('PR-01b receipt content per PR1.3: title "– not a tax invoice", terms ver
   const html = await printHtml(page);
   await page.screenshot({ path: shot3('bug-01-receipt-letter'), fullPage: true });
   const problems: string[] = [];
-  if (!/not a tax invoice/i.test(html)) problems.push('no "not a tax invoice" in the title');
+  if (!/Repair intake receipt – not an invoice/i.test(html)) problems.push('no "not an invoice" in the title');
   if (!/Terms[^<]{0,20}(v|version)\s*1/i.test(html)) problems.push('terms version number not printed');
-  if ((html.match(/<svg/g) ?? []).length < 2) problems.push('no QR code (only the barcode SVG)');
+  if ((html.match(/<svg/g) ?? []).length < 2 || !/data-qr-value="[^"]*\/s\//.test(html)) problems.push('no QR code to the status page (only the barcode SVG)');
   if (!/Quote to follow/i.test(html)) problems.push('no "Quote to follow" for a ticket without quote or estimate');
   test.info().annotations.push({ type: 'problems', description: problems.join('; ') });
   expect(problems).toEqual([]);
 });
 
 test('PR-02b device label shows the Urgent marker for urgent tickets (PR2.1)', async ({ page }) => {
-  test.fail(true, 'BUG-02 device label has no Urgent marker (labelInput drops priority)');
   const s = await freshShop('US', 'PR2b');
   const t = await checkIn(s.owner.ctx, { priority: 'URGENT' });
   expect((await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}`)).priority).toBe('URGENT');
@@ -242,6 +241,7 @@ test('PR-02b device label shows the Urgent marker for urgent tickets (PR2.1)', a
   await stubPrint(page);
   await page.goto(`/print/tickets/${t.id}/device_label`);
   const html = await printHtml(page);
-  await page.screenshot({ path: shot3('bug-02-label-urgent-ticket-no-marker'), fullPage: true });
+  await page.screenshot({ path: shot3('pr-02b-label-urgent'), fullPage: true });
+  // BUG-02 fixed: the label prints URGENT next to the ticket number.
   expect(html.slice(html.indexOf('<body'))).toMatch(/Urgent/i);
 });

@@ -232,8 +232,12 @@ export class PublicService {
     });
   }
 
+  /**
+   * Where the no-JS form's 303 goes. Review H2: a relative reference (resolved by the browser against the web app's
+   * origin, which proxies /api), so no absolute URL carrying the token is built or logged.
+   */
   publicPageUrl(token: string): string {
-    return `${this.config.notify.appUrl}/s/${token}#quote`;
+    return `/s/${token}#quote`;
   }
 
   // ---------- Email one-click unsubscribe (OP1.5) ----------

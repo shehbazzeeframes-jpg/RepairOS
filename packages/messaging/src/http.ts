@@ -1,3 +1,4 @@
+import { fetchFailureKind } from '@repairos/email';
 import { MessagingSendError } from './provider';
 
 export interface HttpResult {
@@ -6,7 +7,11 @@ export interface HttpResult {
   json: unknown;
 }
 
-/** fetch with a timeout; network errors and timeouts become retryable PROVIDER_UNAVAILABLE errors. */
+/**
+ * fetch with a timeout. Review M2: a failure that provably happened before the request reached the provider (DNS,
+ * connection refused, connect timeout, TLS) is a retryable PROVIDER_UNAVAILABLE; a timeout or reset after the request
+ * may have been sent is INTERRUPTED and never retried automatically (it could duplicate the message).
+ */
 export async function requestJson(
   fetchFn: typeof fetch,
   provider: string,
@@ -18,9 +23,10 @@ export async function requestJson(
   try {
     res = await fetchFn(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
+    const kind = fetchFailureKind(err);
     throw new MessagingSendError(
-      `${provider} request failed: ${err instanceof Error ? err.message : String(err)}`,
-      'PROVIDER_UNAVAILABLE',
+      `${provider} request ${kind === 'pre_send' ? 'failed' : 'interrupted'}: ${err instanceof Error ? err.message : String(err)}`,
+      kind === 'pre_send' ? 'PROVIDER_UNAVAILABLE' : 'INTERRUPTED',
       { provider },
     );
   }

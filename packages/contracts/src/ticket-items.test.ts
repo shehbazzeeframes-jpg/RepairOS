@@ -46,6 +46,10 @@ describe('line permissions (B2–B4)', () => {
     expect(linePermissionProblems({ kind: 'CUSTOM', unitPriceMinor: 5000 }, false)).toEqual([]);
     expect(linePermissionProblems({ kind: 'CUSTOM', discount: { percentBp: 1000 } }, false)).toEqual(['discount']);
     expect(linePermissionProblems({ kind: 'SERVICE' }, false)).toEqual([]);
+    // Review L4: EXEMPT tax on a custom line needs pos.discount.
+    expect(linePermissionProblems({ kind: 'CUSTOM', taxClass: 'EXEMPT' }, false)).toEqual(['taxClass']);
+    expect(linePermissionProblems({ kind: 'CUSTOM', taxClass: 'SERVICES' }, false)).toEqual([]);
+    expect(linePermissionProblems({ kind: 'CUSTOM', taxClass: 'EXEMPT' }, true)).toEqual([]);
   });
   it('with pos.discount everything is allowed', () => {
     expect(linePermissionProblems({ kind: 'SERVICE', priceOverride: {}, discount: {} }, true)).toEqual([]);

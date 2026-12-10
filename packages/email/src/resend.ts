@@ -1,3 +1,4 @@
+import { fetchFailureKind } from './fetch-failure';
 import { EmailSendError, type EmailMessage, type EmailProvider, type SendResult } from './provider';
 
 export interface ResendOptions {
@@ -38,12 +39,16 @@ export class ResendEmailProvider implements EmailProvider {
     try {
       res = await this.fetchFn(`${this.baseUrl}/emails`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.options.apiKey}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${this.options.apiKey}`,
+          'Content-Type': 'application/json',
+          ...(message.idempotencyKey ? { 'Idempotency-Key': message.idempotencyKey } : {}),
+        },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 15_000),
       });
     } catch (err) {
-      throw new EmailSendError(`Resend request failed: ${err instanceof Error ? err.message : String(err)}`);
+      throw new EmailSendError(`Resend request failed: ${err instanceof Error ? err.message : String(err)}`, undefined, fetchFailureKind(err));
     }
 
     const payload = (await res.json().catch(() => ({}))) as { id?: unknown; message?: unknown; name?: unknown };

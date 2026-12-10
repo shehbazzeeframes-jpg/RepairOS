@@ -68,6 +68,12 @@ export const MessageSkipReason = z.enum([
   'NOT_SENT',
   'DISMISSED',
   'TEMPLATE_NOT_APPROVED',
+  /** Review M3: the customer opted out of the channel after the message was queued. */
+  'OPTED_OUT',
+  /** Review M3: the address the message was queued for was removed or changed. */
+  'CONTACT_CHANGED',
+  /** Review M3: the channel was switched off (account disabled) after the message was queued. */
+  'CHANNEL_OFF',
 ]);
 export type MessageSkipReason = z.infer<typeof MessageSkipReason>;
 export const MESSAGE_SKIP_REASON_LABELS: Record<MessageSkipReason, string> = {
@@ -82,6 +88,9 @@ export const MESSAGE_SKIP_REASON_LABELS: Record<MessageSkipReason, string> = {
   NOT_SENT: 'Not sent: not opened within 24 hours',
   DISMISSED: 'Dismissed',
   TEMPLATE_NOT_APPROVED: 'Not sent: WhatsApp template not approved',
+  OPTED_OUT: 'Not sent: the customer opted out',
+  CONTACT_CHANGED: 'Not sent: the contact details changed',
+  CHANNEL_OFF: 'Not sent: the channel was turned off',
 };
 
 /** WhatsApp per shop (B22): PK default CLICK_TO_CHAT, US/UK OFF. */
@@ -370,9 +379,11 @@ export function sendTiming(args: {
   sendAt?: 'now' | 'quiet_end';
   /** Automatic: when the message was planned (grace delay start). */
   plannedAt?: Date;
+  /** Grace delay in seconds (NOTIFICATION_GRACE_SECONDS; default GRACE_DELAY_SECONDS). */
+  graceSeconds?: number;
 }): { action: 'send'; quietHoursOverride: boolean } | { action: 'wait'; status: 'PLANNED' | 'SCHEDULED'; until: Date } {
   if (args.trigger === 'STATUS') {
-    const graceEnd = new Date((args.plannedAt ?? args.now).getTime() + GRACE_DELAY_SECONDS * 1000);
+    const graceEnd = new Date((args.plannedAt ?? args.now).getTime() + (args.graceSeconds ?? GRACE_DELAY_SECONDS) * 1000);
     if (graceEnd.getTime() > args.now.getTime()) return { action: 'wait', status: 'PLANNED', until: graceEnd };
   }
   const quietApplies = args.channel !== 'EMAIL' && args.delivery === 'AUTOMATIC' && isQuietHours(args.now, args.timeZone, args.quiet);

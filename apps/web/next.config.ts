@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   // e2e builds into its own folder (with a dead API_URL) so it never replaces the normal build.
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   transpilePackages: ['@repairos/contracts'],
+  // Several root layouts ((main), s/[token], u/[token]): unmatched URLs use app/global-not-found.tsx.
+  experimental: { globalNotFound: true },
   // Public status and unsubscribe pages (SEC1.5): never cached, never indexed, no referrer.
   async headers() {
     const headers = [

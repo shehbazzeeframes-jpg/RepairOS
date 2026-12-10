@@ -14,6 +14,7 @@ import { AUTH, type Auth } from './auth/auth';
 import { authRateLimits, invitePreviewRateLimit } from './auth/rate-limit';
 import { ApiErrorFilter, toApiError } from './common/api-error.filter';
 import { jsonBody } from './common/json-body';
+import { RateLimitStore } from './common/rate-limit-store';
 import { serializeReq, serializeRes } from './common/log-redact';
 import type { AppConfig } from './config';
 
@@ -80,8 +81,11 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new ApiErrorFilter());
 
-  app.use(authRateLimits(config.authRateLimitMax, config.appUrl));
-  app.use(invitePreviewRateLimit(config.invitePreviewRateLimit));
+  // Backlog B32: the Sprint 1 auth limiters count in the shared Redis store (every API instance sees the same counts).
+  const limits = app.get(RateLimitStore);
+  const storeFor = (name: string) => limits.expressStore(name);
+  app.use(authRateLimits(config.authRateLimitMax, config.appUrl, storeFor));
+  app.use(invitePreviewRateLimit(config.invitePreviewRateLimit, storeFor));
 
   const auth = app.get<Auth>(AUTH);
   server.all('/api/auth/{*path}', toNodeHandler(auth));

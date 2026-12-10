@@ -21,6 +21,8 @@ import {
   PublicDecisionResponse,
   PublicStatusPage,
   QuoteRevision,
+  QuoteSummary,
+  TicketDetail,
   QuoteSendPreview,
   QuoteSettings,
   RecordDecisionResponse,
@@ -43,7 +45,6 @@ import {
   type CurrencyCode,
   type Permission,
   type ServiceSearchResult,
-  type TicketDetail,
 } from '@repairos/contracts';
 import { USER, apiError } from './mock-api';
 
@@ -227,7 +228,8 @@ function reprice(i: TicketItem, opts: { pricesIncludeTax?: boolean; currency?: C
   return TicketItem.parse({ ...i, grossMinor: a.grossMinor, netMinor: a.netMinor, taxMinor: a.taxMinor, totalMinor: a.totalMinor, rateMilliPct: a.rateMilliPct });
 }
 
-function totalsOf(items: TicketItem[], currency: CurrencyCode = 'GBP', pricesIncludeTax = true) {
+/** As the API (`computeTicketTotals` includes `grossSubtotalMinor`, M1). */
+export function totalsOf(items: TicketItem[], currency: CurrencyCode = 'GBP', pricesIncludeTax = true) {
   return { currency, pricesIncludeTax, ...computeTicketTotals(items) };
 }
 
@@ -462,13 +464,53 @@ export interface Sprint3Context {
   permissions: () => readonly Permission[];
 }
 
-function itemsResponse(c: Sprint3Context, t: TicketDetail, extra: Partial<TicketItemsResponse> = {}): TicketItemsResponse {
-  const q = quoteFor(c.s3, t);
+/** The ticket's `QuoteSummary` (LI5.5) from the fake world's lines, revisions and estimate, as the API builds it. */
+export function quoteSummary(s3: Sprint3World, t: TicketDetail): QuoteSummary {
+  const q = quoteFor(s3, t);
   const totals = totalsOf(q.items);
   const latest = q.revisions[q.revisions.length - 1] ?? null;
   const fp = quoteLinesFingerprint(q.items);
   const outOfDate = !!latest && (latest.state === 'PENDING' || latest.state === 'APPROVED') && quoteLinesFingerprint(latest.lines) !== fp;
   const source = q.items.length ? 'lines' : q.estimate ? 'estimate' : 'none';
+  return QuoteSummary.parse({
+    source,
+    itemsVersion: q.itemsVersion,
+    items: q.items,
+    totals: q.items.length ? totals : null,
+    total: source === 'lines' ? { amountMinor: totals.totalMinor, currency: 'GBP' } : q.estimate,
+    estimate: q.estimate,
+    latestRevision: latest ? { ...latest, lines: undefined } : null,
+    isOutOfDate: outOfDate,
+    outOfDateSince: outOfDate ? (latest!.state === 'APPROVED' ? 'approved' : 'sent') : null,
+    outOfDateFromTotalMinor: outOfDate ? latest!.totals.totalMinor : null,
+    declinedAt: q.declinedAt,
+  });
+}
+
+/**
+ * A ticket as GET /api/tickets/:id sends it: the Sprint 3 phase A fields (required in the contract) follow the fake
+ * world's quote, photos and signatures.
+ */
+export function withSprint3(s3: Sprint3World, t: TicketDetail): TicketDetail {
+  const files = s3.attachments[t.id] ?? [];
+  return TicketDetail.parse({
+    ...t,
+    quote: quoteSummary(s3, t),
+    photoCount: files.filter((a) => a.kind === 'PHOTO').length,
+    signatures: files
+      .filter((a) => a.kind === 'SIGNATURE' && a.signature)
+      .map((a) => ({
+        attachmentId: a.id,
+        context: a.signature!.context,
+        signerName: a.signature!.signerName,
+        termsVersionNumber: a.signature!.termsVersion?.number ?? null,
+        createdAt: a.createdAt,
+      })),
+  });
+}
+
+function itemsResponse(c: Sprint3Context, t: TicketDetail, extra: Partial<TicketItemsResponse> = {}): TicketItemsResponse {
+  const q = quoteFor(c.s3, t);
   const perms = c.permissions();
   return TicketItemsResponse.parse({
     ticketId: t.id,
@@ -476,20 +518,8 @@ function itemsResponse(c: Sprint3Context, t: TicketDetail, extra: Partial<Ticket
     currency: 'GBP',
     pricesIncludeTax: true,
     items: q.items,
-    totals,
-    quote: {
-      source,
-      itemsVersion: q.itemsVersion,
-      items: q.items,
-      totals: q.items.length ? totals : null,
-      total: source === 'lines' ? { amountMinor: totals.totalMinor, currency: 'GBP' } : q.estimate,
-      estimate: q.estimate,
-      latestRevision: latest ? { ...latest, lines: undefined } : null,
-      isOutOfDate: outOfDate,
-      outOfDateSince: outOfDate ? (latest!.state === 'APPROVED' ? 'approved' : 'sent') : null,
-      outOfDateFromTotalMinor: outOfDate ? latest!.totals.totalMinor : null,
-      declinedAt: q.declinedAt,
-    },
+    totals: totalsOf(q.items),
+    quote: quoteSummary(c.s3, t),
     canEdit: t.status.category !== 'CLOSED' && perms.includes('tickets.edit'),
     canDiscount: perms.includes('pos.discount'),
     ...extra,
@@ -577,6 +607,10 @@ export function sprint3Handlers(c: Sprint3Context): Record<string, Handler> {
       const body = AddTicketItemInput.parse(req.postDataJSON());
       s3.itemWrites.push({ method: 'POST', body });
       if (body.itemsVersion !== q.itemsVersion) return json(route, 409, apiError(409, 'STALE_RECORD', 'The quote changed.'));
+      // Decision L4: a tax-exempt custom line needs pos.discount.
+      if (body.item.kind === 'CUSTOM' && body.item.taxClass === 'EXEMPT' && !c.permissions().includes('pos.discount')) {
+        return json(route, 403, apiError(403, 'FORBIDDEN', 'You don’t have permission to do that.'));
+      }
       if (body.item.kind === 'SERVICE') {
         const svcId = body.item.serviceId;
         const s = s3.services.find((x) => x.id === svcId)!;

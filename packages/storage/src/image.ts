@@ -68,6 +68,8 @@ export interface ProcessImageOptions {
   format?: OutputFormat;
   /** Default 82. */
   quality?: number;
+  /** Review M7: sharp's own per-pipeline time limit (`.timeout`). Default 10 s. */
+  timeoutSeconds?: number;
 }
 
 export interface ImageVariant {
@@ -153,6 +155,7 @@ export async function processImage(input: Buffer, options: ProcessImageOptions =
   const thumbSize = options.thumbnailSize ?? 320;
   const format = options.format ?? 'webp';
   const quality = options.quality ?? 82;
+  const timeoutSeconds = options.timeoutSeconds ?? 10;
 
   if (input.length === 0) throw new ImageRejectedError('The file is empty', 'EMPTY');
   if (input.length > maxBytes) throw new ImageRejectedError(`The file is larger than ${maxBytes} bytes`, 'TOO_LARGE');
@@ -181,12 +184,12 @@ export async function processImage(input: Buffer, options: ProcessImageOptions =
     // rotate() without arguments applies the EXIF orientation; sharp writes no metadata unless asked to
     // (no withMetadata/keepExif/keepIccProfile here), and toColourspace converts pixels before the ICC profile is dropped.
     image = await encode(
-      open().rotate().resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true }).toColourspace('srgb'),
+      open().rotate().resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true }).toColourspace('srgb').timeout({ seconds: timeoutSeconds }),
       format,
       quality,
     );
     thumbnail = await encode(
-      sharp(image.data).resize({ width: thumbSize, height: thumbSize, fit: 'inside', withoutEnlargement: true }),
+      sharp(image.data).resize({ width: thumbSize, height: thumbSize, fit: 'inside', withoutEnlargement: true }).timeout({ seconds: timeoutSeconds }),
       format,
       Math.min(quality, 75),
     );

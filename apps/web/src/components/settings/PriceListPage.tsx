@@ -7,6 +7,7 @@
  */
 
 import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -51,6 +52,7 @@ import { apiFetch } from '@/lib/api';
 import { downloadFile } from '@/lib/download';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
+import { dismissPriceModeFlip, priceListNotice, priceModeFlipToShow, readPriceModeFlip } from '@/lib/price-mode-flip';
 import { durationText, priceModeLabel } from '@/lib/quote';
 import { useSession } from '@/lib/shop-context';
 import { apiPath, qk3, useProducts, useServices } from '@/lib/sprint3-queries';
@@ -77,6 +79,7 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
   const [editing, setEditing] = useState<{ kind: TabKey; id: string | null } | null>(null);
   const [importing, setImporting] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [flip, setFlip] = useState(() => priceModeFlipToShow(readPriceModeFlip(shop.id), shop.pricesIncludeTax));
   const isNarrow = useMediaQuery('(max-width: 1180px)');
   const debounced = useDebounced(q.trim(), LIST_SEARCH_DEBOUNCE_MS);
   const page = cursors.length - 1;
@@ -134,6 +137,21 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
           />
         </HStack>
       </HStack>
+
+      {flip && tab === 'services' && rows.length > 0 && !filtering ? (
+        <Banner
+          status="warning"
+          title={priceListNotice(`${rows.length}${query.data?.nextCursor ? '+' : ''}`, flip.enteredIncludingTax)}
+          description={`Your shop now enters prices ${shop.pricesIncludeTax ? 'including' : 'excluding'} tax. Edit the prices that need it.`}
+          endContent={<Link href="/settings/tax">Tax settings</Link>}
+          isDismissable
+          dismissLabel="Dismiss"
+          onDismiss={() => {
+            dismissPriceModeFlip(shop.id);
+            setFlip(null);
+          }}
+        />
+      ) : null}
 
       <TabList
         value={tab}

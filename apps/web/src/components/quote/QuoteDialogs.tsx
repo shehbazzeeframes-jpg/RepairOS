@@ -53,7 +53,7 @@ import { uploadStagedSignature } from '@/lib/photo-transport';
 import {
   CURRENCY_SYMBOL,
   PRICE_CHANGE_REASONS,
-  TAX_CLASS_CHOICES,
+  customLineTaxChoices,
   decisionTarget,
   draftFromItem,
   planLineUpdate,
@@ -320,11 +320,18 @@ export function CustomLineDialog({
             <InputGroupText>{CURRENCY_SYMBOL[items.currency]}</InputGroupText>
             <TextInput label="Price" isLabelHidden inputMode="decimal" value={price} onChange={setPrice} />
           </InputGroup>
-          <SegmentedControl label="Tax" size="sm" value={taxClass} onChange={(v) => setTaxClass(v as TaxClass)}>
-            {TAX_CLASS_CHOICES.map((c) => (
-              <SegmentedControlItem key={c.value} value={c.value} label={c.label} />
-            ))}
-          </SegmentedControl>
+          <VStack gap={1}>
+            <SegmentedControl label="Tax" size="sm" value={taxClass} onChange={(v) => setTaxClass(v as TaxClass)}>
+              {customLineTaxChoices(items.canDiscount).map((c) => (
+                <SegmentedControlItem key={c.value} value={c.value} label={c.label} />
+              ))}
+            </SegmentedControl>
+            {items.canDiscount ? null : (
+              <Text type="supporting" color="secondary">
+                Ask a manager to add a tax-exempt line.
+              </Text>
+            )}
+          </VStack>
           <Footer>
             <Button label="Cancel" variant="secondary" onClick={onClose} />
             <Button label="Add line" variant="primary" type="submit" isLoading={add.isPending} />

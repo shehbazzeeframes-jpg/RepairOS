@@ -7,11 +7,13 @@ import {
 } from '@repairos/contracts';
 import type { Request, Response } from 'express';
 import { Public } from '../auth/auth-context';
+import { clientIp } from '../common/client-ip';
+import { RateLimitStore } from '../common/rate-limit-store';
 import { ZodQuery } from '../common/zod';
+import { CONFIG, type AppConfig } from '../config';
 import { PublicService } from './public.service';
 import { WebhooksService } from './webhooks.service';
 
-const ipOf = (req: Request) => req.ip ?? req.socket.remoteAddress ?? 'unknown';
 const isForm = (req: Request) => (req.headers['content-type'] ?? '').toLowerCase().includes('application/x-www-form-urlencoded');
 
 /**
@@ -21,12 +23,20 @@ const isForm = (req: Request) => (req.headers['content-type'] ?? '').toLowerCase
  */
 @Controller('public')
 export class PublicController {
-  constructor(@Inject(PublicService) private readonly svc: PublicService) {}
+  constructor(
+    @Inject(PublicService) private readonly svc: PublicService,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  /** Review H1: the browser's IP forwarded by the web app's server-side loader, else `req.ip`. */
+  private ipOf(req: Request): string {
+    return clientIp(req, this.config.internalSsrSecret);
+  }
 
   @Public()
   @Get('s/:token')
   page(@Param('token') token: string, @ZodQuery(PublicStatusQuery) q: PublicStatusQuery, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<PublicStatusPage> {
-    return this.svc.page(token, q, ipOf(req), res);
+    return this.svc.page(token, q, this.ipOf(req), res);
   }
 
   /** JSON → 200; no-JS form POST → 303 to the page's quote section. */
@@ -44,7 +54,7 @@ export class PublicController {
   ): Promise<PublicDecisionResponse | undefined> {
     this.svc.assertSameOrigin(origin, secFetchSite);
     const form = isForm(req);
-    const result = await this.svc.decide(token, revisionId, body, form, { ip: ipOf(req), userAgent: req.headers['user-agent'] ?? null }, res);
+    const result = await this.svc.decide(token, revisionId, body, form, { ip: this.ipOf(req), userAgent: req.headers['user-agent'] ?? null }, res);
     if (form) {
       res.redirect(303, this.svc.publicPageUrl(token));
       return undefined;
@@ -55,7 +65,7 @@ export class PublicController {
   @Public()
   @Get('unsubscribe/:token')
   unsubscribeInfo(@Param('token') token: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<UnsubscribeInfo> {
-    return this.svc.unsubscribe(token, ipOf(req), res, false);
+    return this.svc.unsubscribe(token, this.ipOf(req), res, false);
   }
 
   /** RFC 8058 one-click: body `List-Unsubscribe=One-Click` (or empty). */
@@ -65,19 +75,30 @@ export class PublicController {
   unsubscribe(@Param('token') token: string, @Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<UnsubscribeInfo> {
     // Any POST unsubscribes (one-click clients send `List-Unsubscribe=One-Click`; the web page sends nothing).
     void body;
-    return this.svc.unsubscribe(token, ipOf(req), res, true);
+    return this.svc.unsubscribe(token, this.ipOf(req), res, true);
   }
 }
 
 /** Provider callbacks (SEC3). Bodies are raw (signature checks need the exact bytes) and never logged. */
 @Controller('webhooks')
 export class WebhooksController {
-  constructor(@Inject(WebhooksService) private readonly svc: WebhooksService) {}
+  constructor(
+    @Inject(WebhooksService) private readonly svc: WebhooksService,
+    @Inject(RateLimitStore) private readonly limits: RateLimitStore,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  /** Review L10: a modest per-IP limit before any work (providers retry on 429). */
+  private async limit(req: Request, res: Response): Promise<void> {
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    await this.limits.enforce(res, 'webhook-ip', ip, this.config.webhookRateLimitPerMinute, 60);
+  }
 
   @Public()
   @Post('twilio/:webhookKey/status')
   @HttpCode(204)
-  async twilioStatus(@Param('webhookKey') key: string, @Req() req: Request): Promise<void> {
+  async twilioStatus(@Param('webhookKey') key: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.limit(req, res);
     await this.svc.twilio(key, 'status', rawRequest(req));
   }
 
@@ -85,6 +106,7 @@ export class WebhooksController {
   @Post('twilio/:webhookKey/inbound')
   @HttpCode(200)
   async twilioInbound(@Param('webhookKey') key: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<string> {
+    await this.limit(req, res);
     await this.svc.twilio(key, 'inbound', rawRequest(req));
     res.type('text/xml');
     return '<?xml version="1.0" encoding="UTF-8"?><Response/>';
@@ -93,7 +115,8 @@ export class WebhooksController {
   @Public()
   @Post('resend')
   @HttpCode(204)
-  async resend(@Req() req: Request): Promise<void> {
+  async resend(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.limit(req, res);
     await this.svc.resend(rawRequest(req));
   }
 }

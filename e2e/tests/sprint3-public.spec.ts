@@ -30,8 +30,10 @@ test('approve the quote on a phone: tick the box, confirm, thanks', async ({ pag
   expect(res?.headers()['cache-control']).toContain('no-store');
   await expect(page.getByRole('heading', { level: 1, name: 'Your Apple iPhone 13 repair' })).toBeVisible();
   await expect(page.getByText('Ticket FIX‑2207')).toBeVisible();
-  await expect(page.getByText('Includes VAT (20%)')).toBeVisible();
-  await expect(page.getByText('Subtotal')).toHaveCount(0);
+  // M1: Subtotal / Total, then "Includes VAT 20%" for an inclusive shop.
+  const totals = page.getByRole('region', { name: 'Totals' });
+  await expect(totals.getByText('Subtotal')).toBeVisible();
+  await expect(totals.getByText('Includes VAT 20%')).toBeVisible();
   await axe(page);
 
   await page.getByRole('button', { name: 'Approve quote' }).click();

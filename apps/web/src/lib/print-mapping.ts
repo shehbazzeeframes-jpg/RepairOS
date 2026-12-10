@@ -4,7 +4,6 @@
  * network fetch with its own CSP (packages/print README).
  */
 import {
-  formatRate,
   type DeviceLabelData,
   type IntakeReceiptData,
   type PrintDocument,
@@ -21,6 +20,7 @@ import type {
   Quote,
   ReceiptPaper,
 } from '@repairos/print';
+import { grossSubtotalOf, rateLabel } from './totals';
 
 export interface PrintImages {
   logoDataUrl?: string | null;
@@ -49,7 +49,7 @@ export function taxIdFor(shop: IntakeReceiptData['shop']): { label: string; valu
   return null;
 }
 
-/** lines → itemised quote; estimate → "Estimated total"; none → no quote block. */
+/** lines → itemised quote; estimate → "Estimated total"; none → null (the receipt prints "Quote to follow"). */
 export function quoteFor(q: IntakeReceiptData['quote'], locale: string): Quote | null {
   if (q.source === 'lines' && q.totals) {
     const t = q.totals;
@@ -69,10 +69,12 @@ export function quoteFor(q: IntakeReceiptData['quote'], locale: string): Quote |
         unitPrice: l.unitPriceMinor,
         amount: l.totalMinor,
       })),
-      subtotal: t.subtotalMinor,
+      // M1: the same rows as the Quote panel (`totalsRows`): gross subtotal, discount, tax per rate (or
+      // "Includes …" after the total for inclusive prices), total. The print template orders them.
+      subtotal: grossSubtotalOf(t),
       discount: t.discountTotalMinor > 0 ? t.discountTotalMinor : null,
       taxes: t.taxLines.map((r) => ({
-        label: `${r.name} ${formatRate(r.rateMilliPct, locale)}`,
+        label: rateLabel(r, locale),
         amount: r.taxMinor,
         included: t.pricesIncludeTax,
       })),
@@ -112,6 +114,7 @@ export function receiptInput(d: IntakeReceiptData, images: PrintImages = {}): In
       locale: s.locale,
       currency: s.currency,
       timeZone: s.timezone,
+      country: s.country,
     },
     ticket: {
       number: d.ticket.numberLabel,
@@ -120,6 +123,8 @@ export function receiptInput(d: IntakeReceiptData, images: PrintImages = {}): In
       takenBy: d.ticket.staffFirstName,
       priority: d.ticket.priority === 'URGENT' ? 'Urgent' : null,
       statusUrl: d.statusUrl,
+      // PR1.3: QR to the status page ("Track your repair") when the shop prints one.
+      statusQrCode: d.settings.showQrCode && !!d.statusUrl,
     },
     customer: { name: d.customer.displayName, phone: d.customer.erased ? null : d.customer.primaryPhone },
     device: {
@@ -134,7 +139,9 @@ export function receiptInput(d: IntakeReceiptData, images: PrintImages = {}): In
     accessories: d.accessories,
     conditionNotes: [d.description, d.conditionNotes].filter(Boolean).join('\n') || null,
     quote: quoteFor(d.quote, s.locale),
+    quoteToFollow: d.quote.source === 'none' || quoteFor(d.quote, s.locale) === null,
     terms: d.terms?.body ?? null,
+    termsVersion: d.terms?.number ?? null,
     signature: d.signature
       ? { imageDataUrl: images.signatureDataUrl ?? null, name: d.signature.signerName, signedAt: d.signature.signedAt }
       : null,
@@ -149,6 +156,7 @@ export function labelInput(d: DeviceLabelData): DeviceLabelInput {
     customerName: d.customerShortName,
     deviceName: d.deviceLabel,
     dueAt: d.ticket.dueAt,
+    priority: d.ticket.priority === 'URGENT' ? 'Urgent' : null,
   };
 }
 

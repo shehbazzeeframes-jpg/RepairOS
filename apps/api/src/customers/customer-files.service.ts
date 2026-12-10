@@ -12,6 +12,7 @@ import {
   formatTicketNumber,
   type QuoteLineSnapshot,
   type QuoteTotals,
+  withGrossSubtotal,
   type SignatureContext,
 } from '@repairos/contracts';
 import type { ScopedTx } from '@repairos/db';
@@ -55,6 +56,9 @@ export interface ExportPlan {
 }
 
 /** Customer export ZIP and erase of files/decision data (story PH6, B17). */
+/** What erased free text is replaced with (same marker as `app_erase_customer`). */
+const ERASED_TEXT = '[erased]';
+
 @Injectable()
 export class CustomerFilesService {
   constructor(
@@ -105,7 +109,7 @@ export class CustomerFilesService {
           ticketNumber: numberBy.get(r.ticketId)!,
           revision: r.number,
           lines: snap.lines.map(({ id: _id, ...rest }) => rest),
-          totals: snap.totals,
+          totals: withGrossSubtotal(snap.totals, snap.lines),
           expiresAt: r.expiresAt.toISOString(),
           createdAt: r.createdAt.toISOString(),
           decision: d
@@ -185,7 +189,7 @@ export class CustomerFilesService {
       tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'SIGNATURE', deletedAt: null } }),
       tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null, containsPersonalData: true } }),
       tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null, containsPersonalData: false } }),
-      tx.quoteDecision.count({ where: { ticketId: { in: ids }, OR: [{ ip: { not: null } }, { userAgent: { not: null } }] } }),
+      tx.quoteDecision.count({ where: { ticketId: { in: ids }, OR: [{ ip: { not: null } }, { userAgent: { not: null } }, { signerName: { not: null } }, { AND: [{ reason: { not: null } }, { reason: { not: ERASED_TEXT } }] }] } }),
       this.messaging.previewCounts(tx, customerId),
     ]);
     return {
@@ -224,11 +228,20 @@ export class CustomerFilesService {
       await this.storage.scheduleDelete(tx, actor.shopId, actor.userId, toDelete.flatMap((a) => [a.storageKey, a.thumbKey]));
     }
     const kept = await tx.attachment.updateMany({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null, caption: { not: null } }, data: { caption: null } });
-    const photosKept = await tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null } });
-    const decisions = await tx.quoteDecision.updateMany({
-      where: { ticketId: { in: ids }, OR: [{ ip: { not: null } }, { userAgent: { not: null } }] },
-      data: { ip: null, userAgent: null },
+    // Review M5: photos and signatures tombstoned BEFORE the erase keep their row (audit); clear their free text too.
+    await tx.attachment.updateMany({
+      where: { ticketId: { in: ids }, deletedAt: { not: null }, OR: [{ caption: { not: null } }, { signerName: { not: null } }] },
+      data: { caption: null, signerName: null },
     });
+    const photosKept = await tx.attachment.count({ where: { ticketId: { in: ids }, kind: 'PHOTO', deletedAt: null } });
+    // Review M5: decisions keep what was decided and when; the signer's name, the decline reason (free text the
+    // customer typed), IP and user agent go.
+    const withReason = await tx.quoteDecision.updateMany({ where: { ticketId: { in: ids }, reason: { not: null } }, data: { ip: null, userAgent: null, signerName: null, reason: ERASED_TEXT } });
+    const others = await tx.quoteDecision.updateMany({
+      where: { ticketId: { in: ids }, reason: null, OR: [{ ip: { not: null } }, { userAgent: { not: null } }, { signerName: { not: null } }] },
+      data: { ip: null, userAgent: null, signerName: null },
+    });
+    const decisions = { count: withReason.count + others.count };
     return {
       signaturesDeleted: toDelete.filter((a) => a.kind === 'SIGNATURE').length,
       photosDeleted: toDelete.filter((a) => a.kind === 'PHOTO').length,

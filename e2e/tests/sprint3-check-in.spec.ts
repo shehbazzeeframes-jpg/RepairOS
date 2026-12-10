@@ -67,7 +67,7 @@ test('priced ticket: returning path + 1 key (↵ adds the suggested service)', a
   await expect(page.getByText('adds Screen replacement to the quote')).toBeVisible();
   await keys.press('Enter');
   await expect(page.getByRole('list', { name: 'Quote lines' }).getByText('Screen replacement').first()).toBeVisible();
-  await expect(page.getByText('Total at list price £129.99 incl. VAT')).toBeVisible();
+  await expect(page.getByText('Subtotal £129.99 (incl. VAT)')).toBeVisible();
   await keys.press('ControlOrMeta+Enter');
   await expect(page).toHaveURL(/\/tickets\/tkt_1043$/);
   await expect(toast(page, 'Ticket T-1043 created')).toBeVisible();

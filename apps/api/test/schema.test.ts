@@ -63,6 +63,13 @@ describe('schema: SECURITY DEFINER functions (L1)', () => {
   });
 });
 
+describe('schema: indexes (review L7)', () => {
+  it('messages has (shopId, sentAt) for the hourly/daily automatic-message limits', async () => {
+    const rows = await admin.$queryRaw<{ indexdef: string }[]>`SELECT indexdef FROM pg_indexes WHERE tablename = 'messages' AND indexname = 'messages_shopId_sentAt_idx'`;
+    expect(rows[0]?.indexdef).toContain('("shopId", "sentAt")');
+  });
+});
+
 describe('error mapping', () => {
   it('maps a Postgres 42501 (RLS / privilege) error to 404 NOT_FOUND', () => {
     const modelErr = Object.assign(

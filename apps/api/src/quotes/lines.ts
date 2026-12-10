@@ -11,6 +11,7 @@ import {
   lineInputProblem,
   lineLimitProblem,
   type LineAmounts,
+  MAX_LINE_QUANTITY,
   MAX_TICKET_LINES,
   pickLineRate,
   type PriceChangeReason,
@@ -76,6 +77,17 @@ export function discountFields(d: ParsedDiscount | null | undefined) {
   return d.amountMinor !== undefined ? { discountMinor: d.amountMinor, discountPercentBp: undefined } : { discountMinor: undefined, discountPercentBp: d.percentBp };
 }
 
+/** 403 FORBIDDEN naming the fields that need `pos.discount` (`linePermissionProblems`; dotted paths). */
+export const forbiddenFields = (fields: string[]) =>
+  new ApiException(
+    403,
+    'FORBIDDEN',
+    fields.some((f) => f.endsWith('taxClass'))
+      ? 'Only an owner or manager can make a line tax-exempt, change a price or give a discount.'
+      : 'Only an owner or manager can change a price or give a discount.',
+    fields.map((f) => ({ path: f.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : x)), message: 'Needs pos.discount' })),
+  );
+
 const money = (amountMinor: number, currency: string) => ({ amountMinor, currency });
 
 export interface AddResult {
@@ -125,10 +137,15 @@ export async function addLines(
           skippedParts.push({ productId: p.id, name: p.name });
           continue;
         }
+        // Review L5: a linked part over the line maximum is an error, never silently capped.
+        const quantity = l.quantity * input.quantity;
+        if (quantity > MAX_LINE_QUANTITY) {
+          throw validationFailed([{ path: ['quantity'], message: `${p.name} would need ${quantity} (more than ${MAX_LINE_QUANTITY}). Use a smaller quantity` }]);
+        }
         children.push({
           productId: p.id,
           name: p.name,
-          quantity: Math.min(999, l.quantity * input.quantity),
+          quantity,
           unitPriceMinor: l.chargeMode === 'INCLUDED' ? 0 : p.priceMinor,
           taxClass: p.taxClass as TaxClass,
           chargeMode: l.chargeMode,

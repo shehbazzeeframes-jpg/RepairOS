@@ -108,7 +108,7 @@ export function svixHeaders(body: string, now = new Date(), id = `msg_${randomBy
   return { 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': computeSvixSignature(RESEND_SECRET, id, ts, body), 'content-type': 'application/json' };
 }
 
-const TOTALS: QuoteTotals = { subtotalMinor: 12000, discountTotalMinor: 0, taxLines: [], taxTotalMinor: 0, totalMinor: 12000 } as unknown as QuoteTotals;
+const TOTALS: QuoteTotals = { grossSubtotalMinor: 12000, subtotalMinor: 12000, discountTotalMinor: 0, taxLines: [], taxTotalMinor: 0, totalMinor: 12000 } as unknown as QuoteTotals;
 
 /**
  * In-memory stand-in for phase A's quote tables ("seeded data"): revisions per ticket, decisions recorded once.

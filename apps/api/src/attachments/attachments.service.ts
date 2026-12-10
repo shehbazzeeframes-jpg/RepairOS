@@ -27,7 +27,6 @@ import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { ApiException, apiError, forbidden, notFound, validationFailed } from '../common/errors';
 import { ZodValidationPipe } from '../common/zod';
-import { RedisService } from '../files/redis.service';
 import { FileStorageService } from '../files/storage.service';
 import { processPhoto, processSignature, type ProcessedFile } from '../files/upload';
 import { PrismaService } from '../prisma/prisma.service';
@@ -56,16 +55,10 @@ export class AttachmentsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(FileStorageService) private readonly storage: FileStorageService,
-    @Inject(RedisService) private readonly redis: RedisService,
   ) {}
 
   private db(actor: Actor) {
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
-  }
-
-  private rateLimit(actor: Actor): Promise<void> {
-    const l = this.storage.config.uploadRateLimit;
-    return this.redis.rateLimit(`upload:${actor.userId}`, l.max, l.windowSeconds);
   }
 
   /** Stores processed files under keys guarded against orphans; failure → 503 (and best-effort delete). */
@@ -145,7 +138,6 @@ export class AttachmentsService {
     const t = await this.db(actor).client.ticket.findFirst({ where: { id: ticketId }, select: { id: true, createdByUserId: true, createdAt: true } });
     if (!t) throw notFound();
     if (!this.canUploadTo(actor, t, now)) throw forbidden();
-    await this.rateLimit(actor);
     const photo = await processPhoto(file, this.storage.maxUploadBytes);
     const keys = ticketPhotoKeys(actor.shopId, ticketId, 'jpg');
     await this.store(actor, [
@@ -278,7 +270,6 @@ export class AttachmentsService {
     if (!t) throw notFound();
     const terms = await db.client.termsVersion.findFirst({ where: { id: fields.termsVersionId } });
     if (!terms) throw notFound('Terms version not found');
-    await this.rateLimit(actor);
     const sig = await processSignature(file);
     const key = buildTicketObjectKey(actor.shopId, ticketId, 'png');
     await this.store(actor, [{ key, file: sig }]);
@@ -348,7 +339,6 @@ export class AttachmentsService {
         ? hasPermission(actor.role, 'tickets.create') || hasPermission(actor.role, 'tickets.edit')
         : hasPermission(actor.role, 'tickets.create') || hasPermission(actor.role, 'tickets.edit') || hasPermission(actor.role, 'tickets.cancel');
     if (!allowed) throw forbidden();
-    await this.rateLimit(actor);
     const id = randomUUID();
     const base = `shops/${actor.shopId}/staged/${id}`;
     let files: { key: string; file: ProcessedFile }[];

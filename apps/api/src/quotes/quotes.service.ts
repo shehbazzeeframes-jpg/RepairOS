@@ -25,7 +25,7 @@ import {
 import { type ScopedTx, type Ticket, type TicketItem, TxRetryError } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { changedFields, writeAudit } from '../common/audit';
-import { ApiException, apiError, notFound, validationFailed } from '../common/errors';
+import { apiError, notFound, validationFailed } from '../common/errors';
 import { CONFIG, type AppConfig } from '../config';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -35,6 +35,7 @@ import { loadShopInfo } from '../repair/read';
 import { mapStatusRace } from '../tickets/tickets.service';
 import {
   addLines,
+  forbiddenFields,
   amountsData,
   compute,
   discountFields,
@@ -53,13 +54,6 @@ export type SendQuoteData = ReturnType<typeof import('@repairos/contracts').Send
 export type RecordDecisionData = ReturnType<typeof import('@repairos/contracts').RecordQuoteDecisionInput.parse>;
 export type { AddTicketItemInput, FromEstimateInput, RecordQuoteDecisionInput, UpdateTicketItemInput };
 
-const forbiddenFields = (fields: string[]) =>
-  new ApiException(
-    403,
-    'FORBIDDEN',
-    'Only an owner or manager can change a price or give a discount.',
-    fields.map((f) => ({ path: [f], message: 'Needs pos.discount' })),
-  );
 
 /**
  * Ticket lines (LI1–LI5), quote revisions and staff decisions (QA1, QA3, QA4), quote settings. Lock order:
@@ -132,8 +126,11 @@ export class QuotesService {
   }
 
   async addItem(actor: Actor, ticketId: string, input: AddItemData, now = new Date()): Promise<TicketItemsResponse> {
-    const problems = linePermissionProblems({ kind: input.item.kind, priceOverride: input.priceOverride, discount: input.discount }, hasPermission(actor.role, 'pos.discount'));
-    if (problems.length) throw forbiddenFields(problems);
+    const problems = linePermissionProblems(
+      { kind: input.item.kind, priceOverride: input.priceOverride, discount: input.discount, taxClass: input.item.kind === 'CUSTOM' ? input.item.taxClass : undefined },
+      hasPermission(actor.role, 'pos.discount'),
+    );
+    if (problems.length) throw forbiddenFields(problems.map((f) => (f === 'taxClass' ? 'item.taxClass' : f)));
     return this.lineWrite(actor, ticketId, input.itemsVersion, async (tx, t) => {
       const ctx = await lineContext(tx, actor, t, now);
       const r = await addLines(tx, ctx, input, await nextPosition(tx, ticketId));
@@ -223,6 +220,17 @@ export class QuotesService {
           entityId: itemId,
           before: { unitPriceMinor: item.unitPriceMinor },
           after: { ticketId, itemId, reason: input.priceOverride?.reason.code ?? 'RESTORED', unitPriceMinor: unit },
+        });
+      }
+      if (item.kind === 'CUSTOM' && unit !== item.unitPriceMinor) {
+        // Review L4: a custom line's price is set with tickets.edit, so every change is audited.
+        await writeAudit(tx, {
+          shopId: actor.shopId,
+          actorUserId: actor.userId,
+          action: 'ticket_item.price_changed',
+          entityId: itemId,
+          before: { unitPriceMinor: item.unitPriceMinor },
+          after: { ticketId, itemId, unitPriceMinor: unit },
         });
       }
       if (input.discount !== undefined && amounts.discountMinor !== item.discountMinor) {

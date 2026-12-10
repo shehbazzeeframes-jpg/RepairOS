@@ -67,7 +67,7 @@ export class ServicesController {
   @RequirePermission('pricelist.manage')
   @Post('import/preview')
   @HttpCode(200)
-  @UseInterceptors(UploadInterceptor(SERVICE_CSV_MAX_BYTES))
+  @UseInterceptors(UploadInterceptor(SERVICE_CSV_MAX_BYTES, { limitUser: false }))
   preview(@CurrentActor() actor: Actor, @Req() req: UploadRequest): Promise<ImportPreviewResponse> {
     return this.csv.preview(actor, requireFile(req).buffer);
   }

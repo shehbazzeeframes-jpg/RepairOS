@@ -111,7 +111,10 @@ beforeAll(async () => {
   const lineId = added.body.items[0].id;
   const o = await a.patch(`/api/tickets/${t3.id}/items/${lineId}`).send({ itemsVersion: added.body.itemsVersion, priceOverride: { unitPriceMinor: 9000, reason: { code: 'PRICE_MATCH' } } }).expect(200); // ticket_item.price_overridden
   const d = await a.patch(`/api/tickets/${t3.id}/items/${lineId}`).send({ itemsVersion: o.body.itemsVersion, discount: { amountMinor: 500, reason: { code: 'GOODWILL' } } }).expect(200); // ticket_item.discounted
-  await a.post(`/api/tickets/${t3.id}/quote/decision`).send({ itemsVersion: d.body.itemsVersion, decision: 'APPROVED', channel: 'PHONE', note: 'Approved by phone' }).expect(201); // quote.decision_recorded
+  const custom = await a.post(`/api/tickets/${t3.id}/items`).send({ itemsVersion: d.body.itemsVersion, item: { kind: 'CUSTOM', description: 'Custom audit', unitPrice: usd(1000) } }).expect(201);
+  const customId = custom.body.items.find((i: { kind: string }) => i.kind === 'CUSTOM').id;
+  const cp = await a.patch(`/api/tickets/${t3.id}/items/${customId}`).send({ itemsVersion: custom.body.itemsVersion, unitPriceMinor: 1200 }).expect(200); // ticket_item.price_changed
+  await a.post(`/api/tickets/${t3.id}/quote/decision`).send({ itemsVersion: cp.body.itemsVersion, decision: 'APPROVED', channel: 'PHONE', note: 'Approved by phone' }).expect(201); // quote.decision_recorded
   const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#888' } }).png().toBuffer();
   const photo = (await a.post(`/api/tickets/${t3.id}/attachments`).attach('file', png, { filename: 'p.png', contentType: 'image/png' }).expect(201)).body;
   await a.delete(`/api/tickets/${t3.id}/attachments/${photo.id}`).send({}).expect(204); // attachment.deleted
@@ -138,11 +141,11 @@ const SPRINT3_B_ACTIONS = ['notification_template.updated', 'shop.messaging_sett
 const SPRINT3A_AUDIT_ACTIONS = SPRINT3_AUDIT_ACTIONS.filter((x) => !(SPRINT3_B_ACTIONS as readonly string[]).includes(x));
 const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS, ...SPRINT3_B_ACTIONS];
 
-describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 19 Sprint 3) writes an audit event', () => {
-  it('covers all 53 actions', () => {
+describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an audit event', () => {
+  it('covers all 54 actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
-    expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(16);
-    expect(WRITTEN_ACTIONS).toHaveLength(53);
+    expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(17);
+    expect(WRITTEN_ACTIONS).toHaveLength(54);
     expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS));
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
   });

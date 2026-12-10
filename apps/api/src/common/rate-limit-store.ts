@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import type { Options as RateLimitOptions, Store as ExpressRateLimitStore } from 'express-rate-limit';
 import { Redis } from 'ioredis';
 import { CONFIG, type AppConfig } from '../config';
 import { ApiException } from './errors';
@@ -7,8 +8,9 @@ import { ApiException } from './errors';
  * Shared fixed-window rate limits in Redis (story SEC2, backlog B32): counters live in Redis so every API instance
  * sees the same counts. Keys: `{prefix}:{name}:{subject}`; INCR + EXPIRE in one MULTI.
  *
- * Redis down → the request is allowed and a warning is logged (availability over a soft limit); the webhook and
- * token checks that protect data do not depend on it.
+ * Redis down → the request is allowed and a warn-level `ALERT rate-limit-fail-open name=…` line is logged (review L6:
+ * alert on it); the webhook and token checks that protect data do not depend on it. Needs Redis ≥ 7 (`EXPIRE NX`),
+ * checked at startup (common/redis-version.ts).
  */
 @Injectable()
 export class RateLimitStore implements OnModuleDestroy {
@@ -31,7 +33,8 @@ export class RateLimitStore implements OnModuleDestroy {
       const ttl = Number(res?.[2]?.[1] ?? windowSeconds);
       return { allowed: count <= max, retryAfter: ttl > 0 ? ttl : windowSeconds, count };
     } catch (err) {
-      this.logger.warn(`Rate limit store unavailable (${err instanceof Error ? err.message : String(err)}); allowing the request`);
+      // Review L6: an alertable line (fixed text, warn level) every time a limit fails open.
+      this.logger.warn(`ALERT rate-limit-fail-open name=${name} (${err instanceof Error ? err.message : String(err)}); allowing the request`);
       return { allowed: true, retryAfter: 0, count: 0 };
     }
   }
@@ -41,7 +44,8 @@ export class RateLimitStore implements OnModuleDestroy {
     try {
       const ttl = await this.redis.ttl(`${this.prefix}:block:${name}:${subject}`);
       return ttl > 0 ? ttl : 0;
-    } catch {
+    } catch (err) {
+      this.logger.warn(`ALERT rate-limit-fail-open name=block:${name} (${err instanceof Error ? err.message : String(err)}); not blocking`);
       return 0;
     }
   }
@@ -58,6 +62,49 @@ export class RateLimitStore implements OnModuleDestroy {
   async enforce(res: { setHeader(name: string, value: string): unknown }, name: string, subject: string, max: number, windowSeconds: number, message = 'Too many requests, try again in a minute'): Promise<void> {
     const r = await this.hit(name, subject, max, windowSeconds);
     if (!r.allowed) throw tooMany(res, r.retryAfter, message);
+  }
+
+  /**
+   * Backlog B32: an express-rate-limit store in this Redis (the Sprint 1 auth limiters were per process). One store per
+   * limiter (`name` keeps their counters apart). Fails open like `hit` (warn-level ALERT line).
+   */
+  expressStore(name: string): ExpressRateLimitStore {
+    let windowSeconds = 60;
+    const key = (k: string) => `${this.prefix}:express:${name}:${k}`;
+    const failOpen = (err: unknown) =>
+      this.logger.warn(`ALERT rate-limit-fail-open name=${name} (${err instanceof Error ? err.message : String(err)}); allowing the request`);
+    return {
+      localKeys: false,
+      prefix: `${this.prefix}:express:${name}:`,
+      init: (options: RateLimitOptions) => {
+        windowSeconds = Math.max(1, Math.ceil(options.windowMs / 1000));
+      },
+      increment: async (k: string) => {
+        try {
+          const res = await this.redis.multi().incr(key(k)).expire(key(k), windowSeconds, 'NX').pttl(key(k)).exec();
+          const totalHits = Number(res?.[0]?.[1] ?? 0);
+          const pttl = Number(res?.[2]?.[1] ?? windowSeconds * 1000);
+          return { totalHits, resetTime: new Date(Date.now() + (pttl > 0 ? pttl : windowSeconds * 1000)) };
+        } catch (err) {
+          failOpen(err);
+          return { totalHits: 0, resetTime: undefined };
+        }
+      },
+      decrement: async (k: string) => {
+        try {
+          await this.redis.decr(key(k));
+        } catch (err) {
+          failOpen(err);
+        }
+      },
+      resetKey: async (k: string) => {
+        try {
+          await this.redis.del(key(k));
+        } catch (err) {
+          failOpen(err);
+        }
+      },
+    };
   }
 
   async onModuleDestroy(): Promise<void> {

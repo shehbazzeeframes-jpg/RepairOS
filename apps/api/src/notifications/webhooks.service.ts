@@ -43,19 +43,18 @@ export class WebhooksService {
 
     const toSend: string[] = [];
     for (const ev of provider.parseWebhook(request)) {
+      // Review M4: each event is recorded and applied in ONE transaction, so a failure rolls the record back and the
+      // provider's retry is processed instead of being dropped as a duplicate.
       if (ev.type === 'status') {
         const eventId = `${ev.providerMessageId}:${ev.rawStatus}`;
         const payload = JSON.stringify({ status: ev.status, errorCode: ev.errorCode ?? null, at: new Date().toISOString() });
-        const fresh = await this.record('TWILIO', eventId, ref.shopId, ev.providerMessageId, payload);
-        if (!fresh) continue;
-        await this.notify.engine.applyProviderStatus(ref.shopId, ev, eventId);
-        for (const f of this.notify.engine.takeFallbacks()) if (f.shopId === ref.shopId) toSend.push(f.messageId);
+        const r = await this.notify.engine.applyProviderStatus(ref.shopId, ev, { provider: 'TWILIO', eventId, providerMessageId: ev.providerMessageId, payload });
+        toSend.push(...r.fallbacks);
       } else {
-        const fresh = await this.record('TWILIO', `in:${ev.providerMessageId}`, ref.shopId, null, null);
-        if (!fresh) continue;
         const keyword = detectChannelKeyword(channel === 'SMS' ? 'sms' : 'whatsapp', ev.body);
-        const r = await this.notify.engine.handleInbound(ref.shopId, ev, channel, keyword);
-        await this.prisma.base.$executeRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${`in:${ev.providerMessageId}`})`;
+        const event = { provider: 'TWILIO' as const, eventId: `in:${ev.providerMessageId}`, providerMessageId: null, payload: null };
+        const r = await this.notify.engine.handleInbound(ref.shopId, ev, channel, keyword, new Date(), event);
+        if (!r) continue;
         if (r.replyId) toSend.push(r.replyId);
         this.logger.log(`Inbound ${channel} ${r.matched ? 'matched to a ticket' : 'unmatched'}${keyword ? ` (keyword ${keyword})` : ''}`);
       }
@@ -77,9 +76,7 @@ export class WebhooksService {
       await this.record('RESEND', v.id, null, ev.emailId, null);
       return;
     }
-    const fresh = await this.record('RESEND', v.id, ref.shopId, ev.emailId, null);
-    if (!fresh) return;
-    await this.notify.engine.applyEmailEvent(ref.shopId, ref.id, ev.kind, ev.detail, v.id, now);
+    await this.notify.engine.applyEmailEvent(ref.shopId, ref.id, ev.kind, ev.detail, { provider: 'RESEND', eventId: v.id, providerMessageId: ev.emailId, payload: null }, now);
   }
 
   private async record(provider: 'TWILIO' | 'RESEND', eventId: string, shopId: string | null, providerMessageId: string | null, payload: string | null): Promise<boolean> {

@@ -12,6 +12,11 @@ export interface EmailMessage {
   fromName?: string;
   /** Extra headers, e.g. `List-Unsubscribe` + `List-Unsubscribe-Post` (RFC 8058) on customer notifications. */
   headers?: Record<string, string>;
+  /**
+   * Review M2: sent as Resend's `Idempotency-Key` (customer notifications use the message id), so a resend of the
+   * same message within 24 h is not delivered twice.
+   */
+  idempotencyKey?: string;
 }
 
 export interface SendResult {
@@ -30,9 +35,15 @@ export interface EmailProvider {
 }
 
 export class EmailSendError extends Error {
+  /**
+   * @param status HTTP status of the provider's answer (none for network errors).
+   * @param failure for network errors: 'pre_send' (never reached the provider, safe to retry) or 'interrupted'
+   *   (timeout/reset after sending: the email may have gone out; review M2).
+   */
   constructor(
     message: string,
     readonly status?: number,
+    readonly failure?: 'pre_send' | 'interrupted',
   ) {
     super(message);
     this.name = 'EmailSendError';

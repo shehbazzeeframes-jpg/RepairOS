@@ -5,12 +5,13 @@
  * staged photos + intake signature (OPTIONAL/REQUIRED), pickup signature on Collect.
  */
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Attachment, AttachmentListResponse, StagedUpload, TicketDetail, TicketDetailSprint3, TimelineResponse, type TermsVersion } from '@repairos/contracts';
+import { Attachment, AttachmentListResponse, StagedUpload, TicketDetail, TimelineResponse, type TermsVersion } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
 import { exifHasGps } from '@repairos/storage';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FileStorageService } from '../src/files/storage.service';
+import { IMAGE_PROCESSING_CONCURRENCY, imageProcessing, Semaphore, UploadLimiter } from '../src/files/upload-limits';
 import { auditOf } from './fixtures';
 import { createTestApp } from './helpers';
 import { checkInNew, statuses, usPhone } from './s2';
@@ -117,6 +118,78 @@ describe('upload safety (PH4)', () => {
   });
 });
 
+describe('upload resource limits (review M7)', () => {
+  it('the per-user rate limit rejects BEFORE the body is read: an over-limit 20 MB upload is 429, not 413', async () => {
+    const limited = await createTestApp({ uploadRateLimit: { max: 1, windowSeconds: 600 } });
+    try {
+      const shop = await shopTeam(limited, adminDb, 'US', 'Early Shop');
+      const t = await checkInNew(shop.owner.agent);
+      await uploadPhoto(shop.owner.agent, t.id, await pngImage(10, 10), {}, 'p.png', 'image/png').expect(201);
+      const big = Buffer.alloc(20 * 1024 * 1024, 1);
+      const r = await uploadPhoto(shop.owner.agent, t.id, big, {}, 'p.png', 'image/png');
+      expect([r.status, r.body.code]).toEqual([429, 'RATE_LIMITED']);
+      // Staged uploads and signatures share the limit.
+      expect((await stage(shop.owner.agent, await pngImage(10, 10), 'TICKET_PHOTO')).status).toBe(429);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it('per-user in-flight limit: a third concurrent upload is refused before its body is read; slots are released', async () => {
+    const t = await checkInNew(team.owner.agent);
+    const limiter = app.get(UploadLimiter);
+    const held = [await limiter.acquire(team.owner.userId), await limiter.acquire(team.owner.userId)];
+    try {
+      const r = await uploadPhoto(team.owner.agent, t.id, Buffer.alloc(20 * 1024 * 1024, 1), {}, 'p.png', 'image/png');
+      expect([r.status, r.body.code]).toEqual([429, 'RATE_LIMITED']);
+      // Another user is not affected.
+      await uploadPhoto(team.manager.agent, t.id, await pngImage(10, 10), {}, 'p.png', 'image/png').expect(201);
+    } finally {
+      for (const release of held) release();
+    }
+    await uploadPhoto(team.owner.agent, t.id, await pngImage(10, 10), {}, 'p.png', 'image/png').expect(201);
+    // Finished (and failed) uploads give their slot back.
+    await uploadPhoto(team.owner.agent, t.id, Buffer.from('not an image'), {}, 'p.png', 'image/png').expect(415);
+    expect(limiter.inFlightFor(team.owner.userId)).toBe(0);
+  });
+
+  it('image processing is capped process-wide (2 at once); parallel uploads all succeed', async () => {
+    imageProcessing.peak = 0;
+    const tickets = await Promise.all([0, 1, 2].map(() => checkInNew(team.owner.agent)));
+    const members = [team.owner, team.manager, team.frontDesk];
+    const img = await jpegWithGps(1600, 1200);
+    const results = await Promise.all(members.flatMap((m, i) => [0, 1].map(() => uploadPhoto(m.agent, tickets[i]!.id, img))));
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201, 201, 201]);
+    expect(imageProcessing.peak).toBeLessThanOrEqual(IMAGE_PROCESSING_CONCURRENCY);
+    expect(imageProcessing.running).toBe(0);
+  });
+
+  it('Semaphore: at most `max` tasks run, the rest wait; a full queue → 503', async () => {
+    const sem = new Semaphore(2, 2);
+    let running = 0;
+    let peak = 0;
+    const gates: (() => void)[] = [];
+    const task = () =>
+      sem.run(async () => {
+        running++;
+        peak = Math.max(peak, running);
+        await new Promise<void>((r) => gates.push(r));
+        running--;
+      });
+    const all = [task(), task(), task(), task()];
+    await new Promise((r) => setTimeout(r, 10));
+    expect([sem.running, sem.queued, gates.length]).toEqual([2, 2, 2]);
+    await expect(task()).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+    while (gates.length || sem.queued) {
+      gates.shift()?.();
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await Promise.all(all);
+    expect(peak).toBe(2);
+    expect(sem.running).toBe(0);
+  });
+});
+
 describe('signed URLs (PH4.5)', () => {
   it('serve the stored file with nosniff; tampered or expired links are 403; keys of another shop are never signed', async () => {
     const t = await checkInNew(team.frontDesk.agent);
@@ -187,7 +260,7 @@ describe('staged uploads, signatures and check-in (R3, SG1, SG2)', () => {
 
   it('check-in with an intake signature (terms version stored); REQUIRED blocks check-in without one', async () => {
     const sig = StagedUpload.parse((await stage(team.frontDesk.agent, await signaturePng(), 'SIGNATURE').expect(201)).body);
-    const t = TicketDetailSprint3.parse(await checkInNew(team.frontDesk.agent, { extra: { intakeSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana Lopez' } } }));
+    const t = TicketDetail.parse(await checkInNew(team.frontDesk.agent, { extra: { intakeSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana Lopez' } } }));
     expect(t.signatures).toEqual([{ attachmentId: expect.any(String), context: 'INTAKE', signerName: 'Ana Lopez', termsVersionNumber: terms.number, createdAt: expect.any(String) }]);
     const tl = TimelineResponse.parse((await team.frontDesk.agent.get(`/api/tickets/${t.id}/timeline`).expect(200)).body);
     expect(tl.items.find((i) => i.type === 'signature_captured')!.data).toMatchObject({ context: 'INTAKE', termsVersionNumber: terms.number });
@@ -235,7 +308,7 @@ describe('staged uploads, signatures and check-in (R3, SG1, SG2)', () => {
       expect(none.body.code).toBe('SIGNATURE_REQUIRED');
       const sig = StagedUpload.parse((await stage(team.frontDesk.agent, await signaturePng(), 'SIGNATURE').expect(201)).body);
       expect((await team.tech.agent.post(`/api/tickets/${t.id}/status`).send({ statusId: st.Collected!.id, pickupSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana' } })).status).toBe(403);
-      const done = TicketDetailSprint3.parse(
+      const done = TicketDetail.parse(
         (await team.frontDesk.agent.post(`/api/tickets/${t.id}/status`).send({ statusId: st.Collected!.id, pickupSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana' } }).expect(200)).body,
       );
       expect(done.status.systemRole).toBe('COLLECTED');

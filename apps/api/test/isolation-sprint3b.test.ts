@@ -153,6 +153,17 @@ describe('row-level security (raw SQL, app role)', () => {
     expect(await appDb.$queryRaw<unknown[]>`SELECT * FROM app_messaging_account_by_webhook_key('nope')`).toEqual([]);
     expect(await appDb.$queryRaw<unknown[]>`SELECT * FROM app_public_link_by_token_hash('00')`).toEqual([]);
   });
+
+  it("review L3: a pending status callback of shop A is never taken by shop B (scoped by shopId and the shop context)", async () => {
+    const sid = `SMl3${Date.now()}`;
+    await adminDb.providerWebhookEvent.create({ data: { provider: 'TWILIO', eventId: `${sid}:delivered`, shopId: a.shopId, providerMessageId: sid, payload: { status: 'delivered', errorCode: null, at: new Date().toISOString() } } });
+    const take = (ctx: string, arg: string) =>
+      tenantDb(appDb, { shopId: ctx }).tx((tx) => tx.$queryRaw<{ eventId: string }[]>`SELECT * FROM app_take_pending_webhook_events(${arg}, 'TWILIO', ${sid})`);
+    expect(await take(b.shopId, b.shopId)).toEqual([]);
+    expect(await take(b.shopId, a.shopId)).toEqual([]); // naming shop A from shop B's context
+    expect((await take(a.shopId, a.shopId)).map((r) => r.eventId)).toEqual([`${sid}:delivered`]);
+    expect(await take(a.shopId, a.shopId)).toEqual([]); // taken once
+  });
 });
 
 describe('routes: another shop’s ids are 404', () => {

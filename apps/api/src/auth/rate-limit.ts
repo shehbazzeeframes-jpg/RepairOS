@@ -1,6 +1,6 @@
 import { type ApiError, RESET_PASSWORD_PAGE } from '@repairos/contracts';
 import express, { type Request, type Response, type Router } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, type Store } from 'express-rate-limit';
 import { jsonBody } from '../common/json-body';
 
 const WINDOW_MS = 60_000;
@@ -21,8 +21,12 @@ export function normaliseEmail(body: unknown): string {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
 
+/** Backlog B32: where a limiter keeps its counters (the shared Redis store in the app; in-memory when not given). */
+export type StoreFor = (name: string) => Store | undefined;
+const memory: StoreFor = () => undefined;
+
 /** §3: the public invite preview (GET /api/invites/:token) is limited per IP, so tokens can't be probed quickly. */
-export function invitePreviewRateLimit(max: number): Router {
+export function invitePreviewRateLimit(max: number, storeFor: StoreFor = memory): Router {
   const router = express.Router();
   router.get(
     '/api/invites/:token',
@@ -33,13 +37,15 @@ export function invitePreviewRateLimit(max: number): Router {
       legacyHeaders: false,
       handler: tooMany,
       keyGenerator: (req) => `invite-preview:${ipOf(req)}`,
+      store: storeFor('invite-preview'),
     }),
   );
   return router;
 }
 
 /**
- * Rate limits for credential endpoints, each with its own bucket (in-memory, per process):
+ * Rate limits for credential endpoints, each with its own bucket (backlog B32: in the shared Redis store, so every API
+ * instance sees the same counts; in-memory only when no store is given):
  *  - sign-in: per IP + normalised email (`max`), plus a looser per-IP cap (`5 × max`) against
  *    spraying many emails; successful sign-ins are not counted;
  *  - sign-up: per IP (`max`);
@@ -47,7 +53,7 @@ export function invitePreviewRateLimit(max: number): Router {
  * JSON bodies of these routes are parsed here so the email can be read; Better Auth accepts a
  * pre-parsed body.
  */
-export function authRateLimits(max: number, appUrl: string): Router {
+export function authRateLimits(max: number, appUrl: string, storeFor: StoreFor = memory): Router {
   const router = express.Router();
   const common = { windowMs: WINDOW_MS, standardHeaders: 'draft-7' as const, legacyHeaders: false, handler: tooMany };
 
@@ -61,18 +67,19 @@ export function authRateLimits(max: number, appUrl: string): Router {
 
   router.use(
     SIGN_IN,
-    rateLimit({ ...common, limit: max * 5, skipSuccessfulRequests: true, keyGenerator: (req) => `ip:${ipOf(req)}` }),
+    rateLimit({ ...common, limit: max * 5, skipSuccessfulRequests: true, keyGenerator: (req) => `ip:${ipOf(req)}`, store: storeFor('sign-in-ip') }),
     rateLimit({
       ...common,
       limit: max,
       skipSuccessfulRequests: true,
       keyGenerator: (req) => `ip-email:${ipOf(req)}|${normaliseEmail(req.body)}`,
+      store: storeFor('sign-in-ip-email'),
     }),
   );
-  router.use(SIGN_UP, rateLimit({ ...common, limit: max, keyGenerator: (req) => `ip:${ipOf(req)}` }));
+  router.use(SIGN_UP, rateLimit({ ...common, limit: max, keyGenerator: (req) => `ip:${ipOf(req)}`, store: storeFor('sign-up-ip') }));
   router.use(
     RESET,
-    rateLimit({ ...common, limit: max, keyGenerator: (req) => `ip-email:${ipOf(req)}|${normaliseEmail(req.body)}` }),
+    rateLimit({ ...common, limit: max, keyGenerator: (req) => `ip-email:${ipOf(req)}|${normaliseEmail(req.body)}`, store: storeFor('reset-ip-email') }),
   );
   return router;
 }

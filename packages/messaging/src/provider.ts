@@ -188,13 +188,24 @@ export type MessagingErrorCode =
   /** Credentials wrong or expired. */
   | 'AUTH'
   | 'RATE_LIMITED'
-  /** Provider down / timeout / 5xx. */
+  /** Provider down / 5xx / connection failed before the request was sent. */
   | 'PROVIDER_UNAVAILABLE'
+  /** Review M2: timeout or reset after the request was sent; the message may have gone out. Never retried. */
+  | 'INTERRUPTED'
   /** Caller error (missing body, template on SMS, …). */
   | 'BAD_REQUEST'
   | 'UNKNOWN';
 
-const RETRYABLE: readonly MessagingErrorCode[] = ['RATE_LIMITED', 'PROVIDER_UNAVAILABLE'];
+/**
+ * Review M2 (DECISIONS 2026-12-09): only failures that cannot have sent the message are retried — HTTP 429 / rate
+ * limits, HTTP 503, and PROVIDER_UNAVAILABLE without an HTTP answer (a connection that was never made). Other 5xx
+ * answers and INTERRUPTED are ambiguous: the provider may have accepted the message.
+ */
+export function isRetryableSendError(code: MessagingErrorCode, httpStatus: number | undefined): boolean {
+  if (code === 'RATE_LIMITED') return true;
+  if (code === 'PROVIDER_UNAVAILABLE') return httpStatus === undefined || httpStatus === 503;
+  return false;
+}
 
 export class MessagingSendError extends Error {
   readonly retryable: boolean;
@@ -206,7 +217,7 @@ export class MessagingSendError extends Error {
   ) {
     super(message);
     this.name = 'MessagingSendError';
-    this.retryable = RETRYABLE.includes(code);
+    this.retryable = isRetryableSendError(code, details.httpStatus);
   }
 }
 

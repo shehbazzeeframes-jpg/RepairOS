@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "seed": "dotenv -e ../../.env -- tsx scripts/seed.ts"
+    "seed": "dotenv -e ../../.env -- tsx scripts/seed.ts",
+    "dev:activate-sms": "dotenv -e ../../.env -- tsx scripts/dev-activate-sms.ts"
   },
   "dependencies": {
     "@repairos/contracts": "workspace:*",

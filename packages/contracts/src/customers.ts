@@ -769,14 +769,13 @@ export const EraseCustomerResponse = z.object({
     devices: z.number().int(),
     tickets: z.number().int(),
     consentEvents: z.number().int(),
-    // Sprint 3: files and decisions (phase A) are ALWAYS sent by the API; optional in the schema only until the e2e
-    // mock (e2e/tests/support/sprint2.ts) sends them. Messages and links (phase B) are optional until it ships.
-    signaturesDeleted: z.number().int().optional(),
-    photosDeleted: z.number().int().optional(),
-    photosKept: z.number().int().optional(),
+    // Sprint 3 phase A (files and decisions): required (review item 13).
+    signaturesDeleted: z.number().int(),
+    photosDeleted: z.number().int(),
+    photosKept: z.number().int(),
     /** Sprint 3 B: always sent by the API (`.default(0)` only so older fixtures still parse). */
     messagesRedacted: z.number().int().default(0),
-    quoteDecisionsRedacted: z.number().int().optional(),
+    quoteDecisionsRedacted: z.number().int(),
     publicLinksRevoked: z.number().int().default(0),
   }),
 });

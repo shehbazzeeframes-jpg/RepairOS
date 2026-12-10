@@ -140,9 +140,9 @@ export function CheckInQuote({
               />
             ))}
           </List>
-          <Text weight="medium">{`Total at list price ${money(total)} ${priceMode}`}</Text>
+          <Text weight="medium">{`Subtotal ${money(total)} (${priceMode})`}</Text>
           <Text type="supporting" color="secondary">
-            Tax and the final total are worked out on the ticket. Price changes and discounts are made there.
+            At list price. Discounts, tax and the total are worked out on the ticket.
           </Text>
         </>
       ) : null}

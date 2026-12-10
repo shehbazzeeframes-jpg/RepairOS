@@ -4,7 +4,6 @@
  * network fetch with its own CSP (packages/print README).
  */
 import {
-  formatRate,
   type DeviceLabelData,
   type IntakeReceiptData,
   type PrintDocument,
@@ -21,6 +20,7 @@ import type {
   Quote,
   ReceiptPaper,
 } from '@repairos/print';
+import { grossSubtotalOf, rateLabel } from './totals';
 
 export interface PrintImages {
   logoDataUrl?: string | null;
@@ -69,10 +69,12 @@ export function quoteFor(q: IntakeReceiptData['quote'], locale: string): Quote |
         unitPrice: l.unitPriceMinor,
         amount: l.totalMinor,
       })),
-      subtotal: t.subtotalMinor,
+      // M1: the same rows as the Quote panel (`totalsRows`): gross subtotal, discount, tax per rate (or
+      // "Includes …" after the total for inclusive prices), total. The print template orders them.
+      subtotal: grossSubtotalOf(t),
       discount: t.discountTotalMinor > 0 ? t.discountTotalMinor : null,
       taxes: t.taxLines.map((r) => ({
-        label: `${r.name} ${formatRate(r.rateMilliPct, locale)}`,
+        label: rateLabel(r, locale),
         amount: r.taxMinor,
         included: t.pricesIncludeTax,
       })),

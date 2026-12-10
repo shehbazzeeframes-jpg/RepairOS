@@ -42,7 +42,8 @@ test('add from the price list with I, included part, quantity, totals from the A
   await expect(table.getByText('↳ LCD iPhone 13')).toBeVisible();
   await expect(table.getByText('Included', { exact: true })).toBeVisible();
   const totals = page.getByRole('region', { name: 'Totals' });
-  await expect(totals.getByText('£129.99')).toBeVisible();
+  // M1: Subtotal (gross) and Total, then "Includes VAT 20%".
+  await expect(totals.getByText('£129.99')).toHaveCount(2);
   await expect(totals.getByText('Includes VAT 20%')).toBeVisible();
   expect(AddTicketItemInput.safeParse(api.s3.itemWrites[0]!.body).success).toBe(true);
 
@@ -50,7 +51,7 @@ test('add from the price list with I, included part, quantity, totals from the A
   const qty = page.getByRole('spinbutton', { name: 'Quantity of Screen replacement' });
   await qty.fill('2');
   await qty.press('Enter');
-  await expect(totals.getByText('£259.98')).toBeVisible();
+  await expect(totals.getByText('£259.98')).toHaveCount(2);
   expect(api.s3.itemWrites.at(-1)).toMatchObject({ method: 'PATCH', body: { quantity: 2 } });
 
   // Send quote: channel from the API's pick, rendered preview with SMS counts.

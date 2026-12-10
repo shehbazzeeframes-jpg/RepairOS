@@ -25,9 +25,9 @@ import {
   MAX_LINE_QUANTITY,
   lineBadges,
   type QuoteLineSnapshot,
-  type QuoteTotals,
 } from '@repairos/contracts';
-import { lineTaxLabel, percentText, taxRowLabel, unitCellText, type QuoteStripState } from '@/lib/quote';
+import { lineTaxLabel, percentText, unitCellText, type QuoteStripState } from '@/lib/quote';
+import { totalsRows, type TotalsRow, type TotalsView } from '@/lib/totals';
 
 export type Money = (minor: number) => string;
 
@@ -194,8 +194,9 @@ export function LinesTable({
 }
 
 /**
- * Totals block (§3.5). Staff: subtotal, discounts, a row per tax line, total. Customer (public
- * page, R13): inclusive shops get no subtotal and "Includes VAT (20%)" in secondary text.
+ * Totals block (§3.5, decision M1): Subtotal (gross) / Discount / tax per rate / Total for exclusive
+ * prices; Subtotal / Discount / Total then "Includes VAT 20%" for inclusive ones. The same rows on the
+ * staff panel and the public page (`totalsRows`), and they always add up to the total.
  */
 export function TotalsBlock({
   totals,
@@ -204,55 +205,37 @@ export function TotalsBlock({
   variant = 'staff',
   width = 360,
 }: {
-  totals: QuoteTotals;
+  totals: TotalsView;
   money: Money;
   locale: string;
   variant?: 'staff' | 'customer';
   width?: number | '100%';
 }) {
-  const inclusive = totals.pricesIncludeTax;
-  const row = (label: string, value: string, opts: { strong?: boolean; muted?: boolean } = {}) => (
-    <HStack key={label} gap={6} hAlign="between">
-      <Text
-        weight={opts.strong ? 'semibold' : 'normal'}
-        type={opts.strong ? 'large' : 'body'}
-        color={opts.muted ? 'secondary' : undefined}
-      >
-        {label}
-      </Text>
-      <Text
-        weight={opts.strong ? 'semibold' : 'normal'}
-        type={opts.strong ? 'large' : 'body'}
-        color={opts.muted ? 'secondary' : undefined}
-        hasTabularNumbers
-      >
-        {value}
-      </Text>
-    </HStack>
-  );
-  const customerInclusive = variant === 'customer' && inclusive;
+  const row = (r: TotalsRow) => {
+    const strong = r.kind === 'total';
+    const muted = r.kind === 'included';
+    const value = r.kind === 'discount' ? `−${money(r.amountMinor)}` : money(r.amountMinor);
+    return (
+      <HStack key={`${r.kind}:${r.label}`} gap={6} hAlign="between">
+        <Text weight={strong ? 'semibold' : 'normal'} type={strong ? 'large' : 'body'} color={muted ? 'secondary' : undefined}>
+          {r.label}
+        </Text>
+        <Text weight={strong ? 'semibold' : 'normal'} type={strong ? 'large' : 'body'} color={muted ? 'secondary' : undefined} hasTabularNumbers>
+          {value}
+        </Text>
+      </HStack>
+    );
+  };
+  const rows = totalsRows(totals, locale);
+  const total = rows.findIndex((r) => r.kind === 'total');
   return (
     <VStack gap={1.5} width={width} as="section" aria-label="Totals">
-      {customerInclusive
-        ? null
-        : row(inclusive ? 'Subtotal (excl. tax)' : 'Subtotal', money(totals.subtotalMinor))}
-      {totals.discountTotalMinor && variant === 'staff'
-        ? row('Discounts', `−${money(totals.discountTotalMinor)}`)
-        : null}
-      {totals.taxLines.map((t) =>
-        row(
-          customerInclusive
-            ? `Includes ${t.name} (${lineTaxLabel({ taxClass: 'GOODS', rateMilliPct: t.rateMilliPct }, locale)})`
-            : taxRowLabel(t, inclusive, locale),
-          money(t.taxMinor),
-          { muted: customerInclusive },
-        ),
-      )}
+      {rows.slice(0, total).map(row)}
       <Divider />
-      {row('Total', money(totals.totalMinor), { strong: true })}
+      {rows.slice(total).map(row)}
       {variant === 'staff' ? (
         <Text type="supporting" color="secondary">
-          {`Prices ${inclusive ? 'include' : 'exclude'} tax. Tax rounded per line.`}
+          {`Prices ${totals.pricesIncludeTax ? 'include' : 'exclude'} tax. Tax rounded per line.`}
         </Text>
       ) : null}
     </VStack>

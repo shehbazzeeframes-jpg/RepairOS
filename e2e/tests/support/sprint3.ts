@@ -227,8 +227,9 @@ function reprice(i: TicketItem, opts: { pricesIncludeTax?: boolean; currency?: C
   return TicketItem.parse({ ...i, grossMinor: a.grossMinor, netMinor: a.netMinor, taxMinor: a.taxMinor, totalMinor: a.totalMinor, rateMilliPct: a.rateMilliPct });
 }
 
-function totalsOf(items: TicketItem[], currency: CurrencyCode = 'GBP', pricesIncludeTax = true) {
-  return { currency, pricesIncludeTax, ...computeTicketTotals(items) };
+/** As the API: `grossSubtotalMinor` (M1) = Σ price × qty before discounts, in the shop's price mode. */
+export function totalsOf(items: TicketItem[], currency: CurrencyCode = 'GBP', pricesIncludeTax = true) {
+  return { currency, pricesIncludeTax, grossSubtotalMinor: items.reduce((s, i) => s + i.grossMinor, 0), ...computeTicketTotals(items) };
 }
 
 export function newSprint3World(): Sprint3World {

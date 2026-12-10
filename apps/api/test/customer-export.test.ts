@@ -147,6 +147,32 @@ describe('erase deletes signatures and flagged photos (PH6.2, B17)', () => {
     expect([d.ip, d.userAgent]).toEqual([null, null]);
   });
 
+  it('review M5: erase clears quote decision signer names and reasons, and captions of photos deleted before the erase', async () => {
+    const t = await checkInNew(owner.agent, { firstName: 'Mallory', lastName: 'Mfive' });
+    const early = (await uploadPhoto(owner.agent, t.id, await pngImage(), { caption: 'Mallory Mfive at the counter' }, 'e.png', 'image/png').expect(201)).body;
+    await owner.agent.delete(`/api/tickets/${t.id}/attachments/${early.id}`).send({ reason: 'WRONG_TICKET' }).expect(204);
+    expect((await adminDb.attachment.findUniqueOrThrow({ where: { id: early.id } })).caption).toBe('Mallory Mfive at the counter');
+    const r = await addItem(owner.agent, t.id, { item: { kind: 'CUSTOM', description: 'Fix', unitPrice: usd(1000) } });
+    const sent = await owner.agent.post(`/api/tickets/${t.id}/quote/send`).send({ itemsVersion: r.itemsVersion }).expect(201);
+    await adminDb.quoteDecision.create({
+      data: { shopId: owner.shopId, ticketId: t.id, revisionId: sent.body.revision.id, decision: 'DECLINED', channel: 'LINK', signerName: 'Mallory Mfive', reason: 'Mallory found it cheaper at 07700 900123' },
+    });
+    await owner.agent.post(`/api/tickets/${t.id}/cancel`).send({ reason: 'CUSTOMER_TOOK_BACK', returnedConfirmed: true }).expect(200);
+    const preview = ErasePreview.parse((await owner.agent.get(`/api/customers/${t.customer.id}/erase-preview`).expect(200)).body);
+    expect(preview.quoteDecisions).toBe(1);
+    const res = EraseCustomerResponse.parse((await owner.agent.post(`/api/customers/${t.customer.id}/erase`).send({ confirm: 'ERASE' }).expect(200)).body);
+    expect(res.counts.quoteDecisionsRedacted).toBe(1);
+    // Scan every Sprint 3 row of the ticket for the customer's name.
+    const rows = JSON.stringify([
+      await adminDb.quoteDecision.findMany({ where: { ticketId: t.id } }),
+      await adminDb.attachment.findMany({ where: { ticketId: t.id } }),
+      await adminDb.quoteRevision.findMany({ where: { ticketId: t.id } }),
+    ]);
+    expect(rows).not.toMatch(/Mallory|Mfive|07700/);
+    const d = await adminDb.quoteDecision.findFirstOrThrow({ where: { ticketId: t.id } });
+    expect(d).toMatchObject({ decision: 'DECLINED', signerName: null, reason: '[erased]', ip: null, userAgent: null });
+  });
+
   it('"Also delete all other photos" deletes the unflagged ones too', async () => {
     const t = await checkInNew(owner.agent, { firstName: 'Paula', lastName: 'Purge' });
     await uploadPhoto(owner.agent, t.id, await pngImage(), {}, 'd.png', 'image/png').expect(201);

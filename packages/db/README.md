@@ -310,7 +310,7 @@ customer → ticket → ticket items / quote / attachments → device → counte
 | Collect with a pickup signature | statuses → customer → ticket → staged signature → device |
 | Erase (Sprint 3 part) | after `app_erase_customer` (customer → tickets → devices): the customer's attachments and decisions. Safe although after the devices: every writer of those rows holds the ticket lock, which erase already holds |
 
-Grants: `quote_revisions` has no DELETE; `quote_decisions` is append-only except `UPDATE ("ip", "userAgent")` (erase);
+Grants: `quote_revisions` has no DELETE; `quote_decisions` is append-only except `UPDATE ("ip", "userAgent", "signerName", "reason")` (erase; review M5, migration `20261212090000_erase_quote_decisions`: the name is nulled, the reason becomes `[erased]`);
 `terms_versions` is SELECT/INSERT only. `tickets.pricesIncludeTax` is set by a BEFORE INSERT trigger from the shop (B7).
 Functions: `app_ensure_quote_defaults(shopId)`, `app_due_storage_cleanup(limit)` / `app_finish_storage_cleanup(ids)`
 (DEFINER, worker). Both compare `TIMESTAMP(3)` columns with one UTC clock truncated to milliseconds

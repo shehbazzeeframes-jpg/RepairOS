@@ -226,3 +226,24 @@ test('template editor: "Preview with ticket" renders the preview with a real tic
     .toMatchObject({ key: 'quote_ready', channel: 'SMS', ticketId: 'tkt_1042' });
   expect(TemplatePreviewInput.safeParse(api.state.calls.filter((c) => c.path === '/api/notification-templates/preview').at(-1)?.body).success).toBe(true);
 });
+
+test('L4: custom lines offer Exempt tax only with pos.discount', async ({ page }) => {
+  await openTicket(page, undefined, meAs('FRONT_DESK'));
+  await page.getByRole('button', { name: 'Custom line' }).click();
+  const custom = page.getByRole('dialog', { name: 'Custom line' });
+  await expect(custom.getByRole('radio', { name: 'Goods' })).toBeVisible();
+  await expect(custom.getByRole('radio', { name: 'Exempt' })).toHaveCount(0);
+  await expect(custom.getByText('Ask a manager to add a tax-exempt line.')).toBeVisible();
+});
+
+test('L4: an owner can add an Exempt custom line', async ({ page }) => {
+  const api = await openTicket(page);
+  await page.getByRole('button', { name: 'Custom line' }).click();
+  const custom = page.getByRole('dialog', { name: 'Custom line' });
+  await custom.getByRole('textbox', { name: 'Description' }).fill('Postage');
+  await custom.getByRole('textbox', { name: 'Price' }).fill('5');
+  await custom.getByRole('radio', { name: 'Exempt' }).click();
+  await custom.getByRole('button', { name: 'Add line' }).click();
+  await expect(custom).toHaveCount(0);
+  expect(api.s3.itemWrites.at(-1)?.body).toMatchObject({ item: { kind: 'CUSTOM', taxClass: 'EXEMPT' } });
+});

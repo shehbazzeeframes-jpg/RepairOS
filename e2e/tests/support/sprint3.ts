@@ -578,6 +578,10 @@ export function sprint3Handlers(c: Sprint3Context): Record<string, Handler> {
       const body = AddTicketItemInput.parse(req.postDataJSON());
       s3.itemWrites.push({ method: 'POST', body });
       if (body.itemsVersion !== q.itemsVersion) return json(route, 409, apiError(409, 'STALE_RECORD', 'The quote changed.'));
+      // Decision L4: a tax-exempt custom line needs pos.discount.
+      if (body.item.kind === 'CUSTOM' && body.item.taxClass === 'EXEMPT' && !c.permissions().includes('pos.discount')) {
+        return json(route, 403, apiError(403, 'FORBIDDEN', 'You don’t have permission to do that.'));
+      }
       if (body.item.kind === 'SERVICE') {
         const svcId = body.item.serviceId;
         const s = s3.services.find((x) => x.id === svcId)!;

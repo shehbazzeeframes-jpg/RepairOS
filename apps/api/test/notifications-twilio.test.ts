@@ -5,7 +5,7 @@
  */
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PrismaClient } from '@repairos/db';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, createTestApp, testConfig } from './helpers';
 import { usPhone } from './s2';
@@ -34,6 +34,10 @@ beforeAll(async () => {
   acc = await activateAccount(adminDb, app, shop.shopId, 'SMS', '+18885550123');
   const s = (await shop.agent.get('/api/shop/messaging-settings').expect(200)).body;
   await shop.agent.patch('/api/shop/messaging-settings').send({ version: s.version, quietHoursEnabled: false }).expect(200);
+});
+// Each test starts with no pending sends of this shop (the review M2/M3 tests leave retries waiting on purpose).
+afterEach(async () => {
+  await quiesce(adminDb);
 });
 afterAll(async () => {
   await adminDb?.$disconnect();
@@ -246,6 +250,63 @@ describe('Twilio SMS adapter per shop (mocked HTTP)', () => {
     expect((await adminDb.customer.findUniqueOrThrow({ where: { id: t.customer.id } })).serviceOptOutSms).toBe(true);
     // The fallback is planned after the opt-out (never the opted-out channel).
     expect(await adminDb.message.findFirst({ where: { fallbackOfMessageId: m.id } })).toMatchObject({ channel: 'EMAIL' });
+  });
+
+  it('review M4: an inbound STOP whose processing fails once is processed on the provider retry (not dropped as a duplicate)', async () => {
+    const phone = usPhone();
+    const t = await checkIn(shop.agent, { phone });
+    const engine = engineOf(app);
+    const spy = vi.spyOn(engine, 'applyOptOutToCustomers').mockRejectedValueOnce(new Error('database hiccup'));
+    const params = inboundParams(acc, phone, 'STOP', 'SMm4retry00000000000000000000000001');
+    const req = twilioRequest(acc, 'inbound', params);
+    const post = () => agentFor(app).post(req.path).set('Content-Type', 'application/x-www-form-urlencoded').set('X-Twilio-Signature', req.signature).send(req.body);
+    try {
+      expect((await post()).status).toBe(500); // Twilio retries on 5xx
+      expect((await adminDb.customer.findUniqueOrThrow({ where: { id: t.customer.id } })).serviceOptOutSms).toBe(false);
+      await post().expect(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await adminDb.customer.findUniqueOrThrow({ where: { id: t.customer.id } })).serviceOptOutSms).toBe(true);
+    expect(await adminDb.message.count({ where: { providerMessageId: 'SMm4retry00000000000000000000000001', direction: 'INBOUND' } })).toBe(1);
+    // A third delivery is a real duplicate: ignored.
+    await post().expect(200);
+    expect(await adminDb.message.count({ where: { providerMessageId: 'SMm4retry00000000000000000000000001', direction: 'INBOUND' } })).toBe(1);
+  });
+
+  it('review L2: applyProviderStatus returns the fallback it created (no module-global queue)', async () => {
+    const engine = engineOf(app);
+    expect('takeFallbacks' in engine).toBe(false);
+    const phone = usPhone();
+    const t = await checkIn(shop.agent, { phone });
+    await adminDb.message.updateMany({ where: { ticketId: t.id }, data: { status: 'SKIPPED', skipReason: 'DISMISSED' } });
+    const sid = 'SMl2whatsapp0000000000000000000001';
+    const ticket = await adminDb.ticket.findUniqueOrThrow({ where: { id: t.id } });
+    const wa = await adminDb.message.create({
+      data: {
+        shopId: shop.shopId,
+        ticketId: t.id,
+        customerId: t.customer.id,
+        direction: 'OUTBOUND',
+        trigger: 'STATUS',
+        statusId: ticket.statusId,
+        templateKey: `status:${ticket.statusId}`,
+        channel: 'WHATSAPP',
+        to: '+12125550123',
+        body: 'Your repair update',
+        status: 'SENT',
+        provider: 'TWILIO_WHATSAPP',
+        providerMessageId: sid,
+        sentAt: new Date(),
+      },
+    });
+    const ev = { type: 'status' as const, provider: 'twilio-whatsapp', channel: 'whatsapp' as const, providerMessageId: sid, status: 'undelivered' as const, rawStatus: 'undelivered', errorCode: '63003' };
+    const r = await engine.applyProviderStatus(shop.shopId, ev, { provider: 'TWILIO', eventId: `${sid}:undelivered`, providerMessageId: sid, payload: null });
+    expect(r.result).toBe('applied');
+    expect(r.fallbacks).toHaveLength(1);
+    expect(await adminDb.message.findUniqueOrThrow({ where: { id: r.fallbacks[0]! } })).toMatchObject({ channel: 'SMS', fallbackOfMessageId: wa.id, to: phone });
+    // The same event again is a duplicate: nothing applied, no fallback.
+    expect(await engine.applyProviderStatus(shop.shopId, ev, { provider: 'TWILIO', eventId: `${sid}:undelivered`, providerMessageId: sid, payload: null })).toEqual({ result: 'duplicate', fallbacks: [] });
   });
 
   it('a delivery callback that arrives before the provider id is stored is kept and applied once the send completes', async () => {

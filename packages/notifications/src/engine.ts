@@ -90,6 +90,25 @@ const ERROR_WORDS: Record<string, string> = {
   INTERRUPTED: 'Sending was interrupted; check before retrying',
 };
 
+/**
+ * Review M4: a provider webhook event is recorded (idempotency row, `app_record_webhook_event`) in the SAME transaction
+ * that applies it. If applying fails, the record rolls back too and the provider's retry is processed, not dropped as
+ * a duplicate. A duplicate waits on the unique index until the first delivery commits (lock level 0, before customers).
+ */
+export interface WebhookEventRef {
+  provider: 'TWILIO' | 'RESEND';
+  eventId: string;
+  providerMessageId: string | null;
+  /** Status payload kept for a status callback that arrives before its message has a provider id. */
+  payload: string | null;
+}
+
+async function recordWebhookEvent(tx: ScopedTx, shopId: string, e: WebhookEventRef): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ fresh: boolean }[]>`
+    SELECT app_record_webhook_event(${e.provider}, ${e.eventId}, ${shopId}, ${e.providerMessageId}, ${e.payload}::jsonb) AS "fresh"`;
+  return rows[0]?.fresh === true;
+}
+
 export interface PlanResult {
   /** Messages ready to be handed to the provider now (QUEUED). */
   toSend: string[];
@@ -518,10 +537,14 @@ export class NotificationEngine {
         // Status callbacks that arrived before we stored the provider id are applied now (§6.11 race).
         const pending = await tx.$queryRaw<{ eventId: string; payload: Prisma.JsonValue }[]>`
           SELECT * FROM app_take_pending_webhook_events(${providerKind(m.channel)}, ${result.providerMessageId})`;
-        for (const p of pending) await this.applyStatusInTx(tx, m.id, p.payload as unknown as StoredStatus, now);
+        const fallbacks: string[] = [];
+        for (const p of pending) {
+          const r = await this.applyStatusInTx(tx, m.id, p.payload as unknown as StoredStatus, now);
+          if (r.fallback) fallbacks.push(r.fallback);
+        }
         if (m.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
         this.deps.logger?.info({ messageId: m.id, channel: m.channel, provider: result.provider }, 'message sent');
-        return { fallbacks: [] as string[], optOut: null };
+        return { fallbacks, optOut: null };
       }
       const e = error as MessagingSendError;
       const [current] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${m.id} FOR UPDATE`;
@@ -880,21 +903,32 @@ export class NotificationEngine {
    * Twilio status callback for a shop (already signature-checked and recorded once). Out-of-order callbacks never
    * move a message backwards; a callback for an unknown provider id is kept and applied when the id is stored.
    */
-  async applyProviderStatus(shopId: string, ev: StatusUpdateEvent, eventId: string, now = new Date()): Promise<'applied' | 'pending' | 'ignored'> {
+  /**
+   * Twilio status callback. Review M4: recorded and applied in one transaction (`event`). Review L2: returns the
+   * fallback messages it created (to send next) instead of keeping them in module state.
+   */
+  async applyProviderStatus(
+    shopId: string,
+    ev: StatusUpdateEvent,
+    event: WebhookEventRef,
+    now = new Date(),
+  ): Promise<{ result: 'applied' | 'pending' | 'ignored' | 'duplicate'; fallbacks: string[] }> {
     return this.db(shopId).tx(async (tx) => {
+      if (!(await recordWebhookEvent(tx, shopId, event))) return { result: 'duplicate' as const, fallbacks: [] };
       const m = await tx.message.findFirst({ where: { providerMessageId: ev.providerMessageId, direction: 'OUTBOUND' }, select: { id: true } });
       const stored: StoredStatus = { status: ev.status, errorCode: ev.errorCode ?? null, at: (ev.occurredAt ?? now).toISOString() };
       // Not ours yet (callback before our commit): the recorded event keeps its payload; sendMessage applies it.
-      if (!m) return 'pending';
-      const changed = await this.applyStatusInTx(tx, m.id, stored, now);
-      await tx.$executeRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${eventId})`;
-      return changed ? 'applied' : 'ignored';
+      if (!m) return { result: 'pending' as const, fallbacks: [] };
+      const r = await this.applyStatusInTx(tx, m.id, stored, now);
+      await tx.$executeRaw`SELECT app_mark_webhook_event_processed('TWILIO', ${event.eventId})`;
+      return { result: r.changed ? ('applied' as const) : ('ignored' as const), fallbacks: r.fallback ? [r.fallback] : [] };
     });
   }
 
-  private async applyStatusInTx(tx: ScopedTx, messageId: string, s: StoredStatus, now: Date): Promise<boolean> {
+  private async applyStatusInTx(tx: ScopedTx, messageId: string, s: StoredStatus, now: Date): Promise<{ changed: boolean; fallback: string | null }> {
+    const none = { changed: false, fallback: null };
     const [m] = await tx.$queryRaw<MessageRow[]>`SELECT * FROM "messages" WHERE "id" = ${messageId} FOR UPDATE`;
-    if (!m) return false;
+    if (!m) return none;
     const map: Record<string, MessageStatus | null> = {
       queued: 'QUEUED',
       accepted: 'QUEUED',
@@ -908,13 +942,13 @@ export class NotificationEngine {
       received: null,
     };
     const next = map[s.status] ?? null;
-    if (!next) return false;
+    if (!next) return none;
     const cur = m.status as MessageStatus;
     // Delivered/read are final (only WhatsApp delivered → read moves on); otherwise only forward moves apply.
     if (cur === 'DELIVERED' || cur === 'READ') {
-      if (!(cur === 'DELIVERED' && next === 'READ')) return false;
-    } else if ((STATUS_RANK[next] ?? 0) <= (STATUS_RANK[cur] ?? 0)) return false;
-    if (!(cur in STATUS_RANK)) return false; // SKIPPED/BLOCKED/TO_SEND… never change through callbacks
+      if (!(cur === 'DELIVERED' && next === 'READ')) return none;
+    } else if ((STATUS_RANK[next] ?? 0) <= (STATUS_RANK[cur] ?? 0)) return none;
+    if (!(cur in STATUS_RANK)) return none; // SKIPPED/BLOCKED/TO_SEND… never change through callbacks
     const at = new Date(s.at);
     const failedNow = next === 'FAILED' || next === 'UNDELIVERED';
     await tx.message.update({
@@ -927,23 +961,13 @@ export class NotificationEngine {
       },
     });
     // §6.3.3: WhatsApp "not on WhatsApp / unreachable" (permanent) falls back once; SMS "undelivered" never does.
+    let fallback: string | null = null;
     if (failedNow && m.channel === 'WHATSAPP' && s.errorCode && ['63003', '63024', '63032'].includes(s.errorCode)) {
       const shop = await loadShopCtx(tx, this.config);
-      const id = await this.fallback(tx, shop, { ...m, status: next }, now);
-      if (id) FALLBACKS_TO_SEND.add(`${m.shopId}:${id}`);
+      fallback = await this.fallback(tx, shop, { ...m, status: next }, now);
     }
     if (m.ticketId) await this.refreshTicketFlags(tx, m.ticketId);
-    return true;
-  }
-
-  /** Fallback messages created inside webhook processing, for the caller to hand to the sender. */
-  takeFallbacks(): { shopId: string; messageId: string }[] {
-    const out = [...FALLBACKS_TO_SEND].map((k) => {
-      const [shopId = '', messageId = ''] = k.split(':');
-      return { shopId, messageId };
-    });
-    FALLBACKS_TO_SEND.clear();
-    return out;
+    return { changed: true, fallback };
   }
 
   /**
@@ -952,8 +976,17 @@ export class NotificationEngine {
    * non-closed ticket (else most recent ticket) with "New reply"; unknown senders go to Unmatched messages.
    * Returns a HELP reply message id to send.
    */
-  async handleInbound(shopId: string, ev: InboundMessageEvent, channel: 'SMS' | 'WHATSAPP', keyword: 'opt_out' | 'opt_in' | 'help' | null, now = new Date()): Promise<{ messageId: string; replyId: string | null; matched: boolean }> {
+  async handleInbound(
+    shopId: string,
+    ev: InboundMessageEvent,
+    channel: 'SMS' | 'WHATSAPP',
+    keyword: 'opt_out' | 'opt_in' | 'help' | null,
+    now = new Date(),
+    event?: WebhookEventRef,
+  ): Promise<{ messageId: string; replyId: string | null; matched: boolean } | null> {
     return this.db(shopId).tx(async (tx) => {
+      // Review M4: recorded in this transaction (null = duplicate); marked processed below, before the commit.
+      if (event && !(await recordWebhookEvent(tx, shopId, event))) return null;
       const phones = await tx.customerPhone.findMany({ where: { e164: ev.from }, select: { customerId: true } });
       const ids = [...new Set(phones.map((p) => p.customerId))].sort();
       // Level 3 before anything else.
@@ -1008,6 +1041,7 @@ export class NotificationEngine {
         },
       });
       if (ticket) await upsertTicketState(tx, ticket.id, { hasUnreadReply: true });
+      if (event) await tx.$executeRaw`SELECT app_mark_webhook_event_processed(${event.provider}, ${event.eventId})`;
       return { messageId: id, replyId, matched: !!ticket };
     });
   }
@@ -1047,10 +1081,20 @@ export class NotificationEngine {
   }
 
   /** Resend event for an email message (Svix-verified by the caller). Bounce → email unusable; complaint → opt-out. */
-  async applyEmailEvent(shopId: string, messageId: string, kind: 'sent' | 'delivered' | 'bounced' | 'complained', detail: string | null, eventId: string, now = new Date()): Promise<void> {
-    await this.db(shopId).tx(async (tx) => {
+  async applyEmailEvent(
+    shopId: string,
+    messageId: string,
+    kind: 'sent' | 'delivered' | 'bounced' | 'complained',
+    detail: string | null,
+    event: WebhookEventRef,
+    now = new Date(),
+  ): Promise<boolean> {
+    return this.db(shopId).tx(async (tx) => {
+      // Review M4: recorded and applied in one transaction.
+      if (!(await recordWebhookEvent(tx, shopId, event))) return false;
+      const eventId = event.eventId;
       const m = await tx.message.findFirst({ where: { id: messageId }, select: { id: true, customerId: true, ticketId: true } });
-      if (!m) return;
+      if (!m) return true;
       if ((kind === 'bounced' || kind === 'complained') && m.customerId) {
         await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${m.customerId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
         if (kind === 'bounced') await tx.customer.updateMany({ where: { id: m.customerId, erasedAt: null }, data: { emailBouncedAt: now } });
@@ -1063,6 +1107,7 @@ export class NotificationEngine {
         await tx.message.update({ where: { id: m.id }, data: { errorMessage: detail ?? 'Email bounced' } });
       }
       await tx.$executeRaw`SELECT app_mark_webhook_event_processed('RESEND', ${eventId})`;
+      return true;
     });
   }
 
@@ -1080,7 +1125,6 @@ interface StoredStatus {
   at: string;
 }
 
-const FALLBACKS_TO_SEND = new Set<string>();
 
 function numberOf(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;

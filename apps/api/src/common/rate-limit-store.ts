@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import type { Options as RateLimitOptions, Store as ExpressRateLimitStore } from 'express-rate-limit';
 import { Redis } from 'ioredis';
 import { CONFIG, type AppConfig } from '../config';
 import { ApiException } from './errors';
@@ -61,6 +62,49 @@ export class RateLimitStore implements OnModuleDestroy {
   async enforce(res: { setHeader(name: string, value: string): unknown }, name: string, subject: string, max: number, windowSeconds: number, message = 'Too many requests, try again in a minute'): Promise<void> {
     const r = await this.hit(name, subject, max, windowSeconds);
     if (!r.allowed) throw tooMany(res, r.retryAfter, message);
+  }
+
+  /**
+   * Backlog B32: an express-rate-limit store in this Redis (the Sprint 1 auth limiters were per process). One store per
+   * limiter (`name` keeps their counters apart). Fails open like `hit` (warn-level ALERT line).
+   */
+  expressStore(name: string): ExpressRateLimitStore {
+    let windowSeconds = 60;
+    const key = (k: string) => `${this.prefix}:express:${name}:${k}`;
+    const failOpen = (err: unknown) =>
+      this.logger.warn(`ALERT rate-limit-fail-open name=${name} (${err instanceof Error ? err.message : String(err)}); allowing the request`);
+    return {
+      localKeys: false,
+      prefix: `${this.prefix}:express:${name}:`,
+      init: (options: RateLimitOptions) => {
+        windowSeconds = Math.max(1, Math.ceil(options.windowMs / 1000));
+      },
+      increment: async (k: string) => {
+        try {
+          const res = await this.redis.multi().incr(key(k)).expire(key(k), windowSeconds, 'NX').pttl(key(k)).exec();
+          const totalHits = Number(res?.[0]?.[1] ?? 0);
+          const pttl = Number(res?.[2]?.[1] ?? windowSeconds * 1000);
+          return { totalHits, resetTime: new Date(Date.now() + (pttl > 0 ? pttl : windowSeconds * 1000)) };
+        } catch (err) {
+          failOpen(err);
+          return { totalHits: 0, resetTime: undefined };
+        }
+      },
+      decrement: async (k: string) => {
+        try {
+          await this.redis.decr(key(k));
+        } catch (err) {
+          failOpen(err);
+        }
+      },
+      resetKey: async (k: string) => {
+        try {
+          await this.redis.del(key(k));
+        } catch (err) {
+          failOpen(err);
+        }
+      },
+    };
   }
 
   async onModuleDestroy(): Promise<void> {

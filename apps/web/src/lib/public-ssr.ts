@@ -20,6 +20,34 @@ export const INTERNAL_HEADER_NAMES = [CLIENT_IP_HEADER.toLowerCase(), INTERNAL_S
  */
 export const PUBLIC_SEARCH_HEADER = 'x-repairos-public-search';
 
+/** Development/test default, the same as the API's (`apps/api/src/config.ts`). Refused in production. */
+export const DEV_INTERNAL_SSR_SECRET = 'dev-internal-ssr-secret-not-for-production';
+const WEAK_SECRETS = new Set(['change-me', 'changeme', 'secret', 'password']);
+
+/**
+ * INTERNAL_SSR_SECRET as the API reads it: development/test fall back to the shared dev default; production needs
+ * 32+ characters and not the dev default. `next start` always runs with NODE_ENV=production, so a production server
+ * without a usable secret gets null: the loader then sends no client IP (the API counts the web server's IP, as before
+ * H1) and logs the problem once, rather than taking the public page down.
+ */
+export function internalSsrSecret(env: Record<string, string | undefined> = process.env): string | null {
+  const v = env.INTERNAL_SSR_SECRET?.trim();
+  const nodeEnv = env.NODE_ENV ?? 'development';
+  if (nodeEnv === 'development' || nodeEnv === 'test') return v || DEV_INTERNAL_SSR_SECRET;
+  if (!v || v === DEV_INTERNAL_SSR_SECRET || WEAK_SECRETS.has(v) || v.length < 32) {
+    warnOnce('INTERNAL_SSR_SECRET must be set to at least 32 random characters in production (the same value as the API): the public page is loading without the client IP.');
+    return null;
+  }
+  return v;
+}
+
+let warned = false;
+function warnOnce(message: string) {
+  if (warned) return;
+  warned = true;
+  console.error(message);
+}
+
 export interface HeaderReader {
   get(name: string): string | null;
 }
@@ -48,7 +76,7 @@ export function clientIpFrom(h: HeaderReader): string | null {
  * Headers for the server-side API call. Never copies the incoming request's headers: only `Accept`, plus the client IP
  * and the shared secret when both are known (an IP without the secret would be ignored by the API anyway).
  */
-export function ssrApiHeaders(incoming: HeaderReader, secret: string | undefined = process.env.INTERNAL_SSR_SECRET): Record<string, string> {
+export function ssrApiHeaders(incoming: HeaderReader, secret: string | null | undefined = internalSsrSecret()): Record<string, string> {
   const out: Record<string, string> = { Accept: 'application/json' };
   const ip = clientIpFrom(incoming);
   const s = secret?.trim();

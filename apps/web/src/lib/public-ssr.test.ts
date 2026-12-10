@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 import { proxy } from '../proxy';
-import { CLIENT_IP_HEADER, INTERNAL_SECRET_HEADER, clientIpFrom, normalizeIp, ssrApiHeaders, ssrOutcome } from './public-ssr';
+import { CLIENT_IP_HEADER, DEV_INTERNAL_SSR_SECRET, INTERNAL_SECRET_HEADER, clientIpFrom, internalSsrSecret, normalizeIp, ssrApiHeaders, ssrOutcome } from './public-ssr';
 
 const h = (o: Record<string, string>) => new Headers(o);
 
@@ -26,8 +26,20 @@ describe('public page server loader (H1)', () => {
     });
     expect(ssrApiHeaders(incoming, 's3cret')).toEqual({ Accept: 'application/json', [CLIENT_IP_HEADER]: '203.0.113.7', [INTERNAL_SECRET_HEADER]: 's3cret' });
     // No secret configured, or no IP: nothing to vouch for, so neither header is sent.
-    expect(ssrApiHeaders(incoming, undefined)).toEqual({ Accept: 'application/json' });
+    expect(ssrApiHeaders(incoming, null)).toEqual({ Accept: 'application/json' });
     expect(ssrApiHeaders(h({ [CLIENT_IP_HEADER]: '6.6.6.6' }), 's3cret')).toEqual({ Accept: 'application/json' });
+  });
+
+  it('INTERNAL_SSR_SECRET: the API\'s dev/test default; production needs 32+ characters', () => {
+    expect(DEV_INTERNAL_SSR_SECRET).toBe('dev-internal-ssr-secret-not-for-production');
+    expect(internalSsrSecret({ NODE_ENV: 'development' })).toBe(DEV_INTERNAL_SSR_SECRET);
+    expect(internalSsrSecret({ NODE_ENV: 'test', INTERNAL_SSR_SECRET: ' x ' })).toBe('x');
+    const strong = 'k'.repeat(32);
+    expect(internalSsrSecret({ NODE_ENV: 'production', INTERNAL_SSR_SECRET: strong })).toBe(strong);
+    for (const v of [undefined, 'short', DEV_INTERNAL_SSR_SECRET, 'changeme']) {
+      expect(internalSsrSecret({ NODE_ENV: 'production', INTERNAL_SSR_SECRET: v })).toBeNull();
+    }
+    expect(ssrApiHeaders(h({ 'x-real-ip': '198.51.100.4' }), null)).toEqual({ Accept: 'application/json' });
   });
 
   it('only a 404 is a dead end; 429, 5xx and other failures retry from the browser', () => {

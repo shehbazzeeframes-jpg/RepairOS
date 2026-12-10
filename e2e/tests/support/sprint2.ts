@@ -10,9 +10,11 @@ import {
   DashboardSummary,
   Device,
   DeviceLookupResponse,
+  EraseCustomerResponse,
   GlobalSearchResponse,
   ISSUE_LABELS,
   ModelSuggestionsResponse,
+  QuoteSummary,
   SHOP_ID_HEADER,
   TicketCounts,
   TicketDetail,
@@ -34,7 +36,7 @@ import {
   type TicketView,
 } from '@repairos/contracts';
 import { SHOP, USER, apiError, mockApi, type MockApiState } from './mock-api';
-import { newSprint3World, routeMedia, sprint3Handlers, type Sprint3World } from './sprint3';
+import { TERMS as TERMS_V3, newSprint3World, routeMedia, sprint3Handlers, withSprint3, type Sprint3World } from './sprint3';
 
 /**
  * A small in-memory fake of the Sprint 2 API for the mocked e2e suite. Every fixture and every
@@ -255,6 +257,11 @@ export function checkInContext(): CheckInContext {
     defaultTurnaroundDays: 2,
     numberPrefix: 'T-',
     defaultDue: { dueAt: due.dueAt, date: due.date, dueHasTime: false },
+    // Sprint 3 phase A (required).
+    intakeSignature: 'OFF',
+    currentTerms: { id: TERMS_V3.id, number: TERMS_V3.number, body: TERMS_V3.body },
+    afterCheckInPrint: 'NONE',
+    priceListEmpty: false,
   });
 }
 
@@ -267,7 +274,14 @@ export function ticket(
   const { statusId, ...rest } = t;
   const status = ref(statusById(statusId ?? ST.received));
   const closed = status.category === 'CLOSED';
+  const estimate = 'estimate' in rest ? rest.estimate! : { amountMinor: 12900, currency: 'GBP' as const };
   return TicketDetail.parse({
+    // Sprint 3 phase A (required): no lines, photos or signatures unless the test adds them (GET /api/tickets/:id
+    // recomputes them from the Sprint 3 world, see `withSprint3`).
+    pricesIncludeTax: true,
+    quote: emptyQuote(estimate),
+    photoCount: 0,
+    signatures: [],
     numberLabel: `T-${t.number}`,
     status,
     statusChangedAt: isoIn(-1),
@@ -313,8 +327,28 @@ export function ticket(
   });
 }
 
+/** A `QuoteSummary` with no lines (the estimate only, or nothing). */
+export function emptyQuote(estimate: TicketDetail['estimate']): QuoteSummary {
+  return QuoteSummary.parse({
+    source: estimate ? 'estimate' : 'none',
+    itemsVersion: 1,
+    items: [],
+    totals: null,
+    total: estimate,
+    estimate,
+    latestRevision: null,
+    isOutOfDate: false,
+    outOfDateSince: null,
+    outOfDateFromTotalMinor: null,
+    declinedAt: null,
+  });
+}
+
 export function listItem(t: TicketDetail): TicketListItem {
   return TicketListItem.parse({
+    // Sprint 3 phase A (required): the "Quote" column and the declined badge.
+    quoteTotal: t.quote.total,
+    quoteDeclined: t.quote.declinedAt !== null,
     id: t.id,
     number: t.number,
     numberLabel: t.numberLabel,
@@ -806,11 +840,11 @@ export async function mockSprint2(page: Page, options: FakeOptions): Promise<Fak
             `Close or cancel this customer's ${c.openTicketCount} open tickets first.`,
           ),
         );
-      return json(route, 200, {
+      return json(route, 200, EraseCustomerResponse.parse({
         id: c.id,
         erasedAt: new Date().toISOString(),
-        counts: { phones: 1, devices: 0, tickets: 0, consentEvents: 0 },
-      });
+        counts: { phones: 1, devices: 0, tickets: 0, consentEvents: 0, signaturesDeleted: 0, photosDeleted: 0, photosKept: 0, messagesRedacted: 0, quoteDecisionsRedacted: 0, publicLinksRevoked: 0 },
+      }));
     },
     'GET /api/customers/:id/export': (route, req) =>
       route.fulfill({
@@ -890,7 +924,7 @@ export async function mockSprint2(page: Page, options: FakeOptions): Promise<Fak
             t.numberLabel.toLowerCase().includes(q) ||
             t.customer.displayName.toLowerCase().includes(q),
         )
-        .map(listItem);
+        .map((t) => listItem(withSprint3(world.s3, t)));
       return json(route, 200, {
         items,
         nextCursor: null,
@@ -959,7 +993,7 @@ export async function mockSprint2(page: Page, options: FakeOptions): Promise<Fak
     },
     'GET /api/tickets/:id': (route, req) => {
       const t = findTicket(idOf(req));
-      return t ? json(route, 200, t) : json(route, 404, apiError(404, 'NOT_FOUND', 'Not found'));
+      return t ? json(route, 200, withSprint3(world.s3, t)) : json(route, 404, apiError(404, 'NOT_FOUND', 'Not found'));
     },
     'PATCH /api/tickets/:id': async (route, req) => {
       if (!(await guard(route, req))) return;

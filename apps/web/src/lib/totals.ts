@@ -7,16 +7,11 @@
  */
 import { formatRate, type QuoteTotals } from '@repairos/contracts';
 
-/** `grossSubtotalMinor` arrives with the backend's M1 contract change; optional here until both are merged. */
-export type TotalsView = QuoteTotals & { grossSubtotalMinor?: number };
+export type TotalsView = QuoteTotals;
 
-/**
- * The API's `grossSubtotalMinor`, else the same number from the other totals: Σ gross = Σ (net + discount) for
- * exclusive prices and Σ (total + discount) for inclusive ones (contracts `computeLine`).
- */
+/** The "Subtotal" row: the API's `grossSubtotalMinor` (Σ price × qty before discounts, in the shop's price mode). */
 export function grossSubtotalOf(t: TotalsView): number {
-  if (typeof t.grossSubtotalMinor === 'number') return t.grossSubtotalMinor;
-  return (t.pricesIncludeTax ? t.totalMinor : t.subtotalMinor) + t.discountTotalMinor;
+  return t.grossSubtotalMinor;
 }
 
 export interface TotalsRow {

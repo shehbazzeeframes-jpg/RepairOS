@@ -7,11 +7,10 @@ import { grossSubtotalOf, rowsSum, totalsRows, type TotalsView } from './totals'
 
 type L = LineInput & { rateName: string | null };
 
-/** Totals exactly as the API builds them (contracts engine), without `grossSubtotalMinor` unless asked. */
-function totals(lines: L[], currency: CurrencyCode, pricesIncludeTax: boolean, withGross = false): TotalsView {
+/** Totals exactly as the API builds them (contracts engine). */
+function totals(lines: L[], currency: CurrencyCode, pricesIncludeTax: boolean): TotalsView {
   const computed = lines.map((l) => ({ ...computeLine(l, { currency, pricesIncludeTax }), taxClass: l.taxClass, taxRateName: l.rateName }));
-  const t = { currency, pricesIncludeTax, ...computeTicketTotals(computed) };
-  return withGross ? { ...t, grossSubtotalMinor: computed.reduce((s, c) => s + c.grossMinor, 0) } : t;
+  return { currency, pricesIncludeTax, ...computeTicketTotals(computed) };
 }
 const line = (unitPriceMinor: number, quantity: number, taxClass: TaxClass, rateMilliPct: number, rateName: string | null, extra: Partial<LineInput> = {}): L => ({
   unitPriceMinor,
@@ -81,16 +80,9 @@ describe('totals rows (decision M1)', () => {
     expect(rows.every((r) => r.amountMinor % 100 === 0)).toBe(true);
   });
 
-  it("uses the API's grossSubtotalMinor when sent, and the fallback agrees with it", () => {
-    for (const [lines, cur, incl] of [
-      [[line(12999, 2, 'SERVICES', 20000, 'VAT', { discountMinor: 999 })], 'GBP', true],
-      [[line(4999, 3, 'GOODS', 8250, 'Sales tax', { discountPercentBp: 1500 })], 'USD', false],
-    ] as const) {
-      const withGross = totals([...lines], cur, incl, true);
-      const { grossSubtotalMinor, ...without } = withGross;
-      expect(grossSubtotalOf(without)).toBe(grossSubtotalMinor);
-      expect(grossSubtotalOf({ ...without, grossSubtotalMinor: 1 })).toBe(1);
-    }
+  it("the Subtotal is the API's grossSubtotalMinor (Σ price × qty before discounts)", () => {
+    expect(grossSubtotalOf(US)).toBe(12999 + 1995 * 3 + 1000);
+    expect(grossSubtotalOf(UK)).toBe(12999 + 2400 * 2 + 500);
   });
 
   it('TotalsBlock renders the rows in order on the staff panel and the public page', () => {

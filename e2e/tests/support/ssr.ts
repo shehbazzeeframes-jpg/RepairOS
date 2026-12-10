@@ -4,7 +4,8 @@
  */
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 export const SSR_API_PORT = Number(process.env.E2E_SSR_API_PORT ?? PORT + 1);
-export const SSR_SECRET = 'e2e-internal-ssr-secret';
+/** 32+ characters: `next start` runs with NODE_ENV=production, where the web (like the API) refuses shorter ones. */
+export const SSR_SECRET = 'e2e-internal-ssr-secret-0123456789abcdef';
 const base = `http://127.0.0.1:${SSR_API_PORT}`;
 
 /** The next server-side GET /api/public/s/<token> answers `status` with `body`. */

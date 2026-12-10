@@ -135,7 +135,7 @@ describe('quote display', () => {
     number: 2,
     label: 'Q2',
     state: 'PENDING',
-    totals: { currency: 'GBP', pricesIncludeTax: true, subtotalMinor: 12083, discountTotalMinor: 0, taxTotalMinor: 2416, taxLines: [], totalMinor: 14499, exemptNetMinor: 0, lineCount: 2 },
+    totals: { currency: 'GBP', pricesIncludeTax: true, grossSubtotalMinor: 14499, subtotalMinor: 12083, discountTotalMinor: 0, taxTotalMinor: 2416, taxLines: [], totalMinor: 14499, exemptNetMinor: 0, lineCount: 2 },
     termsVersion: null,
     sentVia: 'WHATSAPP',
     sentAt: T,

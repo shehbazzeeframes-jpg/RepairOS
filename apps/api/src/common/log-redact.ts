@@ -14,12 +14,20 @@ export const REDACTED = '[REDACTED]';
  */
 const TOKEN_PATH =
   /(\/api\/invites\/|\/api\/auth\/reset-password\/|\/invite\/|\/api\/public\/s\/|\/api\/public\/unsubscribe\/|\/api\/webhooks\/twilio\/|(?<![\w-])\/s\/|(?<![\w-])\/u\/)[^/?#\s]+/g;
+/**
+ * Review H2: public status (`/s/`) and unsubscribe (`/u/`) tokens by their shape (22 base64url characters), whatever
+ * precedes them — absolute URLs (`https://app.example/s/<token>`) included.
+ */
+const PUBLIC_TOKEN_SHAPE = /\/(s|u)\/[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/g;
 /** `token=…` in a query string; Sprint 3: `sig=…` of signed file URLs (local storage adapter). */
 const TOKEN_QUERY = /([?&](?:token|resetToken|sig)=)[^&#\s]*/gi;
 
 /** Masks invite/reset tokens in a URL or any free text that may contain one. */
 export function redactSecrets(text: string): string {
-  return text.replace(TOKEN_PATH, `$1${REDACTED}`).replace(TOKEN_QUERY, `$1${REDACTED}`);
+  return text
+    .replace(PUBLIC_TOKEN_SHAPE, `/$1/${REDACTED}`)
+    .replace(TOKEN_PATH, `$1${REDACTED}`)
+    .replace(TOKEN_QUERY, `$1${REDACTED}`);
 }
 
 /** True for request URLs that carry a token in their path (their params/query are dropped from logs). */
@@ -27,8 +35,11 @@ export function isTokenUrl(url: string): boolean {
   return /^\/api\/(invites\/[^/?#]+|auth\/reset-password\/[^/?#]+|public\/(s|unsubscribe)\/[^/?#]+|webhooks\/twilio\/[^/?#]+)/.test(url);
 }
 
-/** Headers never logged: `referer` holds the page URL, which can carry a token. */
-const DROPPED_HEADERS = new Set(['referer', 'referrer']);
+/**
+ * Headers never logged: `referer` holds the page URL, which can carry a token; review H1: the web app's SSR secret
+ * and the client IP it forwards.
+ */
+const DROPPED_HEADERS = new Set(['referer', 'referrer', 'x-repairos-internal', 'x-repairos-client-ip']);
 
 interface SerializedReq {
   url?: string;

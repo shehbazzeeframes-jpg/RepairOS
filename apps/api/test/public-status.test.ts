@@ -204,7 +204,7 @@ describe('quote approval by link (QA2, R8)', () => {
       .type('form')
       .send('decision=DECLINED&reason=Too+expensive')
       .expect(303);
-    expect(form.headers.location).toBe(`${APP_URL}/s/${token}#quote`);
+    expect(form.headers.location).toBe(`/s/${token}#quote`);
     expect(port.decisions.at(-1)).toMatchObject({ decision: 'DECLINED', reason: 'Too expensive' });
 
     const t2 = await checkIn(shop.agent);

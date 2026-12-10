@@ -13,10 +13,12 @@ import {
   ServiceListResponse,
   type IssueCode,
   type ProductSearchResult,
+  type Service,
   type ServiceSearchResult,
   type TicketItemSource,
 } from '@repairos/contracts';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ServiceEditor } from '@/components/settings/PriceListEditors';
 import { apiFetch } from '@/lib/api';
 import { durationText } from '@/lib/quote';
 import { apiPath } from '@/lib/sprint3-queries';
@@ -27,6 +29,48 @@ export interface PickerOption {
   auxiliaryData:
     | { kind: 'SERVICE'; service: ServiceSearchResult }
     | { kind: 'PART'; part: ProductSearchResult };
+}
+
+/** The last menu item for `pricelist.manage`: "Add “q” to your price list" (spec §3.3 empty state). */
+interface AddOption {
+  id: string;
+  label: string;
+  auxiliaryData: { kind: 'ADD'; query: string };
+}
+type MenuOption = PickerOption | AddOption;
+
+export const addToPriceListLabel = (q: string) => `Add “${q.trim()}” to your price list`;
+
+/** Results plus, for price-list managers, the "Add “q”…" item at the end (also when nothing matched). */
+export function withAddOption(results: PickerOption[], q: string, canManage: boolean): MenuOption[] {
+  const query = q.trim();
+  if (!canManage || query.length < 2) return results;
+  return [...results, { id: `add:${query}`, label: addToPriceListLabel(query), auxiliaryData: { kind: 'ADD', query } }];
+}
+
+/** A just-created service as a picker option, so it is added like any other pick. */
+export function optionFromService(s: Service): PickerOption {
+  const service: ServiceSearchResult = {
+    id: s.id,
+    code: s.code,
+    name: s.name,
+    deviceType: s.deviceType,
+    brand: s.brand,
+    model: s.model,
+    issueCode: s.issueCode,
+    priceMinor: s.priceMinor,
+    currency: s.currency,
+    priceIncludesTax: s.priceIncludesTax,
+    taxClass: s.taxClass,
+    durationMinutes: s.durationMinutes,
+    warrantyDays: s.warrantyDays,
+    archivedAt: s.archivedAt,
+    rankGroup: s.model ? 'EXACT_MODEL' : s.brand ? 'BRAND' : s.deviceType ? 'TYPE' : 'ANY',
+    isSuggested: false,
+    appliesToLabel: [s.brand, s.model].filter(Boolean).join(' ') || 'Any device',
+    partCount: s.parts.length,
+  };
+  return { id: `s:${s.id}`, label: s.name, auxiliaryData: { kind: 'SERVICE', service } };
 }
 
 const PICKER_LIMIT = 8;
@@ -89,6 +133,8 @@ export interface ServicePickerProps {
   isDisabled?: boolean;
   modelHint?: string | null;
   width?: number | '100%';
+  /** `pricelist.manage`: offers "Add “q” to your price list" (creates the service, then adds it). */
+  canManagePriceList?: boolean;
 }
 
 export function ServicePicker({
@@ -102,7 +148,9 @@ export function ServicePicker({
   isDisabled,
   modelHint,
   width = 420,
+  canManagePriceList = false,
 }: ServicePickerProps) {
+  const [adding, setAdding] = useState<string | null>(null);
   const issuesKey = issueCodes.join(',');
   const deviceType = device?.type;
   const deviceBrand = device?.brand;
@@ -127,7 +175,7 @@ export function ServicePicker({
           return [];
         }
       },
-      search: async (q: string): Promise<PickerOption[]> => {
+      search: async (q: string): Promise<MenuOption[]> => {
         const query = { q, deviceId: deviceId ?? undefined, limit: PICKER_LIMIT };
         const [services, parts] = await Promise.all([
           apiFetch(apiPath(PRICING_PATHS.services, {}, query), ServiceListResponse).catch(() => ({ items: [] as ServiceSearchResult[] })),
@@ -135,13 +183,14 @@ export function ServicePicker({
             ? apiFetch(apiPath(PRICING_PATHS.products, {}, query), ProductListResponse).catch(() => ({ items: [] as ProductSearchResult[] }))
             : Promise.resolve({ items: [] as ProductSearchResult[] }),
         ]);
-        return mergePickerResults(services.items, parts.items);
+        return withAddOption(mergePickerResults(services.items, parts.items), q, canManagePriceList);
       },
     }),
-    [deviceId, deviceType, deviceBrand, deviceModel, issuesKey, canSeeParts],
+    [deviceId, deviceType, deviceBrand, deviceModel, issuesKey, canSeeParts, canManagePriceList],
   );
   return (
-    <Typeahead<PickerOption>
+    <>
+    <Typeahead<MenuOption>
       label="Add a service or part"
       placeholder={isFull ? '50 items per ticket' : `Search “${modelHint ? `${modelHint} ` : ''}screen”, a part or SKU`}
       startIcon="search"
@@ -156,8 +205,27 @@ export function ServicePicker({
       maxMenuItems={PICKER_LIMIT}
       width={width}
       emptySearchText="Not in your price list. Add a custom line instead."
-      onChange={(item) => item && onPick(item)}
-      renderItem={(item) => <TypeaheadItem item={item} description={optionDescription(item, money)} />}
+      onChange={(item) => {
+        if (!item) return;
+        if (item.auxiliaryData.kind === 'ADD') setAdding(item.auxiliaryData.query);
+        else onPick(item as PickerOption);
+      }}
+      renderItem={(item) =>
+        item.auxiliaryData.kind === 'ADD' ? (
+          <TypeaheadItem item={item} description="Opens the service editor, then adds it here" />
+        ) : (
+          <TypeaheadItem item={item} description={optionDescription(item as PickerOption, money)} />
+        )
+      }
     />
+    {adding !== null ? (
+      <ServiceEditor
+        id={null}
+        initial={{ name: adding, deviceType: deviceType ?? null, brand: deviceBrand ?? null, model: deviceModel ?? null }}
+        onClose={() => setAdding(null)}
+        onCreated={(s) => onPick(optionFromService(s))}
+      />
+    ) : null}
+    </>
   );
 }

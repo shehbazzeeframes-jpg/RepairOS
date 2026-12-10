@@ -328,6 +328,7 @@ export function QuotePanel({
                 deviceId={ticket.device.id}
                 issueCodes={ticket.issues.flatMap((i) => (i.code ? [i.code] : []))}
                 canSeeParts={can('inventory.view')}
+                canManagePriceList={can('pricelist.manage')}
                 money={money}
                 modelHint={ticket.device.model.split(' ').slice(-1)[0]}
                 isFull={isFull}

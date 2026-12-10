@@ -156,3 +156,26 @@ test('pickup signature: a role that cannot read the setting learns REQUIRED from
   await expect(dialog.getByText('The customer must sign first.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Mark collected' })).toBeDisabled();
 });
+
+test('picker: "Add “q” to your price list" creates the service and adds it (pricelist.manage only)', async ({ page }) => {
+  const api = await openTicket(page);
+  const box = page.getByRole('combobox', { name: 'Add a service or part' });
+  await box.fill('Water damage clean');
+  await page.getByRole('option', { name: /Add “Water damage clean” to your price list/ }).click();
+  const editor = page.getByRole('dialog', { name: 'New service' });
+  await expect(editor.getByRole('textbox', { name: 'Name' })).toHaveValue('Water damage clean');
+  await editor.getByRole('textbox', { name: 'Price' }).fill('49');
+  await editor.getByRole('button', { name: 'Save service' }).click();
+  await expect(editor).toHaveCount(0);
+  const created = api.s3.services.find((s) => s.name === 'Water damage clean')!;
+  expect(created.priceMinor).toBe(4900);
+  await expect.poll(() => api.s3.itemWrites.at(-1)?.body).toMatchObject({ item: { kind: 'SERVICE', serviceId: created.id } });
+  await expect(page.getByRole('table', { name: 'Quote items' }).getByText('Water damage clean', { exact: true })).toBeVisible();
+});
+
+test('picker: no "Add to your price list" for front desk', async ({ page }) => {
+  await openTicket(page, undefined, meAs('FRONT_DESK'));
+  await page.getByRole('combobox', { name: 'Add a service or part' }).fill('Water damage clean');
+  await expect(page.getByRole('listbox').or(page.getByText('Not in your price list. Add a custom line instead.')).first()).toBeVisible();
+  await expect(page.getByRole('option', { name: /to your price list/ })).toHaveCount(0);
+});

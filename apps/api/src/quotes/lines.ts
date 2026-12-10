@@ -11,6 +11,7 @@ import {
   lineInputProblem,
   lineLimitProblem,
   type LineAmounts,
+  MAX_LINE_QUANTITY,
   MAX_TICKET_LINES,
   pickLineRate,
   type PriceChangeReason,
@@ -125,10 +126,15 @@ export async function addLines(
           skippedParts.push({ productId: p.id, name: p.name });
           continue;
         }
+        // Review L5: a linked part over the line maximum is an error, never silently capped.
+        const quantity = l.quantity * input.quantity;
+        if (quantity > MAX_LINE_QUANTITY) {
+          throw validationFailed([{ path: ['quantity'], message: `${p.name} would need ${quantity} (more than ${MAX_LINE_QUANTITY}). Use a smaller quantity` }]);
+        }
         children.push({
           productId: p.id,
           name: p.name,
-          quantity: Math.min(999, l.quantity * input.quantity),
+          quantity,
           unitPriceMinor: l.chargeMode === 'INCLUDED' ? 0 : p.priceMinor,
           taxClass: p.taxClass as TaxClass,
           chargeMode: l.chargeMode,

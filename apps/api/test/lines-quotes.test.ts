@@ -162,6 +162,18 @@ describe('lines and totals through the engine (LI1–LI3)', () => {
     expect(revs.items[0]!.totals.grossSubtotalMinor).toBe(15000);
   });
 
+  it('review L5: a linked part that would exceed 999 → 400 on quantity (not silently capped)', async () => {
+    const t = await checkInNew(us.frontDesk.agent);
+    // The service links "Adhesive strip" × 2: 500 × 2 = 1000 > 999.
+    const r = await us.frontDesk.agent.post(`/api/tickets/${t.id}/items`).send({ itemsVersion: 0, item: { kind: 'SERVICE', serviceId: svc.id }, quantity: 500 });
+    expect(r.status).toBe(400);
+    expect(r.body.issues[0]).toMatchObject({ path: ['quantity'], message: expect.stringContaining('Adhesive strip would need 1000') });
+    expect((await items(us.frontDesk.agent, t.id)).items).toHaveLength(0);
+    // 499 × 2 = 998 is fine.
+    const ok = await addItem(us.frontDesk.agent, t.id, { item: { kind: 'SERVICE', serviceId: svc.id }, quantity: 499 });
+    expect(ok.items.find((i) => i.chargeMode === 'INCLUDED')!.quantity).toBe(998);
+  });
+
   it('custom line (B4) for anyone with tickets.edit; flagged on the timeline', async () => {
     const t = await checkInNew(us.frontDesk.agent);
     const r = await addItem(us.tech.agent, t.id, { item: { kind: 'CUSTOM', description: 'Board clean', unitPrice: usd(2500) } });

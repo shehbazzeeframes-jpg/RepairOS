@@ -115,6 +115,12 @@ IP (`WEBHOOK_RATE_LIMIT_MAX`, default 600/min, review L10), sign-in/sign-up/rese
 Redis 7+ is required (startup check, review L6). If Redis is unreachable at request time the limit **fails open** and
 the API logs a warn-level line starting `ALERT rate-limit-fail-open name=<limit>`: alert on it in the log platform.
 
+## SMS allowance until billing exists
+There is no billing yet, so every shop is treated as a **trial** shop: its monthly SMS allowance is `SMS_SEGMENTS_TRIAL`
+(default 50). For demos, `BILLING_ASSUME_PAID=1` treats every shop as paid (`SMS_SEGMENTS_PLAN`, default 300). A
+per-shop override (`shop_messaging_settings.smsMonthlyAllowance`) always wins. Owners get an email when the month's
+allowance reaches 80 % and 100 % (once per month per threshold, `sms_usage_months.warnedAt` / `usedUpAt`).
+
 ## Runtime mode
 The API and worker refuse to start without an explicit `NODE_ENV`. Any value other than `development` or `test` is
 treated as production: `RESEND_API_KEY` and `EMAIL_FROM` are required (the worker also requires `APP_DATABASE_URL`).

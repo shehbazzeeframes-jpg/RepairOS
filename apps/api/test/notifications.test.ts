@@ -601,7 +601,7 @@ describe('Send update (NT2), retry, templates (TM1), settings', () => {
 
   it('settings: defaults per country, optimistic version, API mode needs an active WhatsApp account; assisted account requests', async () => {
     const s = (await us.agent.get('/api/shop/messaging-settings').expect(200)).body as MessagingSettings;
-    expect(s).toMatchObject({ whatsappMode: 'OFF', quietStart: '21:00', quietEnd: '08:00', smsMonthlyAllowance: 300, smsOverflowAllowance: 50 });
+    expect(s).toMatchObject({ whatsappMode: 'OFF', quietStart: '21:00', quietEnd: '08:00', smsMonthlyAllowance: 50, smsOverflowAllowance: 50 }); // trial allowance (no billing yet)
     await us.agent.patch('/api/shop/messaging-settings').send({ version: s.version - 1, autoUpdatesEnabled: false }).expect(409);
     const api = await us.agent.patch('/api/shop/messaging-settings').send({ version: s.version, whatsappMode: 'API' }).expect(409);
     expect(api.body.code).toBe('CHANNEL_NOT_AVAILABLE');

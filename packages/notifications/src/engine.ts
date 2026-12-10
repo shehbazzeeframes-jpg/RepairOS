@@ -26,7 +26,7 @@ import {
   type UsableChannel,
 } from '@repairos/contracts';
 import { escapeHtml } from '@repairos/email';
-import { type PrismaClient, Prisma, type ScopedTx, tenantDb } from '@repairos/db';
+import { afterCommit, type PrismaClient, Prisma, type ScopedTx, tenantDb } from '@repairos/db';
 import { MessagingSendError, toGsmFriendly, type InboundMessageEvent, type MessagingProvider, type StatusUpdateEvent, type WhatsAppTemplateRef } from '@repairos/messaging';
 import type { NotifyConfig } from './config';
 import {
@@ -481,8 +481,45 @@ export class NotificationEngine {
                "updatedAt" = now() AT TIME ZONE 'UTC'
         WHERE "shopId" = ${shop.id} AND "month" = ${month}`;
       await tx.message.update({ where: { id: m.id }, data: { segmentsCharged: charge.fromAllowance, overflowCharged: charge.fromOverflow, usageMonth: month } });
+      await this.usageAlerts(tx, shop, month, (row?.segments ?? 0) + charge.fromAllowance, charge.fromOverflow > 0);
     }
     return charge;
+  }
+
+  /**
+   * Backlog (§6.9): email the shop's owners when the month's SMS allowance reaches 80 % and 100 %, once per month per
+   * threshold (`sms_usage_months.warnedAt` / `usedUpAt`, set under the month's row lock). Sent after the commit,
+   * best effort (a failed email is logged, never undoes the charge).
+   */
+  private async usageAlerts(tx: ScopedTx, shop: ShopCtx, month: string, used: number, overflowUsed: boolean): Promise<void> {
+    const allowance = shop.smsAllowance;
+    if (allowance <= 0) return;
+    const due: (80 | 100)[] = [];
+    if (used >= Math.ceil(allowance * 0.8)) {
+      const n = await tx.$executeRaw`
+        UPDATE "sms_usage_months" SET "warnedAt" = now() AT TIME ZONE 'UTC' WHERE "shopId" = ${shop.id} AND "month" = ${month} AND "warnedAt" IS NULL`;
+      if (n) due.push(80);
+    }
+    if (used >= allowance || overflowUsed) {
+      const n = await tx.$executeRaw`
+        UPDATE "sms_usage_months" SET "usedUpAt" = now() AT TIME ZONE 'UTC' WHERE "shopId" = ${shop.id} AND "month" = ${month} AND "usedUpAt" IS NULL`;
+      if (n) due.push(100);
+    }
+    if (!due.length) return;
+    const owners = await tx.membership.findMany({ where: { role: 'OWNER', status: 'ACTIVE' }, select: { userId: true } });
+    const users = owners.length ? await tx.user.findMany({ where: { id: { in: owners.map((o) => o.userId) } }, select: { email: true, name: true } }) : [];
+    const threshold = due.includes(100) ? 100 : 80; // both at once (a big send): one email, the stronger one
+    const email = smsUsageEmail(shop.name, threshold, allowance, month, this.config.appUrl);
+    await afterCommit(async () => {
+      for (const u of users) {
+        try {
+          await this.deps.providers.email.send({ to: u.email, ...email });
+        } catch (err) {
+          this.deps.logger?.warn({ shopId: shop.id, threshold, err: err instanceof Error ? err.message : String(err) }, 'SMS usage email failed');
+        }
+      }
+      this.deps.logger?.info({ shopId: shop.id, threshold, owners: users.length }, 'SMS usage email sent');
+    });
   }
 
   private async refundSms(tx: ScopedTx, m: MessageRow): Promise<void> {
@@ -1132,6 +1169,19 @@ function numberOf(v: unknown): number | null {
 
 export function providerKind(channel: string): 'TWILIO' | 'RESEND' {
   return channel === 'EMAIL' ? 'RESEND' : 'TWILIO';
+}
+
+/** The owners' SMS usage email (80 % / 100 % of the month's allowance). */
+export function smsUsageEmail(shopName: string, threshold: 80 | 100, allowance: number, month: string, appUrl: string) {
+  const link = `${appUrl}/settings/notifications`;
+  const subject = threshold === 100 ? `${shopName}: this month's SMS allowance is used up` : `${shopName}: 80% of this month's SMS allowance used`;
+  const lead =
+    threshold === 100
+      ? `${shopName} has used all ${allowance} SMS segments included for ${month}. Automatic SMS updates now go by WhatsApp or email where possible; staff can still send SMS by hand from the extra SMS.`
+      : `${shopName} has used 80% of the ${allowance} SMS segments included for ${month}. At 100%, automatic SMS updates switch to WhatsApp or email where possible.`;
+  const text = `${lead}\n\nSee usage: ${link}`;
+  const html = `<p>${escapeHtml(lead)}</p><p><a href="${escapeHtml(link)}">See SMS usage</a></p>`;
+  return { subject, text, html };
 }
 
 /** Email provider error → MessagingSendError with the review M2 retry rules (only pre-send, 429 and 503 retry). */

@@ -83,6 +83,31 @@ Invite links (`/invite/<token>`) and password-reset links (`/reset-password?toke
   months), restrict who can read those logs, and never forward them to third-party log sinks without URL scrubbing.
   Invite tokens expire after 7 days and reset tokens after 1 hour, and both are single-use.
 
+## Client IP (rate limits, quote decisions)
+Per-IP rate limits (auth, public status page, invalid-token guard, unsubscribe, webhooks) and the IP recorded with a
+quote decision use the client IP the API computes:
+
+1. **Server-rendered public page (review H1).** The web server renders `/s/[token]`, so every customer would otherwise
+   arrive from the web server's IP and one attacker could lock everyone out. The web's server-side loader sends the
+   browser's IP in `X-RepairOS-Client-IP` together with `X-RepairOS-Internal: <INTERNAL_SSR_SECRET>`. The API uses the
+   forwarded IP only when the secret matches (constant-time compare) and the value is an IP address; otherwise both
+   headers are ignored. Both headers are dropped from the API logs. `INTERNAL_SSR_SECRET` is required in production and
+   must be the same on both apps (dev/test default `dev-internal-ssr-secret-not-for-production`).
+2. **Everything else:** express `req.ip`, governed by `TRUST_PROXY` (express `trust proxy`): the API walks
+   `X-Forwarded-For` from the right and stops at the first address that is not trusted.
+
+| Host | `TRUST_PROXY` | Why |
+|---|---|---|
+| Local dev (`next dev`/`next start` on the same machine, `/api` rewrite) | `loopback` (default) | Only the local Next proxy may set `X-Forwarded-For` |
+| Single VM behind nginx (web + API on the box, nginx terminates TLS) | `loopback` | nginx and Next both connect from 127.0.0.1; nginx must **set** (not append to) the header: `proxy_set_header X-Forwarded-For $remote_addr;` |
+| Vercel (web) → Railway (API) | `1` | Railway's edge is the single hop in front of the API and appends the connecting address; with 1 hop the API takes the address Railway saw (the Vercel function for `/api` rewrites, which is why the SSR page uses the secret header above). Browser calls that go through the Vercel `/api` rewrite share Vercel egress IPs: keep those limits per user/token where possible |
+
+**Never `true`.** `true` trusts every hop, so `req.ip` becomes the left-most `X-Forwarded-For` entry, which the client
+writes itself: anyone could pick a fresh IP per request and walk around every per-IP limit (or frame another IP). A
+hop count or an address list only trusts what the platform itself appends. A test
+(`apps/api/test/public-client-ip.test.ts`) checks that a spoofed `X-Forwarded-For` from a non-loopback peer is ignored
+with `loopback`.
+
 ## Runtime mode
 The API and worker refuse to start without an explicit `NODE_ENV`. Any value other than `development` or `test` is
 treated as production: `RESEND_API_KEY` and `EMAIL_FROM` are required (the worker also requires `APP_DATABASE_URL`).

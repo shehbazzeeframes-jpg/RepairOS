@@ -7,11 +7,12 @@ import {
 } from '@repairos/contracts';
 import type { Request, Response } from 'express';
 import { Public } from '../auth/auth-context';
+import { clientIp } from '../common/client-ip';
 import { ZodQuery } from '../common/zod';
+import { CONFIG, type AppConfig } from '../config';
 import { PublicService } from './public.service';
 import { WebhooksService } from './webhooks.service';
 
-const ipOf = (req: Request) => req.ip ?? req.socket.remoteAddress ?? 'unknown';
 const isForm = (req: Request) => (req.headers['content-type'] ?? '').toLowerCase().includes('application/x-www-form-urlencoded');
 
 /**
@@ -21,12 +22,20 @@ const isForm = (req: Request) => (req.headers['content-type'] ?? '').toLowerCase
  */
 @Controller('public')
 export class PublicController {
-  constructor(@Inject(PublicService) private readonly svc: PublicService) {}
+  constructor(
+    @Inject(PublicService) private readonly svc: PublicService,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  /** Review H1: the browser's IP forwarded by the web app's server-side loader, else `req.ip`. */
+  private ipOf(req: Request): string {
+    return clientIp(req, this.config.internalSsrSecret);
+  }
 
   @Public()
   @Get('s/:token')
   page(@Param('token') token: string, @ZodQuery(PublicStatusQuery) q: PublicStatusQuery, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<PublicStatusPage> {
-    return this.svc.page(token, q, ipOf(req), res);
+    return this.svc.page(token, q, this.ipOf(req), res);
   }
 
   /** JSON → 200; no-JS form POST → 303 to the page's quote section. */
@@ -44,7 +53,7 @@ export class PublicController {
   ): Promise<PublicDecisionResponse | undefined> {
     this.svc.assertSameOrigin(origin, secFetchSite);
     const form = isForm(req);
-    const result = await this.svc.decide(token, revisionId, body, form, { ip: ipOf(req), userAgent: req.headers['user-agent'] ?? null }, res);
+    const result = await this.svc.decide(token, revisionId, body, form, { ip: this.ipOf(req), userAgent: req.headers['user-agent'] ?? null }, res);
     if (form) {
       res.redirect(303, this.svc.publicPageUrl(token));
       return undefined;
@@ -55,7 +64,7 @@ export class PublicController {
   @Public()
   @Get('unsubscribe/:token')
   unsubscribeInfo(@Param('token') token: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<UnsubscribeInfo> {
-    return this.svc.unsubscribe(token, ipOf(req), res, false);
+    return this.svc.unsubscribe(token, this.ipOf(req), res, false);
   }
 
   /** RFC 8058 one-click: body `List-Unsubscribe=One-Click` (or empty). */
@@ -65,7 +74,7 @@ export class PublicController {
   unsubscribe(@Param('token') token: string, @Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<UnsubscribeInfo> {
     // Any POST unsubscribes (one-click clients send `List-Unsubscribe=One-Click`; the web page sends nothing).
     void body;
-    return this.svc.unsubscribe(token, ipOf(req), res, true);
+    return this.svc.unsubscribe(token, this.ipOf(req), res, true);
   }
 }
 

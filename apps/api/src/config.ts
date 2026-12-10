@@ -68,6 +68,11 @@ export interface AppConfig {
   storage: StorageConfig;
   /** Sprint 3 (SEC2.3): photo/signature/logo uploads per user per window. Default 60 per 10 minutes. */
   uploadRateLimit: { max: number; windowSeconds: number };
+  /**
+   * Review H1: shared secret of the web app's server-side loader (INTERNAL_SSR_SECRET). Only a request carrying it in
+   * `X-RepairOS-Internal` may name the client IP in `X-RepairOS-Client-IP`. Required outside development/test.
+   */
+  internalSsrSecret: string;
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -132,6 +137,18 @@ export function loadFieldEncryption(raw: string | undefined, nodeEnv: string): F
 
 const WEAK_SECRETS = new Set(['change-me', 'changeme', 'secret', 'password']);
 
+/** Development/test default of INTERNAL_SSR_SECRET (the web app uses the same default). Refused in production. */
+export const DEV_INTERNAL_SSR_SECRET = 'dev-internal-ssr-secret-not-for-production';
+
+export function loadInternalSsrSecret(raw: string | undefined, nodeEnv: string): string {
+  const v = raw?.trim();
+  if (isDevNodeEnv(nodeEnv)) return v || DEV_INTERNAL_SSR_SECRET;
+  if (!v || v === DEV_INTERNAL_SSR_SECRET || WEAK_SECRETS.has(v) || v.length < 32) {
+    throw new Error('INTERNAL_SSR_SECRET must be set to at least 32 random characters in production (openssl rand -base64 32; the web app needs the same value)');
+  }
+  return v;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // M2: no default. A missing NODE_ENV used to mean "development" (dev outbox on, file outbox allowed).
   const nodeEnv = requireNodeEnv(env);
@@ -166,6 +183,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimitPrefix: env.RATE_LIMIT_PREFIX?.trim() || 'rl',
     storage: loadApiStorageConfig(env, (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')),
     uploadRateLimit: { max: positiveInt(env.UPLOAD_RATE_LIMIT_MAX, UPLOAD_RATE_LIMIT.max), windowSeconds: UPLOAD_RATE_LIMIT.windowSeconds },
+    internalSsrSecret: loadInternalSsrSecret(env.INTERNAL_SSR_SECRET, nodeEnv),
   };
 }
 

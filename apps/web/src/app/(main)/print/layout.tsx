@@ -1,6 +1,6 @@
 'use client';
 
-import { Layout } from '@astryxdesign/core/Layout';
+import { Layout, LayoutContent } from '@astryxdesign/core/Layout';
 import type { ReactNode } from 'react';
 import { ErrorState } from '@/components/ErrorState';
 import { FullPageLoader } from '@/components/FullPageLoader';
@@ -14,7 +14,8 @@ export default function PrintLayout({ children }: { children: ReactNode }) {
   if (gate.status === 'loading' || !gate.me?.activeShop) return <FullPageLoader />;
   return (
     <SessionProvider value={{ me: gate.me, shop: gate.me.activeShop }}>
-      <Layout height="auto">{children}</Layout>
+      {/* No app shell here, so the page supplies its own main landmark (axe: landmark-one-main, region). */}
+      <Layout height="auto" content={<LayoutContent role="main" label="Print preview">{children}</LayoutContent>} />
     </SessionProvider>
   );
 }

@@ -35,11 +35,12 @@ Prerequisites: local Postgres and Redis, Chromium from `PLAYWRIGHT_BROWSERS_PATH
    NODE_ENV=development  DEV_OUTBOX=1  TRUST_PROXY=loopback   (keep the real FIELD_ENCRYPTION_KEY)
    MESSAGING_SMS_PROVIDER=outbox  MESSAGING_WHATSAPP_PROVIDER=outbox
    STORAGE_PROVIDER=local  STORAGE_LOCAL_DIR=<worktree>/.storage  STORAGE_SIGNING_SECRET=<any 32+ chars>
-   AUTH_RATE_LIMIT_MAX=1000  SHOP_CREATE_PER_HOUR=500  SHOP_OWNED_LIMIT=50  INVITE_PREVIEW_RATE_LIMIT=2000
+   AUTH_RATE_LIMIT_MAX=1000  SHOP_CREATE_PER_HOUR=500  INVITE_PREVIEW_RATE_LIMIT=2000
    PASSWORD_RESET_PER_EMAIL_HOUR=50  UPLOAD_RATE_LIMIT_MAX=1000  RATE_LIMIT_PREFIX=rl-s3qa
    NOTIFICATION_GRACE_SECONDS=5   BILLING_ASSUME_PAID=1
    INTERNAL_SSR_SECRET=<32+ random characters, the same value for the API and the web server>
    ```
+   Do NOT set `SHOP_OWNED_LIMIT`: CAP-01 checks the real limit of 3.
    `NOTIFICATION_GRACE_SECONDS=5` (development/test only) shortens the automatic-message grace delay so NT-01 doesn't wait a minute. `BILLING_ASSUME_PAID=1` gives every shop the plan SMS allowance: without it new shops get the 50-segment trial allowance, which breaks the quota tests (NT-04 sets its own lower allowance). `INTERNAL_SSR_SECRET` (review H1) lets the web server's public-page load pass the browser's IP to the API; the web runs `next start` (NODE_ENV=production), where it refuses a missing or short secret and then sends no client IP.
    `STORAGE_SIGNING_SECRET` must be fixed (not random per process): PH-06 signs an expired URL with it to prove the expiry check, and signed URLs must survive an API restart. `TRUST_PROXY=loopback` makes the API take the client IP from `X-Forwarded-For` behind the Next proxy, which PS-02 uses to keep the per-IP limiters apart.
    Then `pnpm install && pnpm turbo run build --filter='./packages/*' && pnpm db:migrate && pnpm db:seed` (the notifications seed needs the built packages).
@@ -235,3 +236,18 @@ The first full run had 6 Sprint 1–2 failures (+2 not run after CAP-01 in its s
 - **Check-in UI with Photos and Signature sections** (the API paths are covered; the 60-second hallway test needs people; Sprint 2's CI-01/CI-02 keyboard timings re-ran in the full suite).
 - **Stale-tab banner for Sprint 3 writes** (BK4): Sprint 2's SS-02 two-tab test re-ran; uploads/sends from a stale tab were not.
 - **Real printers / Safari / iPad**: print HTML and `@page` sizes checked in Chromium only.
+
+## Retest after the fix round (2026-12-10, main 1290887 + this commit)
+
+Full real-stack suite (Sprints 1–3), fresh reset, settings as in "How to run": **182 tests, 181 passed** on the clean run. The one failure, A11Y-S3, was investigated and fixed:
+
+| Finding | Cause | Fix |
+|---|---|---|
+| CAP-01 failed on the first run | The how-to still listed `SHOP_OWNED_LIMIT=50`, which disables the cap the test checks | Removed from the how-to; passes |
+| A11Y-S3 timed out after 5 minutes | The print preview iframe is now sandboxed without scripts (review L9). @axe-core/playwright injects into every frame regardless of axe's `iframes` option, and a script-less sandboxed frame never answers | The test removes the printout iframe before checking the two print pages (the printed document is checked by `@repairos/print`'s own tests) |
+| A11Y-S3 then found `landmark-one-main` and `region` on the two print pages | The print layout has no app shell, so the page had no `main` landmark (a real, minor product bug hidden by the timeout) | `app/(main)/print/layout.tsx` wraps the page in `LayoutContent role="main"`; A11Y-S3 and the printing spec (27) pass, 12/12 |
+
+| Bug | Status |
+|---|---|
+| BUG-01 receipt missing title wording, terms version, QR, "Quote to follow" | **Fixed** (PR-01b passes) |
+| BUG-02 label missing the Urgent marker | **Fixed** (PR-02b passes; screenshot `pr-02b-label-urgent.png`) |

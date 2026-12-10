@@ -13,6 +13,8 @@ interface Target {
   url: string;
   ready: (p: Page) => Promise<void>;
   open?: (p: Page) => Promise<void>;
+  /** The page embeds a sandboxed, script-less iframe (print preview): check the page, not the frame. */
+  noFrames?: boolean;
 }
 
 let ids: { ticket: string; token: string; unsub: string | null; email: string };
@@ -126,8 +128,8 @@ function targets(): Target[] {
         await p.waitForTimeout(400);
       },
     },
-    { name: 'print-receipt', url: `/print/tickets/${ids.ticket}/intake_receipt?format=FULL_PAGE`, ready: h1(/Intake receipt/) },
-    { name: 'print-label', url: `/print/tickets/${ids.ticket}/device_label`, ready: h1(/label/i) },
+    { name: 'print-receipt', url: `/print/tickets/${ids.ticket}/intake_receipt?format=FULL_PAGE`, ready: h1(/Intake receipt/), noFrames: true },
+    { name: 'print-label', url: `/print/tickets/${ids.ticket}/device_label`, ready: h1(/label/i), noFrames: true },
     { name: 'checkin-s3', url: '/tickets/new', ready: h1() },
   ];
 }
@@ -148,7 +150,7 @@ test('A11Y-S3 axe on every Sprint 3 staff page and dialog (owner, 1440)', async 
       failures.push(`${t.name}: could not open (${(e as Error).message.split('\n')[0]})`);
       continue;
     }
-    const v = await axe(page);
+    const v = await axe(page, [], { frames: !t.noFrames });
     if (v.length) failures.push(`${t.name}: ${v.join(' | ')}`);
   }
   test.info().annotations.push({ type: 'axe', description: failures.join('\n') || 'none' });

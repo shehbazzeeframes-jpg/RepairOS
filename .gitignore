@@ -14,3 +14,4 @@ test-results/
 .outbox/
 .storage/
 dump.rdb
+.storage-qa/

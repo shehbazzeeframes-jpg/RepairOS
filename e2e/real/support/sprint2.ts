@@ -48,9 +48,19 @@ export async function ok(
   return r.body;
 }
 
-export async function axe(page: Page, exclude: string[] = []) {
+/**
+ * `frames: false` removes child iframes before checking. Use it for pages whose iframe is sandboxed without
+ * scripts (the print preview): @axe-core/playwright injects into every frame regardless of axe's `iframes`
+ * option, and a script-less sandboxed frame never answers, so `analyze()` hangs until the test times out.
+ * The printed document in that frame is not app UI (it is checked by the print package's own tests).
+ */
+export async function axe(page: Page, exclude: string[] = [], opts: { frames?: boolean } = {}) {
   let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
   for (const e of exclude) builder = builder.exclude(e);
+  if (opts.frames === false) {
+    await page.evaluate(() => document.querySelectorAll('iframe').forEach((f) => f.remove()));
+    builder = builder.options({ iframes: false });
+  }
   const result = await builder.analyze();
   return result.violations.map(
     (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,

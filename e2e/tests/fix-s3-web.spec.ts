@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ChangeTicketStatusInput, TaxSettings } from '@repairos/contracts';
+import { ChangeTicketStatusInput, TaxSettings, TemplatePreviewInput } from '@repairos/contracts';
 import { SHOP_SETTINGS, TAX_RATES, meAs } from './support/fixtures';
 import { ME_WITH_SHOP, toast } from './support/mock-api';
 import { ST, mockSprint2, ref, statusList, type FakeApi } from './support/sprint2';
@@ -211,4 +211,18 @@ test('price list: turning off "Prices include tax" warns that prices are not rec
   await page.reload();
   await expect(page.getByRole('table', { name: 'Services' })).toBeVisible();
   await expect(page.getByText(notice)).toHaveCount(0);
+});
+
+test('template editor: "Preview with ticket" renders the preview with a real ticket', async ({ page }) => {
+  const api = await mockSprint2(page, { me: ME_WITH_SHOP, handlers: { 'GET /api/shop/tax-rates': (route) => route.fulfill({ status: 200, json: TAX_RATES }) } });
+  await page.goto('/settings/notifications?tab=templates');
+  await page.getByRole('listitem').filter({ hasText: 'Quote ready' }).first().click();
+  const picker = page.getByRole('combobox', { name: 'Preview with ticket' });
+  await expect(page.getByText('Showing the sample ticket')).toBeVisible();
+  await picker.fill('1042');
+  await page.getByRole('option', { name: /T-1042/ }).click();
+  await expect
+    .poll(() => api.state.calls.filter((c) => c.path === '/api/notification-templates/preview').at(-1)?.body)
+    .toMatchObject({ key: 'quote_ready', channel: 'SMS', ticketId: 'tkt_1042' });
+  expect(TemplatePreviewInput.safeParse(api.state.calls.filter((c) => c.path === '/api/notification-templates/preview').at(-1)?.body).success).toBe(true);
 });

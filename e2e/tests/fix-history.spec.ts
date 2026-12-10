@@ -65,3 +65,25 @@ test('flake: Clear filters is not undone by a pending search commit', async ({ p
   await page.waitForTimeout(600);
   await expect(page).toHaveURL(/\/customers$/);
 });
+
+test('BUG-03 race: a search commit made while the previous push is still rendering keeps the list entry', async ({ page }) => {
+  test.setTimeout(90_000); // the CPU is throttled 40×
+  await mockSprint2(page, { me: ME_WITH_SHOP });
+  await page.goto('/tickets');
+  const search = page.getByRole('searchbox', { name: 'Search tickets' });
+  await expect(search).toBeVisible();
+  // A slow device: the soft navigation of the first commit (a push) is still rendering when the
+  // next commit comes. That second commit used to be a replace, which superseded the push, so the
+  // list's own history entry was overwritten and Back left the page (the flaky test above).
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 40 });
+  for (const ch of 'sarah') {
+    await search.press(ch);
+    await page.waitForTimeout(300); // > the 250 ms debounce: every key commits
+  }
+  await expect(page).toHaveURL(/q=sarah/, { timeout: 60_000 });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/tickets$/);
+  await expect(search).toHaveValue('');
+});

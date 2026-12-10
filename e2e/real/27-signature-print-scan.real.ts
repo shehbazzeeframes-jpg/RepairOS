@@ -234,7 +234,6 @@ test('PR-01b receipt content per PR1.3: title "– not an invoice" (US wording),
 });
 
 test('PR-02b device label shows the Urgent marker for urgent tickets (PR2.1)', async ({ page }) => {
-  test.fail(true, 'BUG-02 device label has no Urgent marker (labelInput drops priority)');
   const s = await freshShop('US', 'PR2b');
   const t = await checkIn(s.owner.ctx, { priority: 'URGENT' });
   expect((await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}`)).priority).toBe('URGENT');
@@ -242,6 +241,7 @@ test('PR-02b device label shows the Urgent marker for urgent tickets (PR2.1)', a
   await stubPrint(page);
   await page.goto(`/print/tickets/${t.id}/device_label`);
   const html = await printHtml(page);
-  await page.screenshot({ path: shot3('bug-02-label-urgent-ticket-no-marker'), fullPage: true });
+  await page.screenshot({ path: shot3('pr-02b-label-urgent'), fullPage: true });
+  // BUG-02 fixed: the label prints URGENT next to the ticket number.
   expect(html.slice(html.indexOf('<body'))).toMatch(/Urgent/i);
 });

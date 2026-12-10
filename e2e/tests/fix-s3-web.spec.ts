@@ -76,3 +76,15 @@ test('BUG-01: the intake receipt says "not a VAT invoice", prints the terms vers
   expect(doc).toContain('Quote to follow');
   await expect(frame.contentFrame().getByRole('img', { name: /^QR code: https:\/\/app\.test\/s\// })).toBeVisible();
 });
+
+test('BUG-02: the device label of an urgent ticket shows URGENT', async ({ page, context }) => {
+  await context.addInitScript(() => {
+    window.print = () => undefined;
+  });
+  const api = await mockSprint2(page, { me: ME_WITH_SHOP });
+  const t = api.tickets.find((x) => x.id === 'tkt_1042')!;
+  api.tickets[api.tickets.indexOf(t)] = { ...t, priority: 'URGENT' };
+  await page.goto('/print/tickets/tkt_1042/device_label');
+  const frame = page.locator('iframe[title="Device label preview"]');
+  await expect(frame.contentFrame().getByText('URGENT', { exact: true })).toBeVisible();
+});

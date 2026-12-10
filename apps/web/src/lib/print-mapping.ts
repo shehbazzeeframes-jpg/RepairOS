@@ -156,6 +156,7 @@ export function labelInput(d: DeviceLabelData): DeviceLabelInput {
     customerName: d.customerShortName,
     deviceName: d.deviceLabel,
     dueAt: d.ticket.dueAt,
+    priority: d.ticket.priority === 'URGENT' ? 'Urgent' : null,
   };
 }
 

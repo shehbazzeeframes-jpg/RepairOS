@@ -155,6 +155,17 @@ describe('PR1.3 receipt content (BUG-01)', () => {
   });
 });
 
+describe('device label (BUG-02)', () => {
+  it('an Urgent marker for urgent tickets, nothing otherwise', () => {
+    for (const s of SAMPLE_LABELS) {
+      const urgent = renderDeviceLabel({ ...s.input, priority: 'Urgent' }, { size: s.size });
+      expect(urgent).toContain('<span class="urgent">URGENT</span>');
+      const normal = renderDeviceLabel({ ...s.input, priority: null }, { size: s.size });
+      expect(normal.slice(normal.indexOf('<body'))).not.toMatch(/urgent/i);
+    }
+  });
+});
+
 describe('escaping (all user text stays text)', () => {
   const evil = '<script>alert("x")</script><img src=x onerror=alert(1)>';
   const hostile: IntakeReceiptInput = {

@@ -18,6 +18,7 @@ const LABEL_CSS: Record<LabelSize, string> = {
 .cust{font-weight:700}
 .issue,.shop{display:none}
 .pin{font-size:5.6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .6mm;margin-left:1mm;vertical-align:.3mm}
+.urgent{font-size:6pt;font-weight:800;background:#000;color:#fff;border-radius:.6mm;padding:0 .7mm;margin-left:1mm;vertical-align:.3mm;letter-spacing:.04em}
 `,
   '57x32mm': `
 .label{width:57mm;height:32mm;padding:1.6mm 2.6mm 1.3mm;display:flex;flex-direction:column;overflow:hidden}
@@ -29,6 +30,7 @@ const LABEL_CSS: Record<LabelSize, string> = {
 .cust{font-weight:700}
 .shop{font-size:5.8pt;margin-top:auto;color:#000;text-transform:uppercase;letter-spacing:.05em}
 .pin{font-size:6pt;font-weight:800;border:.6pt solid #000;border-radius:.6mm;padding:0 .7mm;margin-left:1mm;vertical-align:.3mm}
+.urgent{font-size:6.6pt;font-weight:800;background:#000;color:#fff;border-radius:.6mm;padding:0 .8mm;margin-left:1mm;vertical-align:.3mm;letter-spacing:.04em}
 `,
 };
 
@@ -43,9 +45,11 @@ export function renderDeviceLabel(input: DeviceLabelInput, options: { size: Labe
   const { locale, timeZone } = input.shop;
   const due = input.dueAt ? `Due ${formatShortDate(input.dueAt, locale, timeZone)}` : input.createdAt ? `In ${formatShortDate(input.createdAt, locale, timeZone)}` : '';
   const pin = input.passcodeOnFile ? '<span class="pin">PIN</span>' : '';
+  // PR2.1: technicians pick urgent devices off the shelf by this marker (inverted so it stands out).
+  const urgent = input.priority === 'Urgent' ? '<span class="urgent">URGENT</span>' : '';
   const customer = [input.customerName, input.customerPhone].filter((v) => typeof v === 'string' && v.trim() !== '').map((v) => e(v)).join(' · ');
   const body = `<div class="label">
-<div class="top"><span class="no">#${e(input.ticketNumber)}${pin}</span><span class="due">${e(due)}</span></div>
+<div class="top"><span class="no">#${e(input.ticketNumber)}${urgent}${pin}</span><span class="due">${e(due)}</span></div>
 <div class="bc">${code128(input.ticketNumber, BARCODE[options.size]).html}</div>
 <div class="line cust">${customer}</div>
 <div class="line dev">${e(input.deviceName)}</div>

@@ -1,4 +1,5 @@
 import {
+  DeviceLabelData,
   GlobalSearchResponse,
   IntakeReceiptData,
   PublicStatusPage,
@@ -8,7 +9,7 @@ import {
   computeLine,
   type AttachmentListResponse,
 } from '@repairos/contracts';
-import { renderIntakeReceipt } from '@repairos/print';
+import { renderDeviceLabel, renderIntakeReceipt } from '@repairos/print';
 import { describe, expect, it } from 'vitest';
 import { photoTile, photosOf, signedUrlsExpiring, withVisibility } from './attachments';
 import { buildCreateTicketInput, checkInProblems, checkInQuoteSummary, emptyCheckIn, isWorthDrafting } from './check-in';
@@ -17,6 +18,7 @@ import { uploadErrorFor } from './photo-transport';
 import {
   checklistFor,
   labelFormatFor,
+  labelInput,
   passcodeState,
   quoteFor,
   receiptFormatFor,
@@ -295,6 +297,20 @@ describe('print mapping (PrintData → @repairos/print)', () => {
     expect(html).toContain('Terms and conditions (version 1)');
     expect(html).toContain('data-qr-value="https://app.example/s/abc"');
     expect(html).toContain('Quote to follow');
+  });
+  it('BUG-02: the device label carries the Urgent priority', () => {
+    const label = DeviceLabelData.parse({
+      document: 'device_label',
+      generatedAt: T,
+      labelSize: '57x32',
+      shop: { name: 'Fix It Phones', locale: 'en-GB', timezone: 'Europe/London' },
+      ticket: { id: 't1', numberLabel: 'T-1042', barcodeValue: 'T-1042', dueAt: T, dueHasTime: false, priority: 'URGENT' },
+      customerShortName: 'Ali K.',
+      deviceLabel: 'Apple iPhone 13',
+    });
+    expect(labelInput(label).priority).toBe('Urgent');
+    expect(labelInput({ ...label, ticket: { ...label.ticket, priority: 'NORMAL' } }).priority).toBeNull();
+    expect(renderDeviceLabel(labelInput(label), { size: '57x32mm' })).toContain('URGENT');
   });
   it('format: asked, then remembered, then the shop default; thermal length', () => {
     expect(receiptFormatFor('A4', null, data.settings)).toBe('A4');

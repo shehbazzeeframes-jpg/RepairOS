@@ -240,6 +240,7 @@ export const SAMPLE_LABELS: { id: string; size: LabelSize; input: DeviceLabelInp
       issue: 'Screen cracked, green lines · charging port loose',
       dueAt: '2026-12-10T12:00:00Z',
       passcodeOnFile: true,
+      priority: 'Urgent',
     },
   },
 ];

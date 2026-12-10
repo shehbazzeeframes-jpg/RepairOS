@@ -14,6 +14,7 @@ import { PriceListCsvService } from './catalog/price-list-csv.service';
 import { CUSTOMER_MESSAGING_DATA, CustomerFilesService, NoCustomerMessagingData } from './customers/customer-files.service';
 import { LocalFilesController } from './files/local-files.controller';
 import { RedisService } from './files/redis.service';
+import { UploadLimiter } from './files/upload-limits';
 import { FileStorageService } from './files/storage.service';
 import { PrintSettingsController, TicketPrintController } from './print/print.controller';
 import { PrintService } from './print/print.service';
@@ -36,6 +37,7 @@ export const SPRINT3A_CONTROLLERS: Type[] = [
 export const SPRINT3A_PROVIDERS: Provider[] = [
   FileStorageService,
   RedisService,
+  UploadLimiter,
   CatalogService,
   PriceListCsvService,
   AttachmentsService,

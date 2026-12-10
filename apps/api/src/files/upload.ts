@@ -1,4 +1,4 @@
-import { type CallHandler, type ExecutionContext, Injectable, type NestInterceptor, mixin, type Type } from '@nestjs/common';
+import { type CallHandler, type ExecutionContext, Inject, Injectable, type NestInterceptor, mixin, type Type } from '@nestjs/common';
 import {
   IMAGE_DECODE_TIMEOUT_MS,
   IMAGE_MAX_MEGAPIXELS,
@@ -15,8 +15,16 @@ import {
 import { detectImageType, ImageRejectedError, processImage } from '@repairos/storage';
 import type { Request, Response } from 'express';
 import multer from 'multer';
+import { finalize } from 'rxjs';
 import sharp from 'sharp';
+import type { AuthedRequest } from '../auth/auth-context';
 import { ApiException, apiError, validationFailed } from '../common/errors';
+import { imageProcessing, SHARP_THREADS, UploadLimiter } from './upload-limits';
+
+// Review M7: bounded libvips threads per pipeline (pipelines themselves are limited by `imageProcessing`).
+sharp.concurrency(SHARP_THREADS);
+/** sharp's own per-pipeline time limit (seconds), on top of the decode timeout race. */
+const SHARP_TIMEOUT_SECONDS = Math.ceil(IMAGE_DECODE_TIMEOUT_MS / 1000);
 
 /** One uploaded file, in memory (never written to disk as uploaded). */
 export interface UploadedFileBuffer {
@@ -30,25 +38,39 @@ export type UploadRequest = Request & { file?: { buffer: Buffer; size: number };
  * Multipart parsing for ONE `file` field (+ small text fields), in memory, with a byte limit: over it → 413
  * FILE_TOO_LARGE before the rest of the body is read. Runs after the guards (permission and X-Shop-Id checks), so a
  * stale tab fails before any bytes are processed or stored.
+ *
+ * Review M7: with `limitUser` (photos, signatures, staged uploads, logos) the per-user upload rate limit and the
+ * per-user in-flight limit are checked BEFORE multer reads the body (429), and the in-flight slot is held until the
+ * response is sent.
  */
-export function UploadInterceptor(maxBytes: number): Type<NestInterceptor> {
+export function UploadInterceptor(maxBytes: number, opts: { limitUser?: boolean } = {}): Type<NestInterceptor> {
+  const limitUser = opts.limitUser ?? true;
   @Injectable()
   class Interceptor implements NestInterceptor {
+    constructor(@Inject(UploadLimiter) private readonly limiter: UploadLimiter) {}
+
     async intercept(ctx: ExecutionContext, next: CallHandler) {
       const req = ctx.switchToHttp().getRequest<Request>();
       const res = ctx.switchToHttp().getResponse<Response>();
+      const userId = (req as AuthedRequest).auth?.user.id;
+      const release = limitUser && userId ? await this.limiter.acquire(userId) : () => undefined;
       const parse = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes, files: 1, fields: 12, fieldSize: 2000, parts: 16 } }).single(
         UPLOAD_FILE_FIELD,
       );
-      await new Promise<void>((resolve, reject) => {
-        parse(req, res, (err?: unknown) => {
-          if (!err) return resolve();
-          const code = (err as { code?: string }).code;
-          if (code === 'LIMIT_FILE_SIZE') return reject(apiError('FILE_TOO_LARGE', { maxMb: String(Math.round(maxBytes / 1024 / 102.4) / 10) }));
-          reject(validationFailed([{ path: [UPLOAD_FILE_FIELD], message: 'Send one file as multipart/form-data field "file"' }]));
+      try {
+        await new Promise<void>((resolve, reject) => {
+          parse(req, res, (err?: unknown) => {
+            if (!err) return resolve();
+            const code = (err as { code?: string }).code;
+            if (code === 'LIMIT_FILE_SIZE') return reject(apiError('FILE_TOO_LARGE', { maxMb: String(Math.round(maxBytes / 1024 / 102.4) / 10) }));
+            reject(validationFailed([{ path: [UPLOAD_FILE_FIELD], message: 'Send one file as multipart/form-data field "file"' }]));
+          });
         });
-      });
-      return next.handle();
+      } catch (err) {
+        release();
+        throw err;
+      }
+      return next.handle().pipe(finalize(release));
     }
   }
   return mixin(Interceptor);
@@ -120,6 +142,10 @@ const sha = async (b: Buffer) => (await import('node:crypto')).createHash('sha25
  * (auto-rotated, ALL metadata incl. GPS stripped by `processImage`), 400 px thumbnail, ≤ 50 MP, decode ≤ 10 s.
  */
 export async function processPhoto(input: Buffer, maxBytes: number): Promise<ProcessedPhoto> {
+  return imageProcessing.run(() => processPhotoNow(input, maxBytes));
+}
+
+async function processPhotoNow(input: Buffer, maxBytes: number): Promise<ProcessedPhoto> {
   try {
     const p = await withDecodeTimeout(
       processImage(input, {
@@ -129,6 +155,7 @@ export async function processPhoto(input: Buffer, maxBytes: number): Promise<Pro
         thumbnailSize: PHOTO_THUMB_EDGE_PX,
         format: 'jpeg',
         quality: PHOTO_JPEG_QUALITY,
+        timeoutSeconds: SHARP_TIMEOUT_SECONDS,
       }),
     );
     const conv = (v: typeof p.image): ProcessedFile => ({
@@ -151,6 +178,10 @@ export async function processPhoto(input: Buffer, maxBytes: number): Promise<Pro
  * with no metadata. Blank or oversized → 400 VALIDATION_FAILED.
  */
 export async function processSignature(input: Buffer): Promise<ProcessedFile> {
+  return imageProcessing.run(() => processSignatureNow(input));
+}
+
+async function processSignatureNow(input: Buffer): Promise<ProcessedFile> {
   if (input.length > SIGNATURE_MAX_BYTES) throw apiError('FILE_TOO_LARGE', { maxMb: '0.2' });
   if (detectImageType(input) !== 'png') throw apiError('UNSUPPORTED_FILE_TYPE', undefined, 'A signature must be a PNG image.');
   try {
@@ -159,7 +190,7 @@ export async function processSignature(input: Buffer): Promise<ProcessedFile> {
     if (meta.width > SIGNATURE_MAX_WIDTH_PX || meta.height > SIGNATURE_MAX_HEIGHT_PX) {
       throw validationFailed([{ path: ['file'], message: `Use a signature of at most ${SIGNATURE_MAX_WIDTH_PX}×${SIGNATURE_MAX_HEIGHT_PX} pixels` }]);
     }
-    const flat = sharp(input).flatten({ background: '#ffffff' });
+    const flat = sharp(input).flatten({ background: '#ffffff' }).timeout({ seconds: SHARP_TIMEOUT_SECONDS });
     const { data: grey, info } = await flat.clone().greyscale().raw().toBuffer({ resolveWithObject: true });
     let ink = 0;
     for (let i = 0; i < grey.length; i += info.channels) if (grey[i]! < 160) ink++;
@@ -176,6 +207,10 @@ export async function processSignature(input: Buffer): Promise<ProcessedFile> {
 
 /** PR4.1: PNG/JPEG/WebP ≤ 2 MB (never SVG), re-encoded PNG ≤ 1024 px with PH4 rules (metadata stripped). */
 export async function processLogo(input: Buffer, maxBytes: number): Promise<ProcessedFile> {
+  return imageProcessing.run(() => processLogoNow(input, maxBytes));
+}
+
+async function processLogoNow(input: Buffer, maxBytes: number): Promise<ProcessedFile> {
   if (input.length > maxBytes) throw apiError('FILE_TOO_LARGE', { maxMb: String(maxBytes / 1024 / 1024) });
   const type = detectImageType(input);
   if (type === 'heic') throw apiError('HEIC_UNSUPPORTED');
@@ -188,6 +223,7 @@ export async function processLogo(input: Buffer, maxBytes: number): Promise<Proc
       .resize({ width: LOGO_MAX_EDGE_PX, height: LOGO_MAX_EDGE_PX, fit: 'inside', withoutEnlargement: true })
       .toColourspace('srgb')
       .png({ compressionLevel: 9 })
+      .timeout({ seconds: SHARP_TIMEOUT_SECONDS })
       .toBuffer({ resolveWithObject: true });
     return { data: out.data, contentType: 'image/png', ext: 'png', width: out.info.width, height: out.info.height, bytes: out.data.length, sha256: await sha(out.data) };
   } catch (err) {

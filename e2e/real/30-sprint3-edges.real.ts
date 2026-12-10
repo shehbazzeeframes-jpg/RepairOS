@@ -22,7 +22,7 @@ import {
 
 const tokenOf = (url: string) => /\/s\/([A-Za-z0-9_-]{22})/.exec(url)![1]!;
 
-test('EDGE-01 totals identical on the ticket, receipt print-data and public page (UK inclusive: no subtotal on public, "Includes VAT")', async ({ browser }) => {
+test('EDGE-01 totals identical on the ticket, receipt print-data and public page (UK inclusive, M1: Subtotal / Total, then "Includes VAT")', async ({ browser }) => {
   const uk = await apiAs('owner.uk@demo.test');
   const t = await checkIn(uk);
   await addCustom(uk, t.id, 'Screen', 12999, 'GBP');
@@ -37,14 +37,19 @@ test('EDGE-01 totals identical on the ticket, receipt print-data and public page
   expect(page.quote.totals.totalMinor).toBe(it.totals.totalMinor);
   expect(page.quote.totals.taxTotalMinor).toBe(it.totals.taxTotalMinor);
   // 12999 → VAT 2166; 4550 → net 3791.67 → 3792, VAT 758 → total 17549, VAT 2924
-  expect(it.totals).toMatchObject({ totalMinor: 17549, taxTotalMinor: 2924 });
+  expect(it.totals).toMatchObject({ totalMinor: 17549, taxTotalMinor: 2924, grossSubtotalMinor: 17549 });
+  expect(pd.quote.totals.grossSubtotalMinor).toBe(it.totals.grossSubtotalMinor);
+  expect(page.quote.totals.grossSubtotalMinor).toBe(it.totals.grossSubtotalMinor);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: BASE });
   const p = await ctx.newPage();
   await p.goto(`/s/${tokenOf(sent.body.approvalUrl)}`);
   const quote = p.locator('#quote');
   await expect(p.getByText('£175.49').first()).toBeVisible();
   await expect(p.getByText(/Includes VAT/i).first()).toBeVisible();
-  await expect(quote.getByText(/^Subtotal/)).toHaveCount(0);
+  // Decision M1 (2026-12-09): inclusive shops show Subtotal (gross) / Discount / Total, then "Includes VAT …".
+  const totals = quote.getByRole('region', { name: 'Totals' });
+  await expect(totals.getByText('Subtotal', { exact: true })).toBeVisible();
+  await expect(totals.getByText('£175.49')).toHaveCount(2); // Subtotal and Total (no discount)
   await p.screenshot({ path: shot3('edge-01-uk-public-quote-390'), fullPage: true });
   await ctx.close();
 });

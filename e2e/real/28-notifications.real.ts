@@ -4,6 +4,7 @@ import { apiAs, BASE, signInContext } from './support/stack';
 import { call, checkIn, freshShop, ok, phone, setStatus, type Json, type Shop2 } from './support/sprint2';
 import {
   activateSms,
+  graceSeconds,
   noQuietHours,
   outbox,
   patchMessaging,
@@ -18,10 +19,11 @@ import {
 } from './support/sprint3';
 
 /**
- * Sprint 3 §6 notifications on the real stack (worker + scheduler + outbox providers). The grace delay is a constant
- * (`GRACE_DELAY_SECONDS = 60`, not configurable) and the scheduler ticks every 15 s, so tests that need a planned
- * message to go out poll for up to ~100 s; NT-01 runs several scenarios against one wait.
+ * Sprint 3 §6 notifications on the real stack (worker + scheduler + outbox providers). The grace delay is
+ * NOTIFICATION_GRACE_SECONDS (the QA how-to runs the stack with 5 s; product default 60 s) and the scheduler ticks
+ * every 15 s, so tests poll for grace + two ticks; NT-01 runs several scenarios against one wait.
  */
+const GRACE_MS = graceSeconds() * 1000;
 
 const PASS = 'Password123!';
 void PASS;
@@ -108,15 +110,16 @@ test('NT-01 automatic updates: grace delay send to the preferred channel, quick 
   expect((await setStatus(s.owner.ctx, B.t.id, s.statuses['Received'].id)).status).toBe(200);
   // The worker plans the message from the status_changed event on its next tick (≤ 15 s).
   const plannedA = await waitMessage(s.owner.ctx, A.t.id, (m) => m.templateName === 'Ready for pickup', 35_000, 'A planned (planned by the scheduler tick from the status event)');
-  expect(plannedA.status, 'planned during the 60 s grace delay').toBe('PLANNED');
+  // With a short grace delay the message may already be out by the time it is listed; with 60 s it is still planned.
+  if (GRACE_MS >= 30_000) expect(plannedA.status, 'planned during the grace delay').toBe('PLANNED');
 
   // A → SMS goes out after the delay to the preferred channel.
-  const sentA = await waitMessage(s.owner.ctx, A.t.id, (m) => m.templateName === 'Ready for pickup' && ['SENT', 'DELIVERED', 'QUEUED'].includes(m.status), 110_000, 'A ready SMS');
+  const sentA = await waitMessage(s.owner.ctx, A.t.id, (m) => m.templateName === 'Ready for pickup' && ['SENT', 'DELIVERED', 'QUEUED'].includes(m.status), GRACE_MS + 50_000, 'A ready SMS');
   expect(sentA.channel).toBe('SMS');
   const smsA = await waitOutbox((m) => m.channel === 'sms' && m.to === A.e164 && /ready/i.test(m.text), 30_000, 'A ready SMS in outbox');
   expect(smsA.text).toMatch(/\/s\/[A-Za-z0-9_-]{22}/);
   const sentAt = Date.parse(sentA.sentAt ?? sentA.createdAt);
-  expect(sentAt - Date.parse(plannedA.createdAt), 'not before the grace delay').toBeGreaterThanOrEqual(59_000);
+  expect(sentAt - Date.parse(plannedA.createdAt), 'not before the grace delay').toBeGreaterThanOrEqual(GRACE_MS - 1_000);
 
   // B → skipped, nothing in the outbox for the Ready template.
   const bMsgs = await ticketMessages(s.owner.ctx, B.t.id);

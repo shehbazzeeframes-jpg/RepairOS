@@ -149,35 +149,29 @@ export async function waitMessage(ctx: APIRequestContext, ticketId: string, pred
 
 /**
  * Test setup for SMS: the assisted setup (B24) is done by RepairOS staff, so there is no API to activate an account.
- * Requests it through the API (PENDING), then marks it ACTIVE with a subaccount SID, a from number and an auth token
- * encrypted exactly as the API does (`encryptAuthToken` of @repairos/notifications with FIELD_ENCRYPTION_KEY).
- * Returns the webhook key and the plain auth token (for computing X-Twilio-Signature).
+ * Uses the backend's dev/test activator (`pnpm dev:activate-sms -- --shop <id> --from <number>`, review item 12): it
+ * marks the shop's SMS account ACTIVE with a fake subaccount and an auth token encrypted as the API stores it, and
+ * prints `{ webhookKey, accountSid, authToken, … }` (the plain token signs X-Twilio-Signature).
  */
 export async function activateSms(s: Shop2, fromNumber: string): Promise<{ webhookKey: string; authToken: string; accountSid: string }> {
-  const req = await call(s.owner.ctx, 'POST', '/api/shop/messaging-accounts/request', {
-    channel: 'SMS',
-    businessDetails: { legalName: s.shop.name, contactName: 'QA Owner', contactEmail: s.owner.email, monthlyVolume: 200 },
-  });
-  expect(req.status, `request SMS: ${JSON.stringify(req.body)}`).toBe(201);
-  const accountId = req.body.id as string;
-  const authToken = randomBytes(16).toString('hex');
-  const accountSid = `AC${randomBytes(16).toString('hex')}`;
-  const script = `
-    import { parseFieldKeyring } from '@repairos/db';
-    import { encryptAuthToken } from './dist/index.js';
-    const e = encryptAuthToken(parseFieldKeyring(process.env.FIELD_ENCRYPTION_KEY), process.argv[1], process.argv[2], process.argv[3]);
-    console.log(JSON.stringify({ enc: Buffer.from(e.authTokenEnc).toString('hex'), iv: Buffer.from(e.authTokenIv).toString('hex'), tag: Buffer.from(e.authTokenTag).toString('hex'), v: e.authTokenKeyVersion }));`;
-  const out = execFileSync('node', ['--input-type=module', '-e', script, s.shop.id, accountId, authToken], {
-    cwd: `${ROOT}packages/notifications`,
-    env: { ...process.env, FIELD_ENCRYPTION_KEY: envVar('FIELD_ENCRYPTION_KEY') ?? '' },
+  const out = execFileSync('pnpm', ['--silent', 'dev:activate-sms', '--', '--shop', s.shop.id, '--from', fromNumber], {
+    cwd: ROOT,
+    env: { ...process.env, NODE_ENV: process.env.NODE_ENV === 'test' ? 'test' : 'development' },
     encoding: 'utf8',
   });
-  const e = JSON.parse(out) as { enc: string; iv: string; tag: string; v: number };
-  sql(`UPDATE messaging_accounts SET status='ACTIVE', "subaccountSid"='${accountSid}', "fromNumber"='${fromNumber}',
-       "authTokenEnc"='\\x${e.enc}', "authTokenIv"='\\x${e.iv}', "authTokenTag"='\\x${e.tag}', "authTokenKeyVersion"=${e.v}
-       WHERE id='${accountId}'`);
-  const webhookKey = sql(`SELECT "webhookKey" FROM messaging_accounts WHERE id='${accountId}'`);
-  return { webhookKey, authToken, accountSid };
+  const line = out.split('\n').reverse().find((l) => l.trim().startsWith('{'));
+  if (!line) throw new Error(`dev:activate-sms printed no JSON:\n${out}`);
+  const r = JSON.parse(line) as { webhookKey: string; authToken: string; accountSid: string };
+  return { webhookKey: r.webhookKey, authToken: r.authToken, accountSid: r.accountSid };
+}
+
+/**
+ * The notification grace delay the stack runs with (NOTIFICATION_GRACE_SECONDS; the QA how-to sets 5 in
+ * development/test, the product default is 60).
+ */
+export function graceSeconds(): number {
+  const v = Number(process.env.NOTIFICATION_GRACE_SECONDS ?? envVar('NOTIFICATION_GRACE_SECONDS') ?? '');
+  return Number.isFinite(v) && v > 0 ? v : 60;
 }
 
 /** X-Twilio-Signature: base64(HMAC-SHA1(authToken, url + concat(sorted key+value))). */

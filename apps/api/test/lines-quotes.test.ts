@@ -11,7 +11,6 @@ import {
   RecordDecisionResponse,
   SendQuoteResponse,
   TicketDetail,
-  TicketDetailSprint3,
   TicketItemsResponse,
   TicketListResponse,
   TimelineResponse,
@@ -93,7 +92,7 @@ describe('lines and totals through the engine (LI1–LI3)', () => {
     expect(r.items[0]).toMatchObject({ grossMinor: 38997, taxMinor: 3461, totalMinor: 42458 });
     expectEngine(r);
     expect(r.itemsVersion).toBe(1);
-    const detail = TicketDetailSprint3.parse((await us.frontDesk.agent.get(`/api/tickets/${t.id}`).expect(200)).body);
+    const detail = TicketDetail.parse((await us.frontDesk.agent.get(`/api/tickets/${t.id}`).expect(200)).body);
     expect(detail.quote.source).toBe('lines');
     expect(detail.quote.total).toEqual(usd(r.totals.totalMinor));
     const list = TicketListResponse.parse((await us.frontDesk.agent.get(`/api/tickets?customerId=${t.customer.id}&view=all`).expect(200)).body);
@@ -141,7 +140,7 @@ describe('lines and totals through the engine (LI1–LI3)', () => {
     expect(r.totals.pricesIncludeTax).toBe(country === 'GB');
     expectEngine(r);
     if (country === 'PK') for (const v of [r.totals.grossSubtotalMinor, r.totals.discountTotalMinor, r.totals.taxTotalMinor, r.totals.totalMinor]) expect(v % 100).toBe(0);
-    const detail = TicketDetailSprint3.parse((await team.owner.agent.get(`/api/tickets/${t.id}`).expect(200)).body);
+    const detail = TicketDetail.parse((await team.owner.agent.get(`/api/tickets/${t.id}`).expect(200)).body);
     expect(detail.quote.totals).toEqual(r.totals);
     const print = (await team.owner.agent.get(`/api/tickets/${t.id}/print-data?document=intake_receipt`).expect(200)).body as { quote: { totals: unknown } };
     expect(print.quote.totals).toEqual(r.totals);
@@ -314,7 +313,7 @@ describe('remove, limits, lock, concurrency (LI1.4, LI1.7, LI4, B13)', () => {
 
 describe('estimate → quote (LI5, B9)', () => {
   it('an estimate-only ticket shows the estimate; Turn estimate into a line; the estimate then is read-only', async () => {
-    const t = TicketDetailSprint3.parse(await checkInNew(us.frontDesk.agent, { extra: { estimate: usd(12000) } }));
+    const t = TicketDetail.parse(await checkInNew(us.frontDesk.agent, { extra: { estimate: usd(12000) } }));
     expect(t.quote).toMatchObject({ source: 'estimate', total: usd(12000), estimate: usd(12000), totals: null });
     const r = (await us.frontDesk.agent.post(`/api/tickets/${t.id}/items/from-estimate`).send({ itemsVersion: 0 }).expect(201)).body as TicketItemsResponse;
     expect(r.items[0]).toMatchObject({ kind: 'CUSTOM', description: 'Repair estimate', unitPriceMinor: 12000, taxClass: 'SERVICES' });
@@ -325,7 +324,7 @@ describe('estimate → quote (LI5, B9)', () => {
   });
 
   it('check-in with lines (list price; estimate must be absent)', async () => {
-    const t = TicketDetailSprint3.parse(await checkInNew(us.frontDesk.agent, { extra: { items: [{ item: { kind: 'SERVICE', serviceId: svc.id } }, { item: { kind: 'CUSTOM', description: 'Data backup', unitPrice: usd(2000) }, quantity: 1 }] } }));
+    const t = TicketDetail.parse(await checkInNew(us.frontDesk.agent, { extra: { items: [{ item: { kind: 'SERVICE', serviceId: svc.id } }, { item: { kind: 'CUSTOM', description: 'Data backup', unitPrice: usd(2000) }, quantity: 1 }] } }));
     expect(t.quote.items.map((i) => i.kind)).toEqual(['SERVICE', 'PART', 'PART', 'CUSTOM']);
     expect(t.quote.itemsVersion).toBe(0);
     const both = await us.frontDesk.agent.post('/api/tickets').send({

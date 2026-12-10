@@ -5,7 +5,7 @@
  * staged photos + intake signature (OPTIONAL/REQUIRED), pickup signature on Collect.
  */
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Attachment, AttachmentListResponse, StagedUpload, TicketDetail, TicketDetailSprint3, TimelineResponse, type TermsVersion } from '@repairos/contracts';
+import { Attachment, AttachmentListResponse, StagedUpload, TicketDetail, TimelineResponse, type TermsVersion } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
 import { exifHasGps } from '@repairos/storage';
 import sharp from 'sharp';
@@ -260,7 +260,7 @@ describe('staged uploads, signatures and check-in (R3, SG1, SG2)', () => {
 
   it('check-in with an intake signature (terms version stored); REQUIRED blocks check-in without one', async () => {
     const sig = StagedUpload.parse((await stage(team.frontDesk.agent, await signaturePng(), 'SIGNATURE').expect(201)).body);
-    const t = TicketDetailSprint3.parse(await checkInNew(team.frontDesk.agent, { extra: { intakeSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana Lopez' } } }));
+    const t = TicketDetail.parse(await checkInNew(team.frontDesk.agent, { extra: { intakeSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana Lopez' } } }));
     expect(t.signatures).toEqual([{ attachmentId: expect.any(String), context: 'INTAKE', signerName: 'Ana Lopez', termsVersionNumber: terms.number, createdAt: expect.any(String) }]);
     const tl = TimelineResponse.parse((await team.frontDesk.agent.get(`/api/tickets/${t.id}/timeline`).expect(200)).body);
     expect(tl.items.find((i) => i.type === 'signature_captured')!.data).toMatchObject({ context: 'INTAKE', termsVersionNumber: terms.number });
@@ -308,7 +308,7 @@ describe('staged uploads, signatures and check-in (R3, SG1, SG2)', () => {
       expect(none.body.code).toBe('SIGNATURE_REQUIRED');
       const sig = StagedUpload.parse((await stage(team.frontDesk.agent, await signaturePng(), 'SIGNATURE').expect(201)).body);
       expect((await team.tech.agent.post(`/api/tickets/${t.id}/status`).send({ statusId: st.Collected!.id, pickupSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana' } })).status).toBe(403);
-      const done = TicketDetailSprint3.parse(
+      const done = TicketDetail.parse(
         (await team.frontDesk.agent.post(`/api/tickets/${t.id}/status`).send({ statusId: st.Collected!.id, pickupSignature: { stagedId: sig.stagedId, termsVersionId: terms.id, signerName: 'Ana' } }).expect(200)).body,
       );
       expect(done.status.systemRole).toBe('COLLECTED');

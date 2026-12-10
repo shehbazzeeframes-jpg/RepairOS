@@ -4,6 +4,7 @@
  */
 import {
   computeTicketTotals,
+  withGrossSubtotal,
   type CurrencyCode,
   type PartChargeMode,
   type PriceChangeReason,
@@ -90,7 +91,7 @@ export function snapshotLine(i: TicketItemDto | TicketItem): QuoteLineSnapshot {
 
 /** Totals block of a set of stored lines (contracts `computeTicketTotals`). */
 export function totalsOf(
-  items: readonly Pick<TicketItem, 'netMinor' | 'taxMinor' | 'totalMinor' | 'discountMinor' | 'taxClass' | 'taxRateName' | 'rateMilliPct'>[],
+  items: readonly Pick<TicketItem, 'grossMinor' | 'netMinor' | 'taxMinor' | 'totalMinor' | 'discountMinor' | 'taxClass' | 'taxRateName' | 'rateMilliPct'>[],
   currency: CurrencyCode,
   pricesIncludeTax: boolean,
 ): QuoteTotals {
@@ -117,7 +118,7 @@ export function revisionDto(
     label: quoteRevisionLabel(r.number),
     state: revisionState({ state: r.state as QuoteRevisionState, expiresAt: r.expiresAt }, now),
     lines: snap.lines,
-    totals: snap.totals,
+    totals: withGrossSubtotal(snap.totals, snap.lines),
     termsVersion: r.termsVersionId ? { id: r.termsVersionId, number: termsNumber.get(r.termsVersionId) ?? 0 } : null,
     sentVia: (r.sentVia as QuoteSentVia | null) ?? null,
     sentAt: isoOrNull(r.sentAt),

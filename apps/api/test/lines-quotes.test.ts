@@ -67,7 +67,16 @@ function expectEngine(r: TicketItemsResponse) {
     expect({ gross: i.grossMinor, net: i.netMinor, tax: i.taxMinor, total: i.totalMinor }).toEqual({ gross: want.grossMinor, net: want.netMinor, tax: want.taxMinor, total: want.totalMinor });
   }
   const t = computeTicketTotals(r.items);
-  expect(r.totals).toMatchObject({ subtotalMinor: t.subtotalMinor, taxTotalMinor: t.taxTotalMinor, totalMinor: t.totalMinor, discountTotalMinor: t.discountTotalMinor });
+  expectRowsAddUp(r.totals);
+  expect(r.totals).toMatchObject({ grossSubtotalMinor: t.grossSubtotalMinor, subtotalMinor: t.subtotalMinor, taxTotalMinor: t.taxTotalMinor, totalMinor: t.totalMinor, discountTotalMinor: t.discountTotalMinor });
+}
+
+/** Review M1: the rows a customer sees add up (exclusive: gross − discount + tax; inclusive: gross − discount). */
+function expectRowsAddUp(totals: TicketItemsResponse['totals']) {
+  const shown = totals.pricesIncludeTax
+    ? totals.grossSubtotalMinor - totals.discountTotalMinor
+    : totals.grossSubtotalMinor - totals.discountTotalMinor + totals.taxTotalMinor;
+  expect(shown).toBe(totals.totalMinor);
 }
 
 describe('lines and totals through the engine (LI1–LI3)', () => {
@@ -110,6 +119,47 @@ describe('lines and totals through the engine (LI1–LI3)', () => {
       expect(r.totals.taxLines.map((l) => l.name)).toEqual(['GST', 'Sales tax on services']);
     }
     expectEngine(r);
+  });
+
+  it.each<[CountryCode, number, number]>([
+    ['US', 12999, 1250], // $129.99 × 2, 12.5% off, 8.875% sales tax on top
+    ['GB', 17900, 1000], // £179 incl. VAT × 2, 10% off
+    ['PK', 2499900, 333], // Rs 24,999 × 2, 3.33% off: whole-rupee discount and tax
+  ])('review M1, %s: grossSubtotalMinor is returned by lines, ticket detail, quote revisions and print data, and the rows add up', async (country, price, pct) => {
+    const team = country === 'US' ? us : await shopTeam(app, adminDb, country, `M1 ${country}`);
+    const currency = country === 'US' ? 'USD' : country === 'GB' ? 'GBP' : 'PKR';
+    const t = await checkInNew(team.owner.agent, { phone: country === 'US' ? usPhone() : country === 'GB' ? '+447833123457' : '+923001234568' });
+    const r1 = await addItem(team.owner.agent, t.id, { item: { kind: 'CUSTOM', description: 'Screen', unitPrice: { amountMinor: price, currency } }, quantity: 2 });
+    const r = (
+      await team.owner.agent
+        .patch(`/api/tickets/${t.id}/items/${r1.items[0]!.id}`)
+        .send({ itemsVersion: r1.itemsVersion, discount: { percentBp: pct, reason: { code: 'GOODWILL' } } })
+        .expect(200)
+    ).body as TicketItemsResponse;
+    expect(r.totals.grossSubtotalMinor).toBe(price * 2);
+    expect(r.totals.discountTotalMinor).toBeGreaterThan(0);
+    expect(r.totals.pricesIncludeTax).toBe(country === 'GB');
+    expectEngine(r);
+    if (country === 'PK') for (const v of [r.totals.grossSubtotalMinor, r.totals.discountTotalMinor, r.totals.taxTotalMinor, r.totals.totalMinor]) expect(v % 100).toBe(0);
+    const detail = TicketDetailSprint3.parse((await team.owner.agent.get(`/api/tickets/${t.id}`).expect(200)).body);
+    expect(detail.quote.totals).toEqual(r.totals);
+    const print = (await team.owner.agent.get(`/api/tickets/${t.id}/print-data?document=intake_receipt`).expect(200)).body as { quote: { totals: unknown } };
+    expect(print.quote.totals).toEqual(r.totals);
+    await team.owner.agent.post(`/api/tickets/${t.id}/quote/send`).send({ itemsVersion: r.itemsVersion }).expect(201);
+    const revs = QuoteRevisionListResponse.parse((await team.owner.agent.get(`/api/tickets/${t.id}/quote/revisions`).expect(200)).body);
+    expect(revs.items[0]!.totals).toEqual(r.totals);
+  });
+
+  it('review M1: a revision snapshot stored before grossSubtotalMinor existed gets it from its lines', async () => {
+    const t = await checkInNew(us.owner.agent);
+    const r = await addItem(us.owner.agent, t.id, { item: { kind: 'CUSTOM', description: 'Old', unitPrice: usd(5000) }, quantity: 3 });
+    await us.owner.agent.post(`/api/tickets/${t.id}/quote/send`).send({ itemsVersion: r.itemsVersion }).expect(201);
+    const rev = await adminDb.quoteRevision.findFirstOrThrow({ where: { ticketId: t.id } });
+    const snap = rev.snapshot as { totals: Record<string, unknown> };
+    delete snap.totals.grossSubtotalMinor;
+    await adminDb.quoteRevision.update({ where: { id: rev.id }, data: { snapshot: snap as object } });
+    const revs = QuoteRevisionListResponse.parse((await us.owner.agent.get(`/api/tickets/${t.id}/quote/revisions`).expect(200)).body);
+    expect(revs.items[0]!.totals.grossSubtotalMinor).toBe(15000);
   });
 
   it('custom line (B4) for anyone with tickets.edit; flagged on the timeline', async () => {

@@ -12,6 +12,7 @@ import {
   formatTicketNumber,
   type QuoteLineSnapshot,
   type QuoteTotals,
+  withGrossSubtotal,
   type SignatureContext,
 } from '@repairos/contracts';
 import type { ScopedTx } from '@repairos/db';
@@ -105,7 +106,7 @@ export class CustomerFilesService {
           ticketNumber: numberBy.get(r.ticketId)!,
           revision: r.number,
           lines: snap.lines.map(({ id: _id, ...rest }) => rest),
-          totals: snap.totals,
+          totals: withGrossSubtotal(snap.totals, snap.lines),
           expiresAt: r.expiresAt.toISOString(),
           createdAt: r.createdAt.toISOString(),
           decision: d

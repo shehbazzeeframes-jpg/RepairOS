@@ -155,6 +155,8 @@ export function lineLimitProblem(amounts: Pick<LineAmounts, 'totalMinor' | 'gros
 
 /** A computed line as stored, plus its tax-row key. */
 export interface TotalsLine {
+  /** unit × qty before the discount, in the ticket's price mode (tax-inclusive when prices include tax). */
+  grossMinor: number;
   netMinor: number;
   taxMinor: number;
   totalMinor: number;
@@ -175,7 +177,13 @@ export interface TaxRow {
 }
 
 export interface TicketTotals {
-  /** Σ net */
+  /**
+   * Review M1: Σ gross (price × qty before discounts, in the shop's price mode). This is the "Subtotal" row customers
+   * see: exclusive shops show gross − discount + tax = total; inclusive shops show gross − discount = total (the tax
+   * rows are "includes VAT …").
+   */
+  grossSubtotalMinor: number;
+  /** Σ net (before tax, after discounts) */
   subtotalMinor: number;
   /** Σ discount (0 = row hidden) */
   discountTotalMinor: number;
@@ -196,12 +204,14 @@ export interface TicketTotals {
  */
 export function computeTicketTotals(lines: readonly TotalsLine[]): TicketTotals {
   const rows = new Map<string, TaxRow>();
+  let gross = 0;
   let subtotal = 0;
   let discount = 0;
   let tax = 0;
   let total = 0;
   let exempt = 0;
   for (const l of lines) {
+    gross += l.grossMinor;
     subtotal += l.netMinor;
     discount += l.discountMinor;
     tax += l.taxMinor;
@@ -219,6 +229,7 @@ export function computeTicketTotals(lines: readonly TotalsLine[]): TicketTotals 
   }
   const taxLines = [...rows.values()].sort((a, b) => b.rateMilliPct - a.rateMilliPct || a.name.localeCompare(b.name));
   return {
+    grossSubtotalMinor: gross,
     subtotalMinor: subtotal,
     discountTotalMinor: discount,
     taxTotalMinor: tax,
@@ -278,6 +289,13 @@ export type TaxRowSchema = z.infer<typeof TaxRowSchema>;
 export const QuoteTotals = z.object({
   currency: z.enum(['USD', 'GBP', 'PKR']),
   pricesIncludeTax: z.boolean(),
+  /**
+   * Review M1: Σ price × qty before discounts, in the shop's price mode: the "Subtotal" row. Exclusive:
+   * grossSubtotalMinor − discountTotalMinor + taxTotalMinor = totalMinor. Inclusive: grossSubtotalMinor −
+   * discountTotalMinor = totalMinor (tax rows are "includes …").
+   */
+  grossSubtotalMinor: z.number().int(),
+  /** Σ net (before tax, after discounts); the tax base. Not a display row on its own. */
   subtotalMinor: z.number().int(),
   discountTotalMinor: z.number().int(),
   taxTotalMinor: z.number().int(),
@@ -287,3 +305,15 @@ export const QuoteTotals = z.object({
   lineCount: z.number().int().min(0),
 });
 export type QuoteTotals = z.infer<typeof QuoteTotals>;
+
+/**
+ * Totals stored in a quote revision snapshot before review M1 have no `grossSubtotalMinor`: derive it from the
+ * snapshot's lines (Σ line gross).
+ */
+export function withGrossSubtotal<T extends Omit<QuoteTotals, 'grossSubtotalMinor'> & { grossSubtotalMinor?: number }>(
+  totals: T,
+  lines: readonly { grossMinor: number }[],
+): T & { grossSubtotalMinor: number } {
+  if (typeof totals.grossSubtotalMinor === 'number') return totals as T & { grossSubtotalMinor: number };
+  return { ...totals, grossSubtotalMinor: lines.reduce((s, l) => s + l.grossMinor, 0) };
+}

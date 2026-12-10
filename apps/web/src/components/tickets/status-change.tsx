@@ -7,7 +7,6 @@
  * - anything else changes at once, optimistically, with a toast.
  */
 
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -28,6 +27,8 @@ import {
   type AccessoryCode,
   type NoteVisibility,
   type Permission,
+  type SignatureCaptureInput,
+  type SignatureMode,
   type StatusRef,
   type TicketListResponse,
   type TicketStatus,
@@ -37,7 +38,9 @@ import { useState, type ReactNode } from 'react';
 import { apiFetch } from '@/lib/api';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { qk } from '@/lib/queries';
-import { useShopId } from '@/lib/shop-context';
+import { useSession, useShopId } from '@/lib/shop-context';
+import { useQuoteSettings } from '@/lib/sprint3-queries';
+import { CollectDialog } from './CollectDialog';
 
 export interface StatusTicket {
   id: string;
@@ -46,6 +49,8 @@ export interface StatusTicket {
   /** Known on the detail page; the list doesn't carry them. */
   accessories?: AccessoryCode[];
   accessoriesOther?: string | null;
+  /** Prefills the pickup signer name. */
+  customer?: { displayName: string; erased?: boolean };
 }
 
 const toRef = (s: TicketStatus): StatusRef => ({
@@ -82,6 +87,17 @@ export function collectBlockedReason(
     : null;
 }
 
+/**
+ * The shop's pickup-signature mode. Read from the quote settings (`settings.view`); a role that can't read
+ * them starts at OFF and switches to REQUIRED when the API answers 400 SIGNATURE_REQUIRED.
+ */
+function usePickupSignatureMode(learnedRequired: boolean): SignatureMode {
+  const { me } = useSession();
+  const settings = useQuoteSettings(me.permissions.includes('settings.view'));
+  if (learnedRequired) return 'REQUIRED';
+  return settings.data?.pickupSignature ?? 'OFF';
+}
+
 export function useStatusChanger() {
   const shopId = useShopId();
   const queryClient = useQueryClient();
@@ -93,16 +109,28 @@ export function useStatusChanger() {
     ticket: StatusTicket;
     target: TicketStatus;
   } | null>(null);
+  const [collectError, setCollectError] = useState<unknown>(null);
+  const [learnedRequired, setLearnedRequired] = useState(false);
+  const pickupMode = usePickupSignatureMode(learnedRequired);
+  const closeCollect = () => {
+    setCollectFor(null);
+    setCollectError(null);
+  };
 
   const change = useMutation({
     mutationFn: (v: {
       ticket: StatusTicket;
       target: TicketStatus;
       note?: { body: string; visibility: NoteVisibility };
+      pickupSignature?: SignatureCaptureInput;
     }) =>
       apiFetch(ticketPath('status', { id: v.ticket.id }), TicketDetail, {
         method: 'POST',
-        json: { statusId: v.target.id, ...(v.note ? { note: v.note } : {}) },
+        json: {
+          statusId: v.target.id,
+          ...(v.note ? { note: v.note } : {}),
+          ...(v.pickupSignature ? { pickupSignature: v.pickupSignature } : {}),
+        },
       }),
     onMutate: async ({ ticket, target }) => {
       // Optimistic: the badge changes now, everywhere this ticket shows.
@@ -127,7 +155,7 @@ export function useStatusChanger() {
     onSuccess: (detail, { target }) => {
       queryClient.setQueryData(qk.ticket(shopId, detail.id), detail);
       setNoteFor(null);
-      setCollectFor(null);
+      closeCollect();
       showToast({ body: `Status changed to ${target.name}` });
     },
     onError: (err, { ticket }, ctx) => {
@@ -135,7 +163,13 @@ export function useStatusChanger() {
       if (hasErrorCode(err, 'STATUS_HIDDEN')) {
         void queryClient.invalidateQueries({ queryKey: qk.statuses(shopId) });
       }
-      setCollectFor(null);
+      if (collectFor && hasErrorCode(err, 'SIGNATURE_REQUIRED')) {
+        // The shop requires a pickup signature: keep the dialog open with the pad.
+        setLearnedRequired(true);
+        setCollectError(err);
+        return;
+      }
+      closeCollect();
       showToast({ body: errorMessage(err), type: 'error' });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: qk.ticketsAll(shopId) }),
@@ -160,20 +194,25 @@ export function useStatusChanger() {
           onSave={(note) => change.mutate({ ...noteFor, note })}
         />
       ) : null}
-      <AlertDialog
-        isOpen={collectFor !== null}
-        onOpenChange={(open) => !open && setCollectFor(null)}
-        title="Hand the device back"
-        description={
-          collectFor?.ticket.accessories
-            ? `Hand the device and these accessories back: ${accessoriesSummary(collectFor.ticket.accessories, collectFor.ticket.accessoriesOther)}.`
-            : 'Hand the device and any accessories left with it back to the customer.'
-        }
-        actionLabel="Mark collected"
-        actionVariant="primary"
-        isActionLoading={change.isPending}
-        onAction={() => collectFor && change.mutate(collectFor)}
-      />
+      {collectFor ? (
+        <CollectDialog
+          isOpen
+          mode={pickupMode}
+          defaultSigner={collectFor.ticket.customer && !collectFor.ticket.customer.erased ? collectFor.ticket.customer.displayName : ''}
+          description={
+            collectFor.ticket.accessories
+              ? `Hand the device and these accessories back: ${accessoriesSummary(collectFor.ticket.accessories, collectFor.ticket.accessoriesOther)}.`
+              : 'Hand the device and any accessories left with it back to the customer.'
+          }
+          isSaving={change.isPending}
+          error={collectError}
+          onClose={closeCollect}
+          onCollect={(pickupSignature) => {
+            setCollectError(null);
+            change.mutate({ ...collectFor, pickupSignature });
+          }}
+        />
+      ) : null}
     </>
   );
 

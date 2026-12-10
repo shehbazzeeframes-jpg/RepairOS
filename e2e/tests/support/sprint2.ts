@@ -981,8 +981,11 @@ export async function mockSprint2(page: Page, options: FakeOptions): Promise<Fak
     'POST /api/tickets/:id/status': async (route, req) => {
       if (!(await guard(route, req))) return;
       const t = findTicket(idOf(req))!;
-      const { statusId } = req.postDataJSON() as { statusId: string };
+      const { statusId, pickupSignature } = req.postDataJSON() as { statusId: string; pickupSignature?: unknown };
       const to = world.statuses.find((s) => s.id === statusId)!;
+      if (to.systemRole === 'COLLECTED' && world.s3.quoteSettings.pickupSignature === 'REQUIRED' && !pickupSignature) {
+        return json(route, 400, apiError(400, 'SIGNATURE_REQUIRED', 'The customer must sign first.'));
+      }
       if (to.systemRole === 'COLLECTED' && t.status.category !== 'READY') {
         return json(
           route,

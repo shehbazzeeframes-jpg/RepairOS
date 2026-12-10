@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { ChangeTicketStatusInput } from '@repairos/contracts';
+import { meAs } from './support/fixtures';
 import { ME_WITH_SHOP } from './support/mock-api';
-import { mockSprint2, type FakeApi } from './support/sprint2';
-import { makeItem, quoteFor } from './support/sprint3';
+import { ST, mockSprint2, ref, statusList, type FakeApi } from './support/sprint2';
+import { TERMS, makeItem, quoteFor } from './support/sprint3';
 
 /** Sprint 3 fix round (staff side) against the mocked API. */
 
@@ -87,4 +89,70 @@ test('BUG-02: the device label of an urgent ticket shows URGENT', async ({ page,
   await page.goto('/print/tickets/tkt_1042/device_label');
   const frame = page.locator('iframe[title="Device label preview"]');
   await expect(frame.contentFrame().getByText('URGENT', { exact: true })).toBeVisible();
+});
+
+async function readyTicket(api: FakeApi) {
+  const i = api.tickets.findIndex((t) => t.id === 'tkt_1042');
+  api.tickets[i] = { ...api.tickets[i]!, status: ref(statusList().find((s) => s.id === ST.ready)!) };
+}
+
+async function signPad(page: Page, scope: ReturnType<Page['getByRole']>) {
+  await page.waitForTimeout(300); // let the dialog finish opening before measuring the pad
+  const box = (await scope.locator('canvas').boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + 20 + i * 35, box.y + 20 + (i % 2) * 100, { steps: 4 });
+  await page.mouse.up();
+}
+
+test('pickup signature REQUIRED: Collect is blocked until the customer signs, then sends pickupSignature', async ({ page }) => {
+  const api = await openTicket(page, (w) => {
+    void readyTicket(w);
+    w.s3.quoteSettings = { ...w.s3.quoteSettings, pickupSignature: 'REQUIRED' };
+  });
+  await page.getByRole('button', { name: 'Change status' }).click();
+  await page.getByRole('menuitem', { name: /Collected/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Hand the device back' });
+  await expect(dialog.getByText('Customer signature on pickup', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Mark collected' })).toBeDisabled();
+  await expect(dialog.getByText("Get the customer's signature first").first()).toBeVisible();
+  await signPad(page, dialog);
+  await expect(dialog.getByRole('img', { name: 'Customer signature: signed' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Mark collected' }).click();
+  await expect(dialog).toHaveCount(0);
+  const post = api.state.calls.find((c) => c.method === 'POST' && c.path === '/api/tickets/tkt_1042/status');
+  expect(ChangeTicketStatusInput.safeParse(post?.body).success).toBe(true);
+  expect(post?.body).toMatchObject({ pickupSignature: { stagedId: 'stg_1', termsVersionId: TERMS.id, signerName: 'Ali Khan' } });
+});
+
+test('pickup signature OPTIONAL collects without one; OFF keeps the plain confirmation', async ({ page }) => {
+  const api = await openTicket(page, (w) => {
+    void readyTicket(w);
+    w.s3.quoteSettings = { ...w.s3.quoteSettings, pickupSignature: 'OPTIONAL' };
+  });
+  await page.getByRole('button', { name: 'Change status' }).click();
+  await page.getByRole('menuitem', { name: /Collected/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Hand the device back' });
+  await expect(dialog.getByText('Customer signature on pickup (optional)')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Mark collected' }).click();
+  await expect(dialog).toHaveCount(0);
+  const post = api.state.calls.find((c) => c.method === 'POST' && c.path === '/api/tickets/tkt_1042/status');
+  expect(post?.body).not.toHaveProperty('pickupSignature');
+});
+
+test('pickup signature: a role that cannot read the setting learns REQUIRED from the API', async ({ page }) => {
+  await openTicket(
+    page,
+    (w) => {
+      void readyTicket(w);
+      w.s3.quoteSettings = { ...w.s3.quoteSettings, pickupSignature: 'REQUIRED' };
+    },
+    meAs('FRONT_DESK'),
+  );
+  await page.getByRole('button', { name: 'Change status' }).click();
+  await page.getByRole('menuitem', { name: /Collected/ }).click();
+  await page.getByRole('alertdialog', { name: 'Hand the device back' }).getByRole('button', { name: 'Mark collected' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Hand the device back' });
+  await expect(dialog.getByText('The customer must sign first.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Mark collected' })).toBeDisabled();
 });

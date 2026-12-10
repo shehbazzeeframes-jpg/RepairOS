@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { TAX_RATES } from './support/fixtures';
 import { ME_WITH_SHOP } from './support/mock-api';
-import { mockSprint2, type FakeApi } from './support/sprint2';
+import { ST, mockSprint2, ref, statusList, type FakeApi } from './support/sprint2';
 import { makeItem, message, photo, publicPage, quoteFor } from './support/sprint3';
 
 /**
@@ -126,6 +126,59 @@ export function sprint3Screenshots() {
         await expect(page.locator('iframe[title="Intake receipt preview"]')).toBeVisible();
         await settle(page);
         await shot(page, 'print-preview');
+      });
+
+      test('collect with pickup signature', async ({ page }) => {
+        await open(page, '/tickets/tkt_1042', (api) => {
+          const i = api.tickets.findIndex((t) => t.id === 'tkt_1042');
+          api.tickets[i] = { ...api.tickets[i]!, status: ref(statusList().find((s) => s.id === ST.ready)!) };
+          api.s3.quoteSettings = { ...api.s3.quoteSettings, pickupSignature: 'REQUIRED' };
+        });
+        await page.getByRole('button', { name: 'Change status' }).click();
+        await page.getByRole('menuitem', { name: /Collected/ }).click();
+        await expect(page.getByRole('dialog', { name: 'Hand the device back' })).toBeVisible();
+        await settle(page);
+        await shot(page, 'collect-pickup-signature');
+      });
+
+      test('device label (urgent)', async ({ page }) => {
+        await page.addInitScript(() => {
+          window.print = () => undefined;
+        });
+        await open(page, '/print/tickets/tkt_1042/device_label', (api) => {
+          api.tickets[0] = { ...api.tickets[0]!, priority: 'URGENT' };
+        });
+        await expect(page.locator('iframe[title="Device label preview"]')).toBeVisible();
+        await settle(page);
+        await shot(page, 'print-label-urgent');
+      });
+
+      test('picker add to price list', async ({ page }) => {
+        await open(page, '/tickets/tkt_1042');
+        await toQuote(page);
+        await page.getByRole('combobox', { name: 'Add a service or part' }).fill('Water damage clean');
+        await expect(page.getByRole('option', { name: /to your price list/ })).toBeVisible();
+        await settle(page);
+        await shot(page, 'picker-add-to-price-list');
+      });
+
+      test('price list after the tax mode changed', async ({ page }) => {
+        await page.addInitScript((shopId) => {
+          window.localStorage.setItem(`repairos.priceModeFlip.${shopId}`, JSON.stringify({ enteredIncludingTax: false, at: new Date().toISOString() }));
+        }, ME_WITH_SHOP.activeShop!.id);
+        await open(page, '/settings/price-list');
+        await expect(page.getByText(/are not recalculated/)).toBeVisible();
+        await settle(page);
+        await shot(page, 'price-list-tax-mode-banner');
+      });
+
+      test('template preview with ticket', async ({ page }) => {
+        await open(page, '/settings/notifications?tab=templates');
+        await page.getByRole('listitem').filter({ hasText: 'Quote ready' }).first().click();
+        await page.getByRole('combobox', { name: 'Preview with ticket' }).fill('1042');
+        await page.getByRole('option', { name: /T-1042/ }).click();
+        await settle(page);
+        await shot(page, 'template-preview-with-ticket');
       });
 
       test('price list', async ({ page }) => {

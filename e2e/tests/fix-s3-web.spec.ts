@@ -34,3 +34,26 @@ test('M1: the staff totals block is Subtotal (gross) / Discount / Total, then "I
   // gross − discount = total for inclusive prices.
   expect(144.99 - 13.0).toBeCloseTo(131.99, 2);
 });
+
+test('L9: the print preview frame is sandboxed and Chromium still runs its print()', async ({ page }) => {
+  const consoleText: string[] = [];
+  page.on('console', (m) => consoleText.push(m.text()));
+  await mockSprint2(page, { me: ME_WITH_SHOP });
+  await page.goto('/print/tickets/tkt_1042/device_label');
+  const frame = page.locator('iframe[title="Device label preview"]');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-modals allow-same-origin');
+  // The parent can reach the frame's document (needed to measure the thermal roll) and call print().
+  await expect.poll(() => page.evaluate(() => document.querySelector('iframe')?.contentDocument?.querySelector('.label') !== null)).toBe(true);
+  // Real print() (not stubbed): Chromium logs "Ignored call to 'print()'" when a sandbox blocks it.
+  await page.evaluate(() => document.querySelector('iframe')!.contentWindow!.print());
+  expect(consoleText.filter((t) => /Ignored call to 'print\(\)'/.test(t))).toEqual([]);
+  // Control: the same call from a frame without allow-modals is refused, so the check above is meaningful.
+  await page.evaluate(() => {
+    const f = document.createElement('iframe');
+    f.setAttribute('sandbox', 'allow-same-origin');
+    f.srcdoc = '<p>x</p>';
+    document.body.append(f);
+    return new Promise<void>((r) => f.addEventListener('load', () => (f.contentWindow!.print(), r())));
+  });
+  await expect.poll(() => consoleText.some((t) => /Ignored call to 'print\(\)'/.test(t))).toBe(true);
+});

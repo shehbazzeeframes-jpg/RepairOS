@@ -73,6 +73,8 @@ export interface AppConfig {
    * `X-RepairOS-Internal` may name the client IP in `X-RepairOS-Client-IP`. Required outside development/test.
    */
   internalSsrSecret: string;
+  /** Review L10: provider webhook requests per IP per minute (WEBHOOK_RATE_LIMIT_MAX, default 600). */
+  webhookRateLimitPerMinute: number;
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -184,6 +186,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     storage: loadApiStorageConfig(env, (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')),
     uploadRateLimit: { max: positiveInt(env.UPLOAD_RATE_LIMIT_MAX, UPLOAD_RATE_LIMIT.max), windowSeconds: UPLOAD_RATE_LIMIT.windowSeconds },
     internalSsrSecret: loadInternalSsrSecret(env.INTERNAL_SSR_SECRET, nodeEnv),
+    webhookRateLimitPerMinute: positiveInt(env.WEBHOOK_RATE_LIMIT_MAX, 600),
   };
 }
 

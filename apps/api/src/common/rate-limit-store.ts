@@ -7,8 +7,9 @@ import { ApiException } from './errors';
  * Shared fixed-window rate limits in Redis (story SEC2, backlog B32): counters live in Redis so every API instance
  * sees the same counts. Keys: `{prefix}:{name}:{subject}`; INCR + EXPIRE in one MULTI.
  *
- * Redis down → the request is allowed and a warning is logged (availability over a soft limit); the webhook and
- * token checks that protect data do not depend on it.
+ * Redis down → the request is allowed and a warn-level `ALERT rate-limit-fail-open name=…` line is logged (review L6:
+ * alert on it); the webhook and token checks that protect data do not depend on it. Needs Redis ≥ 7 (`EXPIRE NX`),
+ * checked at startup (common/redis-version.ts).
  */
 @Injectable()
 export class RateLimitStore implements OnModuleDestroy {
@@ -31,7 +32,8 @@ export class RateLimitStore implements OnModuleDestroy {
       const ttl = Number(res?.[2]?.[1] ?? windowSeconds);
       return { allowed: count <= max, retryAfter: ttl > 0 ? ttl : windowSeconds, count };
     } catch (err) {
-      this.logger.warn(`Rate limit store unavailable (${err instanceof Error ? err.message : String(err)}); allowing the request`);
+      // Review L6: an alertable line (fixed text, warn level) every time a limit fails open.
+      this.logger.warn(`ALERT rate-limit-fail-open name=${name} (${err instanceof Error ? err.message : String(err)}); allowing the request`);
       return { allowed: true, retryAfter: 0, count: 0 };
     }
   }
@@ -41,7 +43,8 @@ export class RateLimitStore implements OnModuleDestroy {
     try {
       const ttl = await this.redis.ttl(`${this.prefix}:block:${name}:${subject}`);
       return ttl > 0 ? ttl : 0;
-    } catch {
+    } catch (err) {
+      this.logger.warn(`ALERT rate-limit-fail-open name=block:${name} (${err instanceof Error ? err.message : String(err)}); not blocking`);
       return 0;
     }
   }

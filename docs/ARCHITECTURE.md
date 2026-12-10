@@ -14,7 +14,7 @@
 | ORM | **Prisma** | Typed queries, migrations |
 | Multi-tenancy | Shared DB, `shop_id` on every tenant row, Prisma client extension that scopes queries + Postgres **Row-Level Security** as a backstop | Cheap to run, safe |
 | Auth | **Better Auth** (email/password, magic link, organizations, roles), sessions in Postgres | Self-hosted, no per-user fees |
-| Background jobs | **BullMQ + Redis** | SMS/email sending, reminders, low-stock alerts, report exports |
+| Background jobs | **BullMQ + Redis** (Redis **7 or later**: the shared rate limits use `EXPIRE NX`; the API refuses to start on an older Redis) | SMS/email sending, reminders, low-stock alerts, report exports |
 | SMS | **Twilio** (abstracted behind a `MessagingProvider` interface) | Swap providers per market later |
 | Email | **Resend** (React Email templates) | |
 | Subscription billing | **Stripe Billing** + Customer Portal; webhooks update `subscription_status` | $50/store/month, trial, usage add-ons (SMS) |
@@ -107,6 +107,13 @@ writes itself: anyone could pick a fresh IP per request and walk around every pe
 hop count or an address list only trusts what the platform itself appends. A test
 (`apps/api/test/public-client-ip.test.ts`) checks that a spoofed `X-Forwarded-For` from a non-loopback peer is ignored
 with `loopback`.
+
+## Rate limits and Redis
+Rate limits shared by all API instances live in Redis (`apps/api/src/common/rate-limit-store.ts`): public page per IP
+and per token, invalid tokens per IP, quote decisions per token, unsubscribe per IP, manual sends, provider webhooks per
+IP (`WEBHOOK_RATE_LIMIT_MAX`, default 600/min, review L10), sign-in/sign-up/reset (review B32) and uploads per user.
+Redis 7+ is required (startup check, review L6). If Redis is unreachable at request time the limit **fails open** and
+the API logs a warn-level line starting `ALERT rate-limit-fail-open name=<limit>`: alert on it in the log platform.
 
 ## Runtime mode
 The API and worker refuse to start without an explicit `NODE_ENV`. Any value other than `development` or `test` is

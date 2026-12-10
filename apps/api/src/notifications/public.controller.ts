@@ -8,6 +8,7 @@ import {
 import type { Request, Response } from 'express';
 import { Public } from '../auth/auth-context';
 import { clientIp } from '../common/client-ip';
+import { RateLimitStore } from '../common/rate-limit-store';
 import { ZodQuery } from '../common/zod';
 import { CONFIG, type AppConfig } from '../config';
 import { PublicService } from './public.service';
@@ -81,12 +82,23 @@ export class PublicController {
 /** Provider callbacks (SEC3). Bodies are raw (signature checks need the exact bytes) and never logged. */
 @Controller('webhooks')
 export class WebhooksController {
-  constructor(@Inject(WebhooksService) private readonly svc: WebhooksService) {}
+  constructor(
+    @Inject(WebhooksService) private readonly svc: WebhooksService,
+    @Inject(RateLimitStore) private readonly limits: RateLimitStore,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  /** Review L10: a modest per-IP limit before any work (providers retry on 429). */
+  private async limit(req: Request, res: Response): Promise<void> {
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    await this.limits.enforce(res, 'webhook-ip', ip, this.config.webhookRateLimitPerMinute, 60);
+  }
 
   @Public()
   @Post('twilio/:webhookKey/status')
   @HttpCode(204)
-  async twilioStatus(@Param('webhookKey') key: string, @Req() req: Request): Promise<void> {
+  async twilioStatus(@Param('webhookKey') key: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.limit(req, res);
     await this.svc.twilio(key, 'status', rawRequest(req));
   }
 
@@ -94,6 +106,7 @@ export class WebhooksController {
   @Post('twilio/:webhookKey/inbound')
   @HttpCode(200)
   async twilioInbound(@Param('webhookKey') key: string, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<string> {
+    await this.limit(req, res);
     await this.svc.twilio(key, 'inbound', rawRequest(req));
     res.type('text/xml');
     return '<?xml version="1.0" encoding="UTF-8"?><Response/>';
@@ -102,7 +115,8 @@ export class WebhooksController {
   @Public()
   @Post('resend')
   @HttpCode(204)
-  async resend(@Req() req: Request): Promise<void> {
+  async resend(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+    await this.limit(req, res);
     await this.svc.resend(rawRequest(req));
   }
 }

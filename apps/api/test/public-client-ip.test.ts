@@ -147,6 +147,24 @@ describe('TRUST_PROXY=loopback ignores X-Forwarded-For from a non-loopback peer 
   });
 });
 
+describe('webhook routes are rate limited per IP (review L10)', () => {
+  it('over WEBHOOK_RATE_LIMIT_MAX per minute from one IP → 429 before any signature work; other IPs unaffected', async () => {
+    const limited = await createTestApp({ webhookRateLimitPerMinute: 3 });
+    try {
+      const hit = (ip: string) => agentFor(limited).post('/api/webhooks/resend').set('X-Forwarded-For', ip).set('Content-Type', 'application/json').send('{}');
+      for (let i = 0; i < 3; i++) expect((await hit('198.51.100.70')).status).toBe(403); // bad signature
+      const r = await hit('198.51.100.70');
+      expect(r.status).toBe(429);
+      expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+      expect((await hit('198.51.100.71')).status).toBe(403);
+      const tw = await agentFor(limited).post(`/api/webhooks/twilio/${'K'.repeat(22)}/status`).set('X-Forwarded-For', '198.51.100.70');
+      expect(tw.status).toBe(429);
+    } finally {
+      await limited.close();
+    }
+  });
+});
+
 describe('tokens in logs (review H2)', () => {
   it('the no-JS decision form redirects with a relative Location; the token never reaches the log', async () => {
     const t = await checkIn(shop.agent);

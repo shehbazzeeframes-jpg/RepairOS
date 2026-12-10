@@ -59,7 +59,8 @@
     "SMS_SEGMENTS_PLAN",
     "SMS_SEGMENTS_TRIAL",
     "MESSAGE_DISPATCH",
-    "RATE_LIMIT_PREFIX"
+    "RATE_LIMIT_PREFIX",
+    "WEBHOOK_RATE_LIMIT_MAX"
   ],
   "tasks": {
     "build": {

@@ -379,9 +379,11 @@ export function sendTiming(args: {
   sendAt?: 'now' | 'quiet_end';
   /** Automatic: when the message was planned (grace delay start). */
   plannedAt?: Date;
+  /** Grace delay in seconds (NOTIFICATION_GRACE_SECONDS; default GRACE_DELAY_SECONDS). */
+  graceSeconds?: number;
 }): { action: 'send'; quietHoursOverride: boolean } | { action: 'wait'; status: 'PLANNED' | 'SCHEDULED'; until: Date } {
   if (args.trigger === 'STATUS') {
-    const graceEnd = new Date((args.plannedAt ?? args.now).getTime() + GRACE_DELAY_SECONDS * 1000);
+    const graceEnd = new Date((args.plannedAt ?? args.now).getTime() + (args.graceSeconds ?? GRACE_DELAY_SECONDS) * 1000);
     if (graceEnd.getTime() > args.now.getTime()) return { action: 'wait', status: 'PLANNED', until: graceEnd };
   }
   const quietApplies = args.channel !== 'EMAIL' && args.delivery === 'AUTOMATIC' && isQuietHours(args.now, args.timeZone, args.quiet);

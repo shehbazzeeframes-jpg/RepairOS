@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DEFAULT_SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_TRIAL } from '@repairos/contracts';
+import { DEFAULT_SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_TRIAL, GRACE_DELAY_SECONDS } from '@repairos/contracts';
 import { type FieldKeyring, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
 import { isDevNodeEnv, requireNodeEnv } from '@repairos/email';
 
@@ -23,6 +23,22 @@ export interface NotifyConfig {
   keyring: FieldKeyring;
   /** Svix secret of the Resend webhook (`whsec_…`); null = Resend webhooks are refused (403). */
   resendWebhookSecret: string | null;
+  /**
+   * Grace delay of automatic status messages in seconds (NOTIFICATION_GRACE_SECONDS, default contracts
+   * GRACE_DELAY_SECONDS = 60, allowed 0–600; below 60 only in development/test, so the real-stack QA suite can wait
+   * less).
+   */
+  graceSeconds: number;
+}
+
+/** NOTIFICATION_GRACE_SECONDS → seconds (see NotifyConfig.graceSeconds). */
+export function parseGraceSeconds(raw: string | undefined, dev: boolean): number {
+  const v = raw?.trim();
+  if (!v) return GRACE_DELAY_SECONDS;
+  const n = Number(v);
+  if (!/^\d+$/.test(v) || n > 600) throw new Error('NOTIFICATION_GRACE_SECONDS must be a whole number of seconds from 0 to 600');
+  if (n < GRACE_DELAY_SECONDS && !dev) throw new Error(`NOTIFICATION_GRACE_SECONDS below ${GRACE_DELAY_SECONDS} is only allowed in development/test`);
+  return n;
 }
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -59,5 +75,6 @@ export function loadNotifyConfig(env: NodeJS.ProcessEnv = process.env): NotifyCo
     smsSegmentsTrial: positiveInt(env.SMS_SEGMENTS_TRIAL, DEFAULT_SMS_SEGMENTS_TRIAL),
     keyring,
     resendWebhookSecret,
+    graceSeconds: parseGraceSeconds(env.NOTIFICATION_GRACE_SECONDS, dev),
   };
 }

@@ -16,6 +16,7 @@
     "db:migrate": "pnpm --filter @repairos/db migrate",
     "db:seed": "pnpm --filter @repairos/db seed && pnpm --filter @repairos/notifications seed",
     "db:seed:perf": "pnpm --filter @repairos/db seed:perf",
+    "dev:activate-sms": "pnpm --filter @repairos/notifications dev:activate-sms",
     "format": "prettier --write ."
   },
   "devDependencies": {

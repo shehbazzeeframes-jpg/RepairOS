@@ -5,7 +5,6 @@ import {
   type ChannelPick,
   chargeSmsSegments,
   FAILED_MESSAGE_STATUSES,
-  GRACE_DELAY_SECONDS,
   HELP_REPLY_TEMPLATE,
   MAX_AUTO_MESSAGES_PER_SHOP_PER_HOUR,
   type MessageChannel,
@@ -235,7 +234,7 @@ export class NotificationEngine {
 
     // NT1.6: a quote message for this ticket in the same minute wins; the status message is skipped (superseded).
     const quoteRecent = await tx.message.findFirst({
-      where: { ticketId: ticket.id, trigger: 'QUOTE', createdAt: { gte: new Date(row.createdAt.getTime() - GRACE_DELAY_SECONDS * 1000) } },
+      where: { ticketId: ticket.id, trigger: 'QUOTE', createdAt: { gte: new Date(row.createdAt.getTime() - this.config.graceSeconds * 1000) } },
       select: { id: true },
     });
     const key = statusTemplateKey(statusId);
@@ -267,7 +266,7 @@ export class NotificationEngine {
       delivery: first.delivery,
       to: first.to,
       status: 'PLANNED',
-      scheduledFor: new Date(row.createdAt.getTime() + GRACE_DELAY_SECONDS * 1000),
+      scheduledFor: new Date(row.createdAt.getTime() + this.config.graceSeconds * 1000),
     });
     return { toSend: [], created: [id] };
   }
@@ -284,7 +283,7 @@ export class NotificationEngine {
     const customer = await loadCustomerCtx(tx, ticket.customerId);
     if (!customer) return { toSend: [], created: [] };
     await tx.message.updateMany({
-      where: { ticketId: ticket.id, trigger: 'STATUS', status: 'PLANNED', createdAt: { gte: new Date(row.createdAt.getTime() - GRACE_DELAY_SECONDS * 1000) } },
+      where: { ticketId: ticket.id, trigger: 'STATUS', status: 'PLANNED', createdAt: { gte: new Date(row.createdAt.getTime() - this.config.graceSeconds * 1000) } },
       data: { status: 'SKIPPED', skipReason: 'SUPERSEDED', scheduledFor: null },
     });
     // Quote messages are charged like automatic ones (no overflow: chargeSmsSegments('QUOTE')).
@@ -400,7 +399,8 @@ export class NotificationEngine {
       delivery: chosen.delivery,
       trigger: (m.trigger ?? 'MANUAL') as MessageTrigger,
       sendAt: (m.sendAt as 'now' | 'quiet_end' | null) ?? undefined,
-      plannedAt: m.trigger === 'STATUS' && m.scheduledFor ? new Date(m.scheduledFor.getTime() - GRACE_DELAY_SECONDS * 1000) : undefined,
+      plannedAt: m.trigger === 'STATUS' && m.scheduledFor ? new Date(m.scheduledFor.getTime() - this.config.graceSeconds * 1000) : undefined,
+      graceSeconds: this.config.graceSeconds,
     });
     if (timing.action === 'wait') {
       await tx.message.update({ where: { id: m.id }, data: { status: timing.status, scheduledFor: timing.until, channel: chosen.channel, delivery: chosen.delivery } });

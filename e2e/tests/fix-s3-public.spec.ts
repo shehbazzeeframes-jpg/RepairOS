@@ -77,3 +77,74 @@ test('M6: public pages carry a nonce CSP; scripts run, nothing is refused, axe p
   const again = await page.goto(`/s/${token}`);
   expect(/'nonce-([^']+)'/.exec(again?.headers()['content-security-policy'] ?? '')?.[1]).not.toBe(nonce);
 });
+
+test('no JavaScript: <html lang> is the shop locale, and the quote is approved with a plain form (303 back to the page)', async ({ browser }) => {
+  const token = ssrToken('nojsok');
+  const page0 = publicPage();
+  await scriptSsr(token, 200, page0);
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const posts: { url: string; body: string; contentType: string | undefined }[] = [];
+  await page.route('**/api/public/s/*/quote/*/decision', async (route, req) => {
+    posts.push({ url: req.url(), body: req.postData() ?? '', contentType: req.headers()['content-type'] });
+    // As the API: record, then 303 to the page's quote section (now showing the decision).
+    await scriptSsr(token, 200, { ...page0, quote: { ...page0.quote!, state: 'APPROVED', decision: { decision: 'APPROVED', decidedAt: new Date().toISOString() } } });
+    await route.fulfill({ status: 303, headers: { location: `/s/${token}#quote` } });
+  });
+  await page.goto(`/s/${token}?v=s`);
+  expect(await page.locator('html').getAttribute('lang')).toBe('en-GB');
+  await expect(page.getByRole('heading', { level: 1, name: 'Your Apple iPhone 13 repair' })).toBeVisible();
+  // The JavaScript-only buttons are hidden; the plain forms are shown.
+  await expect(page.getByRole('button', { name: 'Decline', exact: true })).toBeHidden();
+  const approve = page.getByRole('form', { name: 'Approve quote' });
+  await expect(approve).toHaveAttribute('method', 'post');
+  await expect(approve).toHaveAttribute('action', `/api/public/s/${token}/quote/rev_2/decision`);
+  // The tick box is required by the browser itself: nothing is sent without it.
+  await approve.getByRole('button', { name: 'Approve quote' }).click();
+  expect(posts).toHaveLength(0);
+  await approve.getByRole('checkbox', { name: /I approve this repair for £144\.99/ }).check();
+  await approve.getByRole('textbox', { name: /Your name/ }).fill('Ali Khan');
+  await approve.getByRole('button', { name: 'Approve quote' }).click();
+  await expect(page.getByText(/You approved this quote on/)).toBeVisible();
+  expect(page.url()).toContain(`/s/${token}#quote`);
+  expect(posts).toHaveLength(1);
+  expect(posts[0]!.contentType).toContain('application/x-www-form-urlencoded');
+  expect(Object.fromEntries(new URLSearchParams(posts[0]!.body))).toEqual({ via: 's', accept: 'on', name: 'Ali Khan', decision: 'APPROVED' });
+  await context.close();
+});
+
+test('no JavaScript: decline with a reason posts the plain form', async ({ browser }) => {
+  const token = ssrToken('nojsno');
+  await scriptSsr(token, 200, publicPage());
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  let body = '';
+  await page.route('**/api/public/s/*/quote/*/decision', async (route, req) => {
+    body = req.postData() ?? '';
+    await route.fulfill({ status: 303, headers: { location: `/s/${token}#quote` } });
+  });
+  await page.goto(`/s/${token}`);
+  const decline = page.getByRole('form', { name: 'Decline quote' });
+  await decline.getByRole('textbox', { name: /Why are you declining/ }).fill('Too expensive');
+  await decline.getByRole('button', { name: 'Decline quote' }).click();
+  await expect.poll(() => body).not.toBe('');
+  expect(Object.fromEntries(new URLSearchParams(body))).toEqual({ reason: 'Too expensive', decision: 'DECLINED' });
+  await context.close();
+});
+
+test('with JavaScript the plain forms stay hidden; lang follows the shop when the browser loaded the page', async ({ page }) => {
+  const api = await mockSprint2(page, { me: ME_WITH_SHOP });
+  const token = ssrToken('jslang');
+  api.s3.publicPages[token] = publicPage();
+  await page.goto(`/s/${token}`);
+  await expect(page.getByRole('button', { name: 'Approve quote' })).toHaveCount(1);
+  await expect(page.getByRole('form', { name: 'Decline quote' })).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-GB');
+});
+
+test('an unknown URL still gets a 404 page with <html lang> (several root layouts → global-not-found)', async ({ page }) => {
+  const res = await page.goto('/no-such-page');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  expect(await page.locator('html').getAttribute('lang')).toBe('en');
+});

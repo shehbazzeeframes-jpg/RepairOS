@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { newNonce, publicCsp } from '@/lib/csp';
-import { INTERNAL_HEADER_NAMES } from '@/lib/public-ssr';
+import { INTERNAL_HEADER_NAMES, PUBLIC_SEARCH_HEADER } from '@/lib/public-ssr';
+import { publicQuery } from '@/lib/public-status';
 
 /**
  * Runs before Next's rewrites.
@@ -19,6 +20,8 @@ export function proxy(request: NextRequest) {
 
   const csp = publicCsp(newNonce(), { dev: process.env.NODE_ENV === 'development' });
   headers.set('Content-Security-Policy', csp);
+  const sp = request.nextUrl.searchParams;
+  headers.set(PUBLIC_SEARCH_HEADER, publicQuery({ v: sp.get('v'), q: sp.get('q') }));
   const response = NextResponse.next({ request: { headers } });
   response.headers.set('Content-Security-Policy', csp);
   return response;

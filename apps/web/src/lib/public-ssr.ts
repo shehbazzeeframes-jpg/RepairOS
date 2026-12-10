@@ -14,6 +14,12 @@ export const INTERNAL_SECRET_HEADER = 'X-RepairOS-Internal';
 /** Lower-case names, for stripping from incoming requests. */
 export const INTERNAL_HEADER_NAMES = [CLIENT_IP_HEADER.toLowerCase(), INTERNAL_SECRET_HEADER.toLowerCase()] as const;
 
+/**
+ * Set by proxy.ts on /s/* requests: the `?v=&q=` part the page passes to the API (`publicQuery`). Root layouts get no
+ * search params, so the layout reads this to share the page's cached load (same arguments → one API request).
+ */
+export const PUBLIC_SEARCH_HEADER = 'x-repairos-public-search';
+
 export interface HeaderReader {
   get(name: string): string | null;
 }

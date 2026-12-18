@@ -25,7 +25,7 @@ export async function syncAppRole(adminUrl: string, appUrl: string | undefined):
   try {
     const literal = `'${password.replace(/'/g, "''")}'`;
     await prisma.$executeRawUnsafe(`ALTER ROLE ${APP_ROLE} WITH LOGIN PASSWORD ${literal}`);
-    console.log(`[sync-app-role] ${APP_ROLE} password set from APP_DATABASE_URL`);
+    console.log(`[sync-app-role] ${APP_ROLE} password set from APP_DATABASE_URL or APP_DB_PASSWORD`);
   } finally {
     await prisma.$disconnect();
   }

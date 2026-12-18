@@ -170,6 +170,8 @@ export interface SeedTicketShop {
   /** A deactivated member still assigned to a ticket ("Unassigned" view case), if any. */
   formerStaff?: string | null;
   customerCount: number;
+  /** Staging: every customer email uses this domain (e.g. "demo.test") so no real inbox is ever addressed. */
+  customerEmailDomain?: string;
 }
 
 function keyringFromEnv(): FieldKeyring | null {
@@ -183,6 +185,8 @@ function keyringFromEnv(): FieldKeyring | null {
 }
 
 const DAY = 24 * 3600 * 1000;
+
+const pickDomain = (drawn: string, override: string | undefined): string => override ?? drawn;
 
 interface SeedDevice {
   id: string;
@@ -226,7 +230,8 @@ export async function seedCustomersAndTickets(prisma: PrismaClient, shop: SeedTi
         const createdAt = new Date(now - rng.int(20, 400) * DAY);
         const hasEmail = rng.chance(0.6);
         const ascii = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
-        const email = hasEmail ? `${ascii(first)}.${ascii(last ?? 'shop')}${i}@${rng.pick(m.emailDomains)}` : null;
+        // The domain is drawn either way, so the rest of the pseudo-random data is identical with or without the override.
+        const email = hasEmail ? `${ascii(first)}.${ascii(last ?? 'shop')}${i}@${pickDomain(rng.pick(m.emailDomains), shop.customerEmailDomain)}` : null;
         const smsConsent = rng.chance(0.3);
         await tx.customer.create({
           data: {

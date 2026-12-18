@@ -9,16 +9,18 @@
  *    settings, sample terms v1 and lines on some open tickets (see seed-pricing.ts).
  *  - Sprint 2: default ticket statuses + settings for both shops, and demo customers, devices and tickets across
  *    every status (about three dozen customers for the US shop, eight for the PK shop). See seed-tickets.ts.
- * Every password is Password123!
+ * Every password is Password123! in development/test. On staging (a production build) the seed runs only with
+ * REPAIROS_ENV=staging, DEMO_SEED=1 and DEMO_PASSWORD, which every demo account then uses (see seed-guard.ts and
+ * docs/DEPLOY.md); customer emails then use the reserved demo.test domain and the seeded ticket events are marked as
+ * already notified, so staging never emails anyone about demo data.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { type CountryCode, type Prisma, PrismaClient, type Role } from '@prisma/client';
 import { hashPassword } from 'better-auth/crypto';
 import { DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS } from '@repairos/contracts';
+import { resolveSeedMode } from './seed-guard';
 import { seedPricing } from './seed-pricing';
 import { seedCustomersAndTickets } from './seed-tickets';
-
-const PASSWORD = 'Password123!';
 
 interface SeedUser {
   id: string;
@@ -69,6 +71,9 @@ const SHOPS: SeedShop[] = [
     owner: { id: 'seed_user_pk_owner', name: 'PK Owner', email: 'owner.pk@demo.test' },
   },
 ];
+
+/** Staging only: seeded customers get addresses on this reserved (RFC 6761) domain instead of real-looking ones. */
+const STAGING_CUSTOMER_EMAIL_DOMAIN = 'demo.test';
 
 /** Staff of the US demo shop. */
 const US_STAFF: (SeedUser & { role: Role; deactivated?: boolean })[] = [
@@ -314,12 +319,12 @@ async function seedUsStaff(prisma: PrismaClient, shop: SeedShop, ownerId: string
 }
 
 async function main() {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('Refusing to seed demo users and shops with NODE_ENV=production');
-  }
+  // Throws (exit 1) on a production build unless REPAIROS_ENV=staging, DEMO_SEED=1 and DEMO_PASSWORD are set.
+  const { mode, password } = resolveSeedMode(process.env);
+  const staging = mode === 'staging';
   const prisma = new PrismaClient();
   try {
-    const passwordHash = await hashPassword(PASSWORD);
+    const passwordHash = await hashPassword(password);
     for (const s of SHOPS) {
       const owner = await seedShop(prisma, s, passwordHash);
       if (s.country === 'US') {
@@ -332,6 +337,8 @@ async function main() {
           staff: [await idOf('frontdesk@demo.test'), await idOf('tech@demo.test'), await idOf('manager@demo.test'), owner.id],
           formerStaff: await idOf('former@demo.test'),
           customerCount: 36,
+
+          customerEmailDomain: staging ? STAGING_CUSTOMER_EMAIL_DOMAIN : undefined,
         });
       } else {
         await seedCustomersAndTickets(prisma, {
@@ -340,12 +347,25 @@ async function main() {
           currency: MARKET_DEFAULTS[s.country].currency,
           staff: [owner.id],
           customerCount: 8,
+
+          customerEmailDomain: staging ? STAGING_CUSTOMER_EMAIL_DOMAIN : undefined,
         });
       }
       // Sprint 3 A: price list, parts, quote/print settings, sample terms, lines on open tickets.
       await seedPricing(prisma, { id: s.id, name: s.name, country: s.country, currency: MARKET_DEFAULTS[s.country].currency, ownerId: owner.id });
     }
-    console.log(`[seed] done. Password for every demo user: ${PASSWORD}`);
+    if (staging) {
+      // Defence in depth: the outbox trigger already skips writes without a shop context (B33), so this normally
+      // finds nothing; if it ever does, demo history must never notify a customer.
+      const n = await prisma.notificationOutbox.updateMany({
+        where: { shopId: { in: SHOPS.map((s) => s.id) }, processedAt: null },
+        data: { processedAt: new Date() },
+      });
+      console.log(`[seed] staging: ${n.count} seeded ticket events marked as already notified`);
+      console.log('[seed] done. Every demo user signs in with DEMO_PASSWORD.');
+    } else {
+      console.log(`[seed] done. Password for every demo user: ${password}`);
+    }
   } finally {
     await prisma.$disconnect();
   }

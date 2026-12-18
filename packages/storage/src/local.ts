@@ -1,12 +1,10 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { assertSafeKey } from './keys';
+import { contentDispositionFor, type Query, SignedFileUrls, type SignedDownloadSource, type VerifiedLocalRequest } from './signed-url';
 import {
-  checkUploadInput,
-  safeDownloadName,
   StorageError,
-  ttl,
   type ObjectHead,
   type PresignedDownload,
   type PresignedDownloadInput,
@@ -29,19 +27,6 @@ export interface LocalDiskOptions {
   now?: () => Date;
 }
 
-export type LocalOp = 'get' | 'put';
-
-export interface VerifiedLocalRequest {
-  op: LocalOp;
-  key: string;
-  /** put: the Content-Type the client must send. */
-  contentType: string | null;
-  /** put: the exact body size. */
-  contentLength: number | null;
-  /** get: attachment file name, or null for inline. */
-  downloadFileName: string | null;
-}
-
 interface MetaFile {
   contentType: string;
   size: number;
@@ -49,29 +34,22 @@ interface MetaFile {
   etag: string;
 }
 
-type Query = URLSearchParams | Record<string, string | string[] | undefined>;
-const q = (query: Query, key: string): string | null => {
-  if (query instanceof URLSearchParams) return query.get(key);
-  const v = query[key];
-  return (Array.isArray(v) ? v[0] : v) ?? null;
-};
-
 /**
  * Dev/test adapter: files under `rootDir`, with S3-like signed, expiring URLs (HMAC-SHA256 over operation, key,
  * expiry and the upload conditions). The API serves them later through one route that calls `verifyRequest`
  * and then `readForDownload` / `writeUpload`. Content type and size of uploads are enforced on write.
  */
-export class LocalDiskStorageProvider implements StorageProvider {
+export class LocalDiskStorageProvider implements StorageProvider, SignedDownloadSource {
   readonly name = 'local' as const;
   private readonly root: string;
-  private readonly base: string;
   private readonly now: () => Date;
+  private readonly urls: SignedFileUrls;
 
   constructor(private readonly options: LocalDiskOptions) {
     if (!options.signingSecret || options.signingSecret.length < 32) throw new Error('LocalDiskStorageProvider: signingSecret must be at least 32 characters');
     this.root = resolve(options.rootDir);
-    this.base = options.publicBaseUrl.replace(/\/$/, '');
     this.now = options.now ?? (() => new Date());
+    this.urls = new SignedFileUrls(options);
   }
 
   /** Absolute path for a key, guaranteed inside the root. */
@@ -88,65 +66,20 @@ export class LocalDiskStorageProvider implements StorageProvider {
     return join(this.root, '.meta', `${key}.json`);
   }
 
-  private sign(parts: (string | number | null)[]): string {
-    return createHmac('sha256', this.options.signingSecret)
-      .update(['v1', ...parts.map((p) => (p === null ? '' : String(p)))].join('\n'))
-      .digest('base64url');
-  }
-
-  private url(key: string, params: Record<string, string>): string {
-    return `${this.base}/${key}?${new URLSearchParams(params).toString()}`;
-  }
-
   async createUploadUrl(input: PresignedUploadInput): Promise<PresignedUpload> {
     this.pathFor(input.key);
-    checkUploadInput(input);
-    const exp = Math.floor(this.now().getTime() / 1000) + ttl(input.expiresInSeconds);
-    const sig = this.sign(['put', input.key, exp, input.contentType, input.contentLength, null]);
-    return {
-      url: this.url(input.key, { op: 'put', exp: String(exp), ct: input.contentType, len: String(input.contentLength), sig }),
-      method: 'PUT',
-      headers: { 'Content-Type': input.contentType },
-      key: input.key,
-      expiresAt: new Date(exp * 1000),
-      enforced: { contentType: true, contentLength: true },
-    };
+    return this.urls.createUploadUrl(input);
   }
 
   async createDownloadUrl(input: PresignedDownloadInput): Promise<PresignedDownload> {
     this.pathFor(input.key);
-    const exp = Math.floor(this.now().getTime() / 1000) + ttl(input.expiresInSeconds);
-    const name = input.downloadFileName ? safeDownloadName(input.downloadFileName) : null;
-    const sig = this.sign(['get', input.key, exp, null, null, name]);
-    const params: Record<string, string> = { op: 'get', exp: String(exp) };
-    if (name) params.dl = name;
-    params.sig = sig;
-    return { url: this.url(input.key, params), expiresAt: new Date(exp * 1000) };
+    return this.urls.createDownloadUrl(input);
   }
 
-  /**
-   * Checks a request to the file route: `key` is the path after the base URL, `query` its query string, `method`
-   * the HTTP method (GET/HEAD for downloads, PUT for uploads). Throws BAD_SIGNATURE / EXPIRED / INVALID_KEY.
-   */
+  /** See SignedFileUrls.verifyRequest (also refuses keys that would leave the root). */
   verifyRequest(key: string, query: Query, method: string): VerifiedLocalRequest {
     this.pathFor(key);
-    const op = q(query, 'op');
-    const exp = Number(q(query, 'exp'));
-    const sig = q(query, 'sig') ?? '';
-    const m = method.toUpperCase();
-    if ((op === 'get' && m !== 'GET' && m !== 'HEAD') || (op === 'put' && m !== 'PUT') || (op !== 'get' && op !== 'put')) {
-      throw new StorageError('Method does not match the signed operation', 'BAD_SIGNATURE');
-    }
-    if (!Number.isInteger(exp)) throw new StorageError('Missing expiry', 'BAD_SIGNATURE');
-    const ct = op === 'put' ? q(query, 'ct') : null;
-    const len = op === 'put' ? Number(q(query, 'len')) : null;
-    const dl = op === 'get' ? q(query, 'dl') : null;
-    const expected = this.sign([op, key, exp, ct, len, dl]);
-    const a = Buffer.from(expected);
-    const b = Buffer.from(sig);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new StorageError('Invalid signature', 'BAD_SIGNATURE');
-    if (exp * 1000 < this.now().getTime()) throw new StorageError('URL expired', 'EXPIRED');
-    return { op, key, contentType: ct, contentLength: len, downloadFileName: dl };
+    return this.urls.verifyRequest(key, query, method);
   }
 
   /** Handles a verified PUT: enforces Content-Type and the exact size, then writes atomically. */
@@ -165,8 +98,7 @@ export class LocalDiskStorageProvider implements StorageProvider {
     const head = await this.head(verified.key);
     const body = await this.get(verified.key);
     if (!head || !body) return null;
-    const disposition = verified.downloadFileName ? `attachment; filename="${verified.downloadFileName}"` : 'inline';
-    return { body, contentType: head.contentType ?? 'application/octet-stream', contentDisposition: disposition };
+    return { body, contentType: head.contentType ?? 'application/octet-stream', contentDisposition: contentDispositionFor(verified) };
   }
 
   async head(key: string): Promise<ObjectHead | null> {

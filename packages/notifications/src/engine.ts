@@ -513,7 +513,7 @@ export class NotificationEngine {
     await afterCommit(async () => {
       for (const u of users) {
         try {
-          await this.deps.providers.email.send({ to: u.email, ...email });
+          await this.deps.providers.email.send({ to: u.email, ...email }, { shopId: shop.id });
         } catch (err) {
           this.deps.logger?.warn({ shopId: shop.id, threshold, err: err instanceof Error ? err.message : String(err) }, 'SMS usage email failed');
         }
@@ -726,7 +726,7 @@ export class NotificationEngine {
           headers,
           // Review M2: Resend drops a second request with the same key (24 h).
           idempotencyKey: m.id,
-        });
+        }, { shopId: shop.id });
         return { providerMessageId: r.id, provider: this.deps.providers.email.name === 'resend' ? 'RESEND' : 'EMAIL_OUTBOX', status: 'sent' };
       } catch (err) {
         throw emailSendError(err);

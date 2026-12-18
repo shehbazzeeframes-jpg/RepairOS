@@ -19,7 +19,7 @@ describe('processEmailJob', () => {
     await expect(processEmailJob({ id: '1', data: { message, track }, attemptsMade: 0, opts: { attempts: 3 } }, d)).resolves.toEqual({
       id: 'm1',
     });
-    expect(d.provider.send).toHaveBeenCalledWith(message);
+    expect(d.provider.send).toHaveBeenCalledWith(message, { shopId: 'shop' });
     expect(d.markInvite).toHaveBeenCalledWith(track, 'SENT');
   });
 

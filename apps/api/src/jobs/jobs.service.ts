@@ -1,0 +1,171 @@
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { IDEMPOTENCY_WINDOW_MINUTES, UNMATCHED_INBOUND_RETENTION_DAYS, WEBHOOK_EVENT_RETENTION_DAYS } from '@repairos/contracts';
+import { dueStorageCleanup, finishStorageCleanup, purgeExpiredIdempotencyKeys, sweepUnusedPasscodes } from '@repairos/db';
+import { EMAIL_JOB_OPTIONS, type EmailProvider, type SendEmailJobData } from '@repairos/email';
+import { runSchedulerTick, type SendMessageJob } from '@repairos/notifications';
+import { runStorageCleanup } from '@repairos/storage';
+import { waitUntil } from '@vercel/functions';
+import { CONFIG, type AppConfig } from '../config';
+import { EMAIL_PROVIDER, EmailService } from '../email/email.service';
+import { FileStorageService } from '../files/storage.service';
+import { NotifyService } from '../notifications/notify.service';
+import { PrismaService } from '../prisma/prisma.service';
+import type { JobTransport } from './transport';
+import { JOB_TRANSPORT } from './transport.provider';
+
+/** Never schedule a tick sooner than this after the previous one (the old worker ticked every 15 s). */
+export const MIN_REARM_SECONDS = 15;
+
+/**
+ * The work behind Vercel Queues consumers and Vercel Cron routes, run inside the API (the same engine, Prisma app-role
+ * client and providers as request handling). apps/worker keeps doing the same work with BullMQ where it runs.
+ * Logs never include message bodies, addresses or links.
+ */
+@Injectable()
+export class JobsService implements OnModuleDestroy {
+  private readonly logger = new Logger('Jobs');
+  private readonly inFlight = new Set<Promise<unknown>>();
+
+  constructor(
+    @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(JOB_TRANSPORT) readonly transport: JobTransport,
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(NotifyService) private readonly notify: NotifyService,
+    @Inject(EMAIL_PROVIDER) private readonly email: EmailProvider,
+    @Inject(EmailService) private readonly emails: EmailService,
+    @Inject(FileStorageService) private readonly storage: FileStorageService,
+  ) {}
+
+  /**
+   * One email. Throws so the queue retries; on the last attempt (EMAIL_JOB_OPTIONS.attempts) the invite becomes FAILED
+   * and the job is dropped. `attempt` is 1-based (Vercel: metadata.deliveryCount).
+   */
+  async runEmail(data: SendEmailJobData, attempt: number): Promise<'sent' | 'failed' | 'retry'> {
+    const { message, track } = data;
+    try {
+      await this.email.send(message, { shopId: track?.shopId ?? null });
+      if (track) await this.emails.markInvite(track, 'SENT');
+      return 'sent';
+    } catch (err) {
+      const final = attempt >= EMAIL_JOB_OPTIONS.attempts;
+      this.logger.warn(`email attempt ${attempt}/${EMAIL_JOB_OPTIONS.attempts} failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (!final) throw err;
+      if (track) await this.emails.markInvite(track, 'FAILED');
+      return 'failed';
+    }
+  }
+
+  /**
+   * One provider attempt for a message (claimed first, so a duplicate delivery never sends twice: at most once per
+   * attempt). Fallbacks are queued; temporary errors are retried by the engine via `nextAttemptAt`, which the
+   * notification tick picks up, so the queue message itself is never retried.
+   */
+  async runMessage(job: SendMessageJob, now = new Date()): Promise<{ fallbacks: number }> {
+    const fallbacks = await this.notify.engine.sendMessage(job.shopId, job.messageId, now);
+    for (const id of fallbacks) await this.transport.sendMessage({ shopId: job.shopId, messageId: id });
+    await this.rearm(now);
+    return { fallbacks: fallbacks.length };
+  }
+
+  /**
+   * Notification tick: consumes the ticket-event outbox (exactly once per row) and advances due messages, handing ready
+   * ones to `messages`; then schedules the next tick for the next due moment (grace delay, quiet hours, retry, stale
+   * claim). Ticks are idempotent: running one twice, or late, only finds less to do.
+   */
+  async runNotifyTick(now = new Date()): Promise<{ outbox: number; advanced: number; dispatched: number; nextInSeconds: number | null }> {
+    const r = await runSchedulerTick(
+      this.notify.engine,
+      this.prisma.base,
+      (shopId, messageId) => this.transport.sendMessage({ shopId, messageId }),
+      now,
+      { onError: (err, what) => this.logger.error(`notification tick step failed (${what}): ${err instanceof Error ? err.message : String(err)}`) },
+    );
+    const nextInSeconds = await this.rearm(now);
+    if (r.outbox || r.advanced) this.logger.log(`notification tick: ${JSON.stringify({ ...r, nextInSeconds })}`);
+    return { ...r, nextInSeconds };
+  }
+
+  /**
+   * Schedules one tick for the next due work (deduplicated per target second, so concurrent ticks and message jobs
+   * re-arming the same moment create one message). Nothing pending: nothing scheduled (the next write kicks again).
+   */
+  async rearm(now = new Date()): Promise<number | null> {
+    if (this.transport.kind === 'bullmq') return null;
+    const rows = await this.prisma.base.$queryRaw<{ at: Date | null }[]>`SELECT app_next_notification_work_at() AS "at"`;
+    const at = rows[0]?.at ?? null;
+    if (!at) return null;
+    // Naive UTC timestamp read back as local by the driver: Prisma returns it as a UTC Date.
+    const delay = Math.max(MIN_REARM_SECONDS, Math.ceil((at.getTime() - now.getTime()) / 1000));
+    const target = Math.floor(now.getTime() / 1000) + delay;
+    await this.transport.kickNotifications({ reason: 'rearm' }, { delaySeconds: delay, idempotencyKey: `notify-tick-${target}` });
+    return delay;
+  }
+
+  /**
+   * After a write: if the ticket-event outbox has rows waiting, ask for a tick now (Vercel only; the BullMQ worker
+   * ticks on its own). Never throws: the daily cron catches up anything missed.
+   */
+  async kickIfPending(): Promise<boolean> {
+    if (this.transport.kind === 'bullmq') return false;
+    try {
+      const rows = await this.prisma.base.$queryRaw<{ id: string }[]>`SELECT "id" FROM app_pending_notification_outbox(1)`;
+      if (!rows.length) return false;
+      await this.transport.kickNotifications({ reason: 'kick' });
+      return true;
+    } catch (err) {
+      this.logger.warn(`could not kick the notification tick: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
+
+  /** Daily Vercel Cron: the worker's daily jobs (UTC), then a catch-up notification tick. Each step runs even if another fails. */
+  async runDaily(now = new Date()): Promise<Record<string, number | string>> {
+    const db = this.prisma.base;
+    const out: Record<string, number | string> = {};
+    const step = async (name: string, fn: () => Promise<number>) => {
+      try {
+        out[name] = await fn();
+      } catch (err) {
+        out[name] = 'failed';
+        this.logger.error(`daily ${name} failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    };
+    await step('passcodeSweep', () => sweepUnusedPasscodes(db));
+    await step('idempotencyKeyPurge', () => purgeExpiredIdempotencyKeys(db, IDEMPOTENCY_WINDOW_MINUTES));
+    await step('webhookEventPurge', async () => {
+      const rows = await db.$queryRaw<{ n: number }[]>`SELECT app_purge_messaging(${WEBHOOK_EVENT_RETENTION_DAYS}::int, ${UNMATCHED_INBOUND_RETENTION_DAYS}::int) AS "n"`;
+      return Number(rows[0]?.n ?? 0);
+    });
+    await step('storageCleanup', async () => {
+      const r = await runStorageCleanup({
+        due: (batch) => dueStorageCleanup(db, batch),
+        finish: (ids) => finishStorageCleanup(db, ids),
+        deleteObject: (key) => this.storage.provider.delete(key),
+        logger: { info: (o, m) => this.logger.log(`${m ?? ''} ${JSON.stringify(o)}`), warn: (o, m) => this.logger.warn(`${m ?? ''} ${JSON.stringify(o)}`) },
+      });
+      return r.deleted;
+    });
+    await step('notifyTick', async () => (await this.runNotifyTick(now)).dispatched);
+    this.logger.log(`daily jobs: ${JSON.stringify(out)}`);
+    return out;
+  }
+
+  /**
+   * Work started after a response was sent: on Vercel, `waitUntil` keeps the function alive until it is done; tests
+   * await `idle()`.
+   */
+  track(p: Promise<unknown>): void {
+    const done = p.catch(() => undefined).finally(() => this.inFlight.delete(done));
+    this.inFlight.add(done);
+    waitUntil(done);
+  }
+
+  async idle(): Promise<void> {
+    while (this.inFlight.size) await Promise.all([...this.inFlight]);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.idle();
+    await this.transport.close();
+  }
+}

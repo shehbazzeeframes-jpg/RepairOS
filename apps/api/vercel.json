@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "pnpm install --frozen-lockfile --prod=false",
+  "buildCommand": "cd ../.. && pnpm vercel:build:api",
+  "outputDirectory": "public",
+  "rewrites": [{ "source": "/api/:path*", "destination": "/api/index" }],
+  "functions": {
+    "api/index.js": { "maxDuration": 60 },
+    "api/queues/email.js": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "repairos-email" }]
+    },
+    "api/queues/messages.js": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "repairos-messages" }]
+    },
+    "api/queues/notify.js": {
+      "maxDuration": 120,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "repairos-notify" }]
+    }
+  },
+  "crons": [{ "path": "/api/cron/daily", "schedule": "17 3 * * *" }]
+}

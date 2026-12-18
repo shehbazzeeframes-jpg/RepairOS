@@ -12,6 +12,7 @@ import {
   PHOTO_ACCEPT as CONTRACT_PHOTO_ACCEPT,
   PHOTO_MAX_EDGE_PX,
   PHOTO_MAX_INPUT_BYTES,
+  PHOTO_UPLOAD_TARGET_BYTES,
   MAX_PHOTOS_PER_TICKET,
 } from '@repairos/contracts';
 
@@ -164,6 +165,39 @@ export function fitWithin(width: number, height: number, max = PHOTO_MAX_EDGE) {
   if (long <= max) return { width, height, scaled: false };
   const k = max / long;
   return { width: Math.round(width * k), height: Math.round(height * k), scaled: true };
+}
+
+/** Largest photo the browser sends (below the 4 MB request limit of serverless hosts). */
+export const PHOTO_UPLOAD_BUDGET = PHOTO_UPLOAD_TARGET_BYTES;
+
+/** JPEG qualities tried, best first, at each size. */
+const SHRINK_QUALITIES = [0.85, 0.75, 0.65] as const;
+/** Never shrink the long edge below this while trying to fit the budget. */
+const SHRINK_MIN_EDGE = 1024;
+
+/**
+ * Re-encodes until the photo fits `budget` bytes: each quality at the full size first, then the long edge shrinks by
+ * 20 % at a time (not below 1024 px). `encode(maxEdge, quality)` draws the decoded photo to fit `maxEdge` and returns
+ * a JPEG (null if the browser could not encode). Returns the first result that fits, else the smallest one (the
+ * server then answers 413 with a readable message).
+ */
+export async function shrinkToBudget(
+  encode: (maxEdge: number, quality: number) => Promise<Blob | null>,
+  opts: { maxEdge?: number; budget?: number } = {},
+): Promise<Blob | null> {
+  const budget = opts.budget ?? PHOTO_UPLOAD_BUDGET;
+  let edge = opts.maxEdge ?? PHOTO_MAX_EDGE;
+  let smallest: Blob | null = null;
+  for (;;) {
+    for (const quality of SHRINK_QUALITIES) {
+      const out = await encode(edge, quality);
+      if (!out) continue;
+      if (out.size <= budget) return out;
+      if (!smallest || out.size < smallest.size) smallest = out;
+    }
+    if (edge <= SHRINK_MIN_EDGE) return smallest;
+    edge = Math.max(SHRINK_MIN_EDGE, Math.round(edge * 0.8));
+  }
 }
 
 // ---------- Transport ----------

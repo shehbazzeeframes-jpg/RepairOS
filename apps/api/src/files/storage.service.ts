@@ -1,14 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { SIGNED_URL_TTL_SECONDS, type SignedFileUrl } from '@repairos/contracts';
 import { afterCommit, ORPHAN_GUARD_HOURS, type ScopedTx } from '@repairos/db';
-import { createStorageProvider, LocalDiskStorageProvider, type StorageProvider } from '@repairos/storage';
+import { createStorageProvider, LocalDiskStorageProvider, type SignedDownloadSource, type StorageProvider, VercelBlobStorageProvider } from '@repairos/storage';
 import { apiError } from '../common/errors';
 import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * Object storage for photos, signatures and logos (PH5, SEC4) behind `@repairos/storage`: S3/R2 in production, local
- * disk in development/test. Every key starts with `shops/<shopId>/` and is built from ids and random UUIDs only;
+ * Object storage for photos, signatures and logos (PH5, SEC4) behind `@repairos/storage`: S3/R2 or private Vercel
+ * Blob in production, local disk in development/test. Every key starts with `shops/<shopId>/` and is built from ids and random UUIDs only;
  * signed URLs (5 min) are issued only after the caller's tenant/permission check and the key prefix check here.
  *
  * Orphans: `guard()` records the keys in `storage_cleanup` (due in 24 h) BEFORE anything is stored, in its own
@@ -28,8 +28,9 @@ export class FileStorageService {
     this.provider = createStorageProvider(config.storage);
   }
 
-  get local(): LocalDiskStorageProvider | null {
-    return this.provider instanceof LocalDiskStorageProvider ? this.provider : null;
+  /** Adapters whose downloads go through our signed route (local disk in dev/test, private Vercel Blob). */
+  get signedSource(): SignedDownloadSource | null {
+    return this.provider instanceof LocalDiskStorageProvider || this.provider instanceof VercelBlobStorageProvider ? this.provider : null;
   }
 
   get maxUploadBytes(): number {

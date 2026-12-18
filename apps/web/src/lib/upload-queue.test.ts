@@ -11,6 +11,7 @@ import {
   type UploadAction,
   type UploadItem,
 } from './upload-queue';
+import { PHOTO_UPLOAD_BUDGET, shrinkToBudget } from './upload-queue';
 
 const MB = 1024 * 1024;
 
@@ -157,5 +158,40 @@ describe('summary', () => {
     expect(uploadSummary(items)).toEqual({ total: 3, active: 1, done: 1, failed: 1 });
     expect(hasUnfinishedUploads(items)).toBe(true);
     expect(hasUnfinishedUploads([items[0]!, items[2]!])).toBe(false);
+  });
+});
+
+describe('shrinkToBudget (photos stay under the 4 MB serverless request limit)', () => {
+  /** Fake encoder: size grows with edge² and quality, like JPEG roughly does (a size-only stand-in for a Blob). */
+  const encoder = (bytesAtFull: number, fullEdge = 2560) => {
+    const calls: [number, number][] = [];
+    const encode = async (edge: number, quality: number) => {
+      calls.push([edge, quality]);
+      return { size: Math.round(bytesAtFull * (edge / fullEdge) ** 2 * (quality / 0.85)) } as Blob;
+    };
+    return { encode, calls };
+  };
+
+  it('keeps full size and the best quality when that fits', async () => {
+    const { encode, calls } = encoder(2_000_000);
+    const out = await shrinkToBudget(encode);
+    expect(out?.size).toBe(2_000_000);
+    expect(calls).toEqual([[2560, 0.85]]);
+  });
+
+  it('lowers quality first, then the size, until it fits the budget', async () => {
+    const { encode, calls } = encoder(9_000_000);
+    const out = await shrinkToBudget(encode);
+    expect(out!.size).toBeLessThanOrEqual(PHOTO_UPLOAD_BUDGET);
+    expect(PHOTO_UPLOAD_BUDGET).toBeLessThan(4 * 1024 * 1024);
+    expect(calls.slice(0, 3).map(([e]) => e)).toEqual([2560, 2560, 2560]);
+    expect(calls.at(-1)![0]).toBeLessThan(2560);
+  });
+
+  it('returns the smallest attempt when nothing fits, and null when the browser cannot encode', async () => {
+    const { encode } = encoder(500_000_000);
+    const out = await shrinkToBudget(encode);
+    expect(out!.size).toBeGreaterThan(PHOTO_UPLOAD_BUDGET);
+    expect(await shrinkToBudget(async () => null)).toBeNull();
   });
 });

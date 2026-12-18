@@ -418,7 +418,30 @@ describe('security hardening', () => {
     expect(prod.storage.provider).toBe('s3');
     expect(prod.email.provider).toBe('resend');
     expect(prod.devOutbox).toBe(true); // set, but the controller still refuses (see invites.test.ts)
+    expect(prod.staging).toBe(false);
     expect(loadConfig({ ...base, NODE_ENV: 'development' }).devOutbox).toBe(false);
+
+    // Staging tester deployment: no Resend, SMS/WhatsApp off; a real deployment still refuses the same settings.
+    const { RESEND_API_KEY: _k, RESEND_WEBHOOK_SECRET: _w, EMAIL_FROM: _f, ...noResend } = prodEnv;
+    const stagingEnv = { ...noResend, REPAIROS_ENV: 'staging', EMAIL_PROVIDER: 'disabled' };
+    const staging = loadConfig(stagingEnv);
+    expect(staging).toMatchObject({ staging: true, email: { provider: 'disabled' }, messaging: { sms: 'none', whatsapp: 'none' } });
+    // On Vercel (VERCEL=1) work goes to Vercel Queues and the daily jobs need the cron secret.
+    expect(staging.queueTransport).toBe('bullmq');
+    expect(() => loadConfig({ ...stagingEnv, VERCEL: '1' })).toThrow(/CRON_SECRET/);
+    expect(() => loadConfig({ ...stagingEnv, VERCEL: '1', CRON_SECRET: 'short' })).toThrow(/at least 16/);
+    expect(loadConfig({ ...stagingEnv, VERCEL: '1', CRON_SECRET: 'c'.repeat(64) })).toMatchObject({ queueTransport: 'vercel', cronSecret: 'c'.repeat(64) });
+    expect(() => loadConfig({ ...stagingEnv, QUEUE_TRANSPORT: 'inline' })).toThrow(/only allowed in tests/);
+    // Neon: the app-role URL can be derived from the integration's DATABASE_URL and APP_DB_PASSWORD.
+    const { APP_DATABASE_URL: _a, ...noAppUrl } = stagingEnv;
+    const derived = loadConfig({ ...noAppUrl, DATABASE_URL: 'postgresql://neondb_owner:o@ep-x-pooler.aws.neon.tech/neondb?sslmode=require', APP_DB_PASSWORD: 'apppw' });
+    expect(new URL(derived.databaseUrl)).toMatchObject({ username: 'repairos_app', password: 'apppw', hostname: 'ep-x-pooler.aws.neon.tech' });
+    expect(derived.databaseUrl).toContain('pgbouncer=true');
+    expect(() => loadConfig({ ...noAppUrl, DATABASE_URL: 'postgresql://neondb_owner:o@h/db' })).toThrow(/APP_DATABASE_URL/);
+    for (const REPAIROS_ENV of [undefined, 'production']) {
+      expect(() => loadConfig({ ...stagingEnv, REPAIROS_ENV })).toThrow(/EMAIL_PROVIDER=disabled is only allowed with REPAIROS_ENV=staging/);
+      expect(() => loadConfig({ ...noResend, REPAIROS_ENV })).toThrow(/RESEND_API_KEY and EMAIL_FROM/);
+    }
   });
 
   it('keeps a safe x-request-id and replaces an unsafe one', async () => {

@@ -1,48 +1,32 @@
-import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import {
-  createEmailProvider,
-  EMAIL_JOB_OPTIONS,
-  EMAIL_QUEUE,
-  type EmailMessage,
-  type EmailProvider,
-  type InviteEmailTracking,
-  SEND_EMAIL_JOB,
-  type SendEmailJobData,
-} from '@repairos/email';
-import { Queue } from 'bullmq';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { createEmailProvider, type EmailMessage, type EmailProvider, type InviteEmailTracking } from '@repairos/email';
 import { CONFIG, type AppConfig } from '../config';
+import { JOB_TRANSPORT } from '../jobs/transport.provider';
+import type { JobTransport } from '../jobs/transport';
+import { RedisService } from '../files/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { StagingOutboxStore } from './staging-outbox.store';
 
-/** Parses REDIS_URL into ioredis/BullMQ connection options. */
-export function redisConnection(url: string) {
-  const u = new URL(url);
-  return {
-    host: u.hostname,
-    port: Number(u.port || 6379),
-    username: u.username || undefined,
-    password: u.password ? decodeURIComponent(u.password) : undefined,
-    db: u.pathname.length > 1 ? Number(u.pathname.slice(1)) : undefined,
-  };
-}
+export { redisConnection } from '../jobs/transport';
 
 export const EMAIL_PROVIDER = Symbol('EMAIL_PROVIDER');
 
 /**
  * Sends email after the change that triggered it has committed.
- *  - queue mode (dev/prod): adds a job to the BullMQ `email` queue; apps/worker sends it with 3 attempts and
- *    updates the invite's `emailStatus`.
+ *  - queue mode (dev/prod): hands the email to the job transport (BullMQ `email` queue for apps/worker, or the Vercel
+ *    Queues `repairos-email` topic); it is sent with 3 attempts and the invite's `emailStatus` is updated.
  *  - sync mode (tests, or EMAIL_DELIVERY=sync): sends in-process and updates `emailStatus` right away.
  * Never throws: a failure is logged (without the message body, which holds the link) and recorded as FAILED.
  */
 @Injectable()
-export class EmailService implements OnModuleDestroy {
+export class EmailService {
   private readonly logger = new Logger('EmailService');
-  private queue: Queue<SendEmailJobData> | null = null;
 
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(EMAIL_PROVIDER) private readonly provider: EmailProvider,
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(JOB_TRANSPORT) private readonly transport: JobTransport,
   ) {}
 
   get mode(): 'queue' | 'sync' {
@@ -52,7 +36,7 @@ export class EmailService implements OnModuleDestroy {
   async dispatch(message: EmailMessage, track?: InviteEmailTracking): Promise<void> {
     if (this.config.emailDelivery === 'queue') {
       try {
-        await this.getQueue().add(SEND_EMAIL_JOB, { message, ...(track ? { track } : {}) }, EMAIL_JOB_OPTIONS);
+        await this.transport.sendEmail({ message, ...(track ? { track } : {}) });
       } catch (err) {
         this.logger.error(`Could not queue email (${err instanceof Error ? err.message : String(err)})`);
         if (track) await this.markInvite(track, 'FAILED');
@@ -60,7 +44,7 @@ export class EmailService implements OnModuleDestroy {
       return;
     }
     try {
-      await this.provider.send(message);
+      await this.provider.send(message, { shopId: track?.shopId ?? null });
       if (track) await this.markInvite(track, 'SENT');
     } catch (err) {
       this.logger.error(`Email send failed (${err instanceof Error ? err.message : String(err)})`);
@@ -69,7 +53,7 @@ export class EmailService implements OnModuleDestroy {
   }
 
   /** Only updates the invite if no newer send superseded this one. */
-  private async markInvite(track: InviteEmailTracking, status: 'SENT' | 'FAILED'): Promise<void> {
+  async markInvite(track: InviteEmailTracking, status: 'SENT' | 'FAILED'): Promise<void> {
     try {
       await this.prisma
         .forShop({ shopId: track.shopId })
@@ -79,23 +63,12 @@ export class EmailService implements OnModuleDestroy {
     }
   }
 
-  private getQueue(): Queue<SendEmailJobData> {
-    if (!this.queue) {
-      this.queue = new Queue<SendEmailJobData>(EMAIL_QUEUE, {
-        connection: { ...redisConnection(this.config.redisUrl), maxRetriesPerRequest: 3, enableOfflineQueue: false },
-      });
-      this.queue.on('error', (err) => this.logger.warn(`email queue: ${err.message}`));
-    }
-    return this.queue;
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.queue?.close();
-  }
 }
 
 export const emailProviderFactory = {
   provide: EMAIL_PROVIDER,
-  inject: [CONFIG],
-  useFactory: (config: AppConfig) => createEmailProvider(config.email),
+  inject: [CONFIG, RedisService],
+  // EMAIL_PROVIDER=disabled (staging): emails are recorded in Redis for /dev/outbox instead of being sent.
+  useFactory: (config: AppConfig, redis: RedisService) =>
+    createEmailProvider(config.email, { recordedStore: config.email.provider === 'disabled' ? new StagingOutboxStore(redis) : null }),
 };

@@ -19,3 +19,4 @@ export * from './tickets';
 export function createPrismaClient(url?: string, options: { log?: ('query' | 'info' | 'warn' | 'error')[] } = {}) {
   return new PrismaClient({ datasourceUrl: url, log: options.log ?? ['warn', 'error'] });
 }
+export * from './database-url';

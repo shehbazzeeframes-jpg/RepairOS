@@ -1,3 +1,4 @@
+import { resolveAppDatabaseUrl } from '@repairos/db';
 import { type EmailConfig, isDevNodeEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
 
 export interface WorkerConfig {
@@ -19,7 +20,7 @@ export interface WorkerConfig {
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const nodeEnv = requireNodeEnv(env);
   const email = loadEmailConfig(env);
-  const appDatabaseUrl = env.APP_DATABASE_URL?.trim() || null;
+  const appDatabaseUrl = resolveAppDatabaseUrl(env);
   if (!appDatabaseUrl && !isDevNodeEnv(nodeEnv)) {
     throw new Error(`Missing required environment variable APP_DATABASE_URL: NODE_ENV=${nodeEnv} must record invite email status`);
   }

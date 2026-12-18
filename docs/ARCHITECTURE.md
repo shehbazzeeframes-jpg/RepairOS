@@ -25,7 +25,7 @@
 | Testing | Vitest (unit), Supertest (API integration against real Postgres in Docker), Playwright (E2E) | |
 | Quality | ESLint, Prettier, `tsc --noEmit`, Astryx `is-my-code-good` review, axe accessibility checks | |
 | CI/CD | GitHub Actions: lint → typecheck → test → build → preview deploy | |
-| Hosting (MVP) | Web on **Vercel**; API, worker, Postgres, Redis on **Railway** (or Render). Move to AWS (ECS + RDS) after product-market fit | Low cost, fast setup |
+| Hosting (MVP) | Staging: everything on **Vercel** (web project + API project on Vercel Functions, Vercel Queues + Cron instead of the worker, Neon Postgres, Marketplace Redis, private Vercel Blob; see `docs/DEPLOY.md`). Alternative: API, worker, Postgres, Redis on Railway. Move to AWS (ECS + RDS) after product-market fit | Low cost, fast setup |
 | Observability | Sentry (errors), PostHog (product analytics, feature flags), structured logs (pino) | |
 
 ## Repository layout
@@ -100,6 +100,7 @@ quote decision use the client IP the API computes:
 |---|---|---|
 | Local dev (`next dev`/`next start` on the same machine, `/api` rewrite) | `loopback` (default) | Only the local Next proxy may set `X-Forwarded-For` |
 | Single VM behind nginx (web + API on the box, nginx terminates TLS) | `loopback` | nginx and Next both connect from 127.0.0.1; nginx must **set** (not append to) the header: `proxy_set_header X-Forwarded-For $remote_addr;` |
+| Vercel (web) → Vercel (API project, staging) | `1` | Vercel's edge is the single hop in front of the API function and sets `X-Forwarded-For` itself; same reasoning as the Railway row |
 | Vercel (web) → Railway (API) | `1` | Railway's edge is the single hop in front of the API and appends the connecting address; with 1 hop the API takes the address Railway saw (the Vercel function for `/api` rewrites, which is why the SSR page uses the secret header above). Browser calls that go through the Vercel `/api` rewrite share Vercel egress IPs: keep those limits per user/token where possible |
 
 **Never `true`.** `true` trusts every hop, so `req.ip` becomes the left-most `X-Forwarded-For` entry, which the client
@@ -112,7 +113,8 @@ with `loopback`.
 Rate limits shared by all API instances live in Redis (`apps/api/src/common/rate-limit-store.ts`): public page per IP
 and per token, invalid tokens per IP, quote decisions per token, unsubscribe per IP, manual sends, provider webhooks per
 IP (`WEBHOOK_RATE_LIMIT_MAX`, default 600/min, review L10), sign-in/sign-up/reset (review B32) and uploads per user.
-Redis 7+ is required (startup check, review L6). If Redis is unreachable at request time the limit **fails open** and
+Redis 7+ (or a compatible service that supports `EXPIRE NX`) is required: the startup check probes `EXPIRE NX` on a
+throw-away key (review L6). If Redis is unreachable at request time the limit **fails open** and
 the API logs a warn-level line starting `ALERT rate-limit-fail-open name=<limit>`: alert on it in the log platform.
 
 ## SMS allowance until billing exists
@@ -125,4 +127,6 @@ allowance reaches 80 % and 100 % (once per month per threshold, `sms_usage_month
 The API and worker refuse to start without an explicit `NODE_ENV`. Any value other than `development` or `test` is
 treated as production: `RESEND_API_KEY` and `EMAIL_FROM` are required (the worker also requires `APP_DATABASE_URL`).
 The dev outbox API (`/api/dev/outbox`) is served only with `DEV_OUTBOX=1`, the file outbox provider and
-`NODE_ENV` development/test; it is a 404 otherwise.
+`NODE_ENV` development/test; it is a 404 otherwise. `REPAIROS_ENV=staging` marks a tester deployment of a production
+build: it alone allows `EMAIL_PROVIDER=disabled` (emails recorded, shown on `/dev/outbox` to signed-in addressees and
+shop owners/managers) and the demo seed; `GET /api/me` reports it and the web app shows a staging banner.

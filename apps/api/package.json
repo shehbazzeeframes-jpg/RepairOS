@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "dotenv -e ../../.env -- tsx watch src/main.ts",
     "build": "tsup",
@@ -19,7 +22,11 @@
     "@repairos/contracts": "workspace:*",
     "@repairos/db": "workspace:*",
     "@repairos/email": "workspace:*",
+    "@repairos/messaging": "workspace:*",
+    "@repairos/notifications": "workspace:*",
     "@repairos/storage": "workspace:*",
+    "@vercel/functions": "4.0.1",
+    "@vercel/queue": "0.11.1",
     "better-auth": "^1.7.28",
     "bullmq": "^5.34.0",
     "express": "^5.1.0",
@@ -33,8 +40,6 @@
     "pino-http": "^10.5.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "@repairos/messaging": "workspace:*",
-    "@repairos/notifications": "workspace:*",
     "sharp": "^0.35.5"
   },
   "devDependencies": {

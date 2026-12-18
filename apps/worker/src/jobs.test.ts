@@ -10,6 +10,17 @@ describe('worker jobs', () => {
       db: 2,
       maxRetriesPerRequest: null,
     });
+    expect(redisConnection('redis://localhost:6379')).not.toHaveProperty('tls');
+  });
+
+  it('uses TLS for rediss:// URLs (managed Redis)', () => {
+    expect(redisConnection('rediss://default:p%40ss@redis-123.cloud.example:16379')).toMatchObject({
+      host: 'redis-123.cloud.example',
+      port: 16379,
+      username: 'default',
+      password: 'p@ss',
+      tls: { servername: 'redis-123.cloud.example' },
+    });
   });
 
   it('answers ping and rejects unknown jobs', async () => {

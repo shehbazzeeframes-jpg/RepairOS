@@ -2,12 +2,16 @@ import { Inject, Injectable } from '@nestjs/common';
 import { type MeResponse, permissionsFor } from '@repairos/contracts';
 import type { AuthContext } from '../auth/auth-context';
 import { forbidden } from '../common/errors';
+import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
 import { toShopDto } from '../shops/shops.service';
 
 @Injectable()
 export class MeService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
 
   async getMe(auth: AuthContext): Promise<MeResponse> {
     const userId = auth.user.id;
@@ -34,6 +38,7 @@ export class MeService {
       role,
       permissions: permissionsFor(role),
       accessRemoved: await this.accessRemoved(auth, activeShop !== null),
+      deployment: { staging: this.config.staging },
     };
   }
 

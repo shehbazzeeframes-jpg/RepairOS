@@ -18,6 +18,9 @@ import { AUTH, createAuth } from './auth/auth';
 import { AuthGuard, PermissionGuard } from './auth/guards';
 import { CONFIG, type AppConfig } from './config';
 import { DevOutboxController } from './email/dev-outbox.controller';
+import { CronController } from './jobs/cron.controller';
+import { JobsService } from './jobs/jobs.service';
+import { jobTransportFactory } from './jobs/transport.provider';
 import { EmailService, emailProviderFactory } from './email/email.service';
 import { HealthController } from './health/health.controller';
 import { MeController } from './me/me.controller';
@@ -73,6 +76,8 @@ export const CONTROLLERS = [
   TicketExtrasController,
   SearchController,
   DevOutboxController,
+  // deploy/staging: Vercel Cron routes (daily jobs, notification tick)
+  CronController,
   // Sprint 3 B: messaging/public
   NotificationSettingsController,
   TicketMessagesController,
@@ -126,6 +131,9 @@ export class AppModule {
         SearchService,
         // Sprint 3 B: messaging/public
         RateLimitStore,
+        // Queued work: BullMQ (apps/worker) or Vercel Queues; JobsService runs the Vercel consumers and cron jobs.
+        jobTransportFactory,
+        JobsService,
         { provide: MESSAGING_FETCH, useValue: overrides.messagingFetch ?? null },
         NotifyService,
         MessagingSettingsService,

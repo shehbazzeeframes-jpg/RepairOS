@@ -1,13 +1,18 @@
 import { createRequire } from 'node:module';
-import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
+import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring, resolveAppDatabaseUrl } from '@repairos/db';
 import { UPLOAD_RATE_LIMIT } from '@repairos/contracts';
-import { type EmailConfig, isDevNodeEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
+import { type EmailConfig, isDevNodeEnv, isStagingEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
 import { loadMessagingConfig, type MessagingConfig } from '@repairos/messaging';
 import { loadNotifyConfig, type NotifyConfig } from '@repairos/notifications';
 import { loadStorageConfig, type StorageConfig } from '@repairos/storage';
 
 export interface AppConfig {
   nodeEnv: string;
+  /**
+   * REPAIROS_ENV=staging: a tester deployment. Only relaxes what staging needs (EMAIL_PROVIDER=disabled, the demo
+   * seed); GET /api/me reports it so the web app shows the staging banner.
+   */
+  staging: boolean;
   port: number;
   /** Public web app URL; the only CORS / Better Auth trusted origin. */
   appUrl: string;
@@ -75,6 +80,13 @@ export interface AppConfig {
   internalSsrSecret: string;
   /** Review L10: provider webhook requests per IP per minute (WEBHOOK_RATE_LIMIT_MAX, default 600). */
   webhookRateLimitPerMinute: number;
+  /**
+   * Where queued work goes (QUEUE_TRANSPORT): "bullmq" (Redis + apps/worker; default), "vercel" (Vercel Queues + Cron,
+   * default when running on Vercel) or "inline" (tests only). See jobs/transport.ts.
+   */
+  queueTransport: 'bullmq' | 'vercel' | 'inline';
+  /** CRON_SECRET: Vercel Cron sends `Authorization: Bearer <it>`; required outside development/test with QUEUE_TRANSPORT=vercel. */
+  cronSecret: string | null;
 }
 
 export const CONFIG = Symbol('CONFIG');
@@ -137,6 +149,23 @@ export function loadFieldEncryption(raw: string | undefined, nodeEnv: string): F
   }
 }
 
+export function parseQueueTransport(env: NodeJS.ProcessEnv, nodeEnv: string): AppConfig['queueTransport'] {
+  const raw = env.QUEUE_TRANSPORT?.trim().toLowerCase();
+  if (!raw) return env.VERCEL === '1' ? 'vercel' : 'bullmq';
+  if (raw !== 'bullmq' && raw !== 'vercel' && raw !== 'inline') throw new Error('QUEUE_TRANSPORT must be "bullmq" or "vercel"');
+  if (raw === 'inline' && nodeEnv !== 'test') throw new Error('QUEUE_TRANSPORT=inline is only allowed in tests');
+  return raw;
+}
+
+export function loadCronSecret(raw: string | undefined, nodeEnv: string, transport: AppConfig['queueTransport']): string | null {
+  const v = raw?.trim() || null;
+  if (v && (v.length < 16 || WEAK_SECRETS.has(v))) throw new Error('CRON_SECRET must be at least 16 random characters (openssl rand -hex 32)');
+  if (!v && transport === 'vercel' && !isDevNodeEnv(nodeEnv)) {
+    throw new Error('Missing required environment variable CRON_SECRET: QUEUE_TRANSPORT=vercel runs the daily jobs from Vercel Cron (openssl rand -hex 32)');
+  }
+  return v;
+}
+
 const WEAK_SECRETS = new Set(['change-me', 'changeme', 'secret', 'password']);
 
 /** Development/test default of INTERNAL_SSR_SECRET (the web app uses the same default). Refused in production. */
@@ -154,14 +183,18 @@ export function loadInternalSsrSecret(raw: string | undefined, nodeEnv: string):
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   // M2: no default. A missing NODE_ENV used to mean "development" (dev outbox on, file outbox allowed).
   const nodeEnv = requireNodeEnv(env);
-  // Required: the owner/superuser URL would silently switch Row-Level Security off.
-  const databaseUrl = required(env, 'APP_DATABASE_URL');
+  // Required: the owner/superuser URL would silently switch Row-Level Security off. APP_DATABASE_URL, or (Vercel +
+  // Neon) DATABASE_URL with the repairos_app role and APP_DB_PASSWORD (resolveAppDatabaseUrl).
+  const databaseUrl = resolveAppDatabaseUrl(env);
+  if (!databaseUrl) throw new Error('Missing required environment variable APP_DATABASE_URL (or APP_DB_PASSWORD with DATABASE_URL; see .env.example)');
   const secret = required(env, 'BETTER_AUTH_SECRET');
+  const queueTransport = parseQueueTransport(env, nodeEnv);
   if (nodeEnv !== 'test' && (WEAK_SECRETS.has(secret) || secret.length < 32)) {
     throw new Error('BETTER_AUTH_SECRET must be at least 32 characters and not a placeholder (openssl rand -base64 32)');
   }
   return {
     nodeEnv,
+    staging: isStagingEnv(env),
     port: Number(env.PORT ?? 4000),
     appUrl: (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, ''),
     databaseUrl,
@@ -187,6 +220,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     uploadRateLimit: { max: positiveInt(env.UPLOAD_RATE_LIMIT_MAX, UPLOAD_RATE_LIMIT.max), windowSeconds: UPLOAD_RATE_LIMIT.windowSeconds },
     internalSsrSecret: loadInternalSsrSecret(env.INTERNAL_SSR_SECRET, nodeEnv),
     webhookRateLimitPerMinute: positiveInt(env.WEBHOOK_RATE_LIMIT_MAX, 600),
+    queueTransport,
+    cronSecret: loadCronSecret(env.CRON_SECRET, nodeEnv, queueTransport),
   };
 }
 

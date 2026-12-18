@@ -18,7 +18,7 @@ type EmailJob = Pick<Job<SendEmailJobData>, 'id' | 'data' | 'attemptsMade' | 'op
 export async function processEmailJob(job: EmailJob, deps: EmailJobDeps): Promise<{ id: string }> {
   const { message, track } = job.data;
   try {
-    const result = await deps.provider.send(message);
+    const result = await deps.provider.send(message, { shopId: track?.shopId ?? null });
     deps.logger.info({ jobId: job.id, provider: deps.provider.name, messageId: result.id }, 'email sent');
     if (track) await deps.markInvite(track, 'SENT');
     return result;

@@ -17,6 +17,7 @@ import { jsonBody } from './common/json-body';
 import { RateLimitStore } from './common/rate-limit-store';
 import { serializeReq, serializeRes } from './common/log-redact';
 import type { AppConfig } from './config';
+import { JobsService } from './jobs/jobs.service';
 
 /** Client-supplied request ids are kept only if short and safe to log. */
 const REQUEST_ID = /^[\w-]{1,64}$/;
@@ -100,6 +101,20 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
   app.use('/api/public', express.urlencoded({ extended: false, limit: '16kb' }));
 
   app.use(jsonBody('1mb'));
+
+  // Serverless notifications (QUEUE_TRANSPORT=vercel): after a successful write, kick a notification tick if the
+  // ticket-event outbox has rows waiting (the BullMQ worker ticks on its own, so this is a no-op there).
+  const jobs = app.get(JobsService);
+  if (jobs.transport.kind !== 'bullmq') {
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !/^\/api\/(auth|cron|dev)\//.test(req.path)) {
+        res.on('finish', () => {
+          if (res.statusCode < 400) jobs.track(jobs.kickIfPending());
+        });
+      }
+      next();
+    });
+  }
 
   await app.init();
 

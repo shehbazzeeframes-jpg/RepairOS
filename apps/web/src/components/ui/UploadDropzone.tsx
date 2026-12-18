@@ -22,6 +22,8 @@ import { isTypingTarget } from '@/lib/focus';
 import {
   PHOTO_ACCEPT,
   PHOTO_MAX_EDGE,
+  PHOTO_UPLOAD_BUDGET,
+  shrinkToBudget,
   PHOTOS_PER_TICKET,
   fitWithin,
   hasUnfinishedUploads,
@@ -39,23 +41,30 @@ import {
 const CONCURRENCY = 2;
 
 /**
- * Downsizes a photo to 2560 px (long edge) as JPEG in the browser (PH1.2). HEIC usually can't be
- * decoded by the browser: then the original goes up and the server converts it.
+ * Prepares a photo in the browser (PH1.2): at most 2560 px on the long edge, re-encoded as JPEG and shrunk until it
+ * is under the upload budget (contracts PHOTO_UPLOAD_TARGET_BYTES, so a request stays under 4 MB on serverless
+ * hosts). A small JPEG that already fits goes up untouched. If the browser can't decode the file, the original goes
+ * up and the server decides.
  */
 export async function preparePhoto(file: File): Promise<Blob> {
   if (typeof createImageBitmap === 'undefined' || typeof document === 'undefined') return file;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    const size = fitWithin(bitmap.width, bitmap.height, PHOTO_MAX_EDGE);
-    if (!size.scaled && file.type === 'image/jpeg') return file;
-    const canvas = document.createElement('canvas');
-    canvas.width = size.width;
-    canvas.height = size.height;
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, size.width, size.height);
-    bitmap.close();
-    return await new Promise<Blob>((resolve) =>
-      canvas.toBlob((b) => resolve(b ?? file), 'image/jpeg', 0.85),
-    );
+    try {
+      const fits = fitWithin(bitmap.width, bitmap.height, PHOTO_MAX_EDGE);
+      if (!fits.scaled && file.type === 'image/jpeg' && file.size <= PHOTO_UPLOAD_BUDGET) return file;
+      const out = await shrinkToBudget((maxEdge, quality) => {
+        const size = fitWithin(bitmap.width, bitmap.height, maxEdge);
+        const canvas = document.createElement('canvas');
+        canvas.width = size.width;
+        canvas.height = size.height;
+        canvas.getContext('2d')?.drawImage(bitmap, 0, 0, size.width, size.height);
+        return new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', quality));
+      });
+      return out ?? file;
+    } finally {
+      bitmap.close();
+    }
   } catch {
     return file;
   }

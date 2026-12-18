@@ -44,6 +44,12 @@ export const PHOTOS_PER_TICKET = MAX_PHOTOS_PER_TICKET;
 export const STORAGE_MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const PHOTO_MAX_INPUT_BYTES = STORAGE_MAX_UPLOAD_BYTES;
 export const PHOTO_MAX_EDGE_PX = 2560;
+/**
+ * The browser re-encodes every photo until it is at most this size, so one multipart upload stays under 4 MB: serverless
+ * hosts cap request bodies (Vercel Functions: 4.5 MB), and deployments there set STORAGE_MAX_UPLOAD_BYTES=4194304.
+ * The server still checks and re-encodes the real bytes (PH4).
+ */
+export const PHOTO_UPLOAD_TARGET_BYTES = 3_900_000;
 export const PHOTO_THUMB_EDGE_PX = 400;
 export const PHOTO_JPEG_QUALITY = 82;
 /** Decompression-bomb guard: larger → 422 IMAGE_UNREADABLE. */

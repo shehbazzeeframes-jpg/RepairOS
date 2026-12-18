@@ -21,9 +21,11 @@ export function redisConnection(url: string) {
   return {
     host: u.hostname,
     port: Number(u.port || 6379),
-    username: u.username || undefined,
+    username: u.username ? decodeURIComponent(u.username) : undefined,
     password: u.password ? decodeURIComponent(u.password) : undefined,
     db: u.pathname.length > 1 ? Number(u.pathname.slice(1)) : undefined,
+    // rediss:// (managed Redis such as the Vercel Marketplace Redis integration): TLS, verified against the host name.
+    ...(u.protocol === 'rediss:' ? { tls: { servername: u.hostname } } : {}),
   };
 }
 

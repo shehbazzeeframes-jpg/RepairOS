@@ -6,3 +6,4 @@ export * from './vercel-blob';
 export * from './s3';
 export * from './image';
 export * from './config';
+export * from './cleanup';

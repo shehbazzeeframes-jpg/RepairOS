@@ -66,7 +66,17 @@
     "REPAIROS_ENV",
     "DEMO_SEED",
     "DEMO_PASSWORD",
-    "EMAIL_PROVIDER"
+    "EMAIL_PROVIDER",
+    "QUEUE_TRANSPORT",
+    "CRON_SECRET",
+    "APP_DB_PASSWORD",
+    "DATABASE_URL_UNPOOLED",
+    "BLOB_READ_WRITE_TOKEN",
+    "BLOB_STORE_ID",
+    "VERCEL",
+    "VERCEL_ENV",
+    "MIGRATE_ON_BUILD",
+    "NEXT_PUBLIC_DEV_OUTBOX"
   ],
   "tasks": {
     "build": {
@@ -96,6 +106,20 @@
     "test": {
       "dependsOn": [
         "^build"
+      ]
+    },
+    "@repairos/web#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**"
+      ],
+      "env": [
+        "API_URL",
+        "NEXT_DIST_DIR",
+        "NEXT_PUBLIC_DEV_OUTBOX"
       ]
     }
   }

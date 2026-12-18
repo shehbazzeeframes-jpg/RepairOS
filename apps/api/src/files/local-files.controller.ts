@@ -7,9 +7,9 @@ import { LOCAL_FILES_ROUTE } from '../config';
 import { FileStorageService } from './storage.service';
 
 /**
- * GET /api/files/local/<key>?op=get&exp&sig (contracts `STORAGE_PATHS.localFile`): serves a file of the LOCAL-DISK
- * adapter for a signed URL (HMAC with STORAGE_SIGNING_SECRET + expiry). Dev/CI only: with the S3/R2 adapter (always in
- * production) the route answers 404 and browsers fetch R2 presigned URLs directly. No session needed: the signature
+ * GET /api/files/local/<key>?op=get&exp&sig (contracts `STORAGE_PATHS.localFile`): serves a file of the local-disk
+ * adapter (dev/CI) or of the private Vercel Blob store (streamed from Blob) for a signed URL (HMAC with
+ * STORAGE_SIGNING_SECRET + expiry). With the S3/R2 adapter the route answers 404 and browsers fetch R2 presigned URLs. No session needed: the signature
  * is the permission (it is only issued after the tenant/permission check). Tampered or expired → 403.
  */
 @Controller('files/local')
@@ -29,7 +29,7 @@ export class LocalFilesController {
   }
 
   private async serve(req: Request, res: Response, headOnly: boolean): Promise<void> {
-    const local = this.storage.local;
+    const local = this.storage.signedSource;
     if (!local) throw notFound();
     const prefix = `${LOCAL_FILES_ROUTE}/`;
     const path = req.path.startsWith(prefix) ? req.path.slice(prefix.length) : '';

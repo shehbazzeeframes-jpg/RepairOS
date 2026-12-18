@@ -54,7 +54,7 @@ export interface ObjectHead {
 }
 
 export interface StorageProvider {
-  readonly name: 's3' | 'local';
+  readonly name: 's3' | 'local' | 'vercel-blob';
   createUploadUrl(input: PresignedUploadInput): Promise<PresignedUpload>;
   createDownloadUrl(input: PresignedDownloadInput): Promise<PresignedDownload>;
   /** Null when the object does not exist. */

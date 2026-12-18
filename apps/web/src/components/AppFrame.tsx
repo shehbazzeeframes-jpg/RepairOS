@@ -170,6 +170,20 @@ function ShopChangedBanner() {
   );
 }
 
+/** REPAIROS_ENV=staging (reported by GET /api/me): a tester deployment that sends no email or SMS. */
+function StagingBanner() {
+  const { me } = useSession();
+  if (!me.deployment?.staging) return null;
+  return (
+    <Banner
+      status="info"
+      title="Staging: emails and SMS are not sent"
+      description="This is a test copy of RepairOS. Emails you would receive (such as staff invites) are listed on the Outbox page."
+      endContent={<Button label="Open outbox" variant="secondary" size="sm" href="/dev/outbox" />}
+    />
+  );
+}
+
 /** Pages with their own search box: "/" focuses that box instead of the palette (spec §0.3). */
 const OWN_SEARCH = ['/tickets', '/tickets/new', '/customers'];
 
@@ -304,6 +318,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
       }
     >
       <VStack gap={6}>
+        <StagingBanner />
         <AccessRemovedBanner />
         <ShopChangedBanner />
         {children}

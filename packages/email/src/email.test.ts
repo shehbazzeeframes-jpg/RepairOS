@@ -12,6 +12,8 @@ import {
   OutboxEmailProvider,
   passwordResetEmail,
   readOutboxItem,
+  type RecordedEmail,
+  RecordingEmailProvider,
   ResendEmailProvider,
   subjectSafe,
 } from './index';
@@ -127,6 +129,46 @@ describe('email config (D6)', () => {
     const withKey = loadEmailConfig({ NODE_ENV: 'development', RESEND_API_KEY: 're_x' });
     expect(createEmailProvider(withKey).name).toBe('resend');
     expect(loadEmailConfig({ NODE_ENV: 'test' }).outboxDir).toMatch(/\.outbox$/);
+  });
+});
+
+describe('EMAIL_PROVIDER=disabled (staging testers, nothing sent)', () => {
+  const STAGING = { NODE_ENV: 'production', REPAIROS_ENV: 'staging', EMAIL_PROVIDER: 'disabled' };
+
+  it('is allowed in a production build only with REPAIROS_ENV=staging, without Resend keys', () => {
+    expect(loadEmailConfig(STAGING)).toMatchObject({ provider: 'disabled', resendApiKey: null });
+    expect(loadEmailConfig({ ...STAGING, REPAIROS_ENV: ' Staging ' }).provider).toBe('disabled');
+  });
+
+  it('a real deployment (REPAIROS_ENV production, unset or anything else) still refuses to start without Resend', () => {
+    for (const REPAIROS_ENV of [undefined, '', 'production', 'prod', 'stage']) {
+      expect(() => loadEmailConfig({ ...STAGING, REPAIROS_ENV })).toThrow(/EMAIL_PROVIDER=disabled is only allowed with REPAIROS_ENV=staging/);
+      expect(() => loadEmailConfig({ NODE_ENV: 'production', REPAIROS_ENV })).toThrow(/RESEND_API_KEY and EMAIL_FROM/);
+    }
+    // Staging that does not choose "disabled" needs Resend like production.
+    expect(() => loadEmailConfig({ NODE_ENV: 'production', REPAIROS_ENV: 'staging' })).toThrow(/RESEND_API_KEY and EMAIL_FROM/);
+  });
+
+  it('refuses unknown providers, the file outbox in production and resend without a key', () => {
+    expect(() => loadEmailConfig({ NODE_ENV: 'test', EMAIL_PROVIDER: 'smtp' })).toThrow(/EMAIL_PROVIDER must be one of/);
+    expect(() => loadEmailConfig({ NODE_ENV: 'production', EMAIL_PROVIDER: 'outbox', RESEND_API_KEY: 're_x', EMAIL_FROM: 'a@b.c' })).toThrow(
+      /only allowed in development\/test/,
+    );
+    expect(() => loadEmailConfig({ NODE_ENV: 'development', EMAIL_PROVIDER: 'resend' })).toThrow(/RESEND_API_KEY/);
+  });
+
+  it('records instead of sending, with the shop for access checks; logs only subject and domain without a store', async () => {
+    const items: RecordedEmail[] = [];
+    const provider = createEmailProvider(loadEmailConfig(STAGING), { recordedStore: { push: async (i) => void items.push(i) } });
+    expect(provider.name).toBe('disabled');
+    const r = await provider.send(message, { shopId: 'shop_1' });
+    expect(items).toEqual([expect.objectContaining({ id: r.id, to: message.to, subject: message.subject, text: message.text, shopId: 'shop_1' })]);
+
+    const lines: string[] = [];
+    await new RecordingEmailProvider(null, (l) => lines.push(l)).send(message);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(message.subject);
+    expect(lines[0]).not.toContain(message.to.split('@')[0]);
   });
 });
 

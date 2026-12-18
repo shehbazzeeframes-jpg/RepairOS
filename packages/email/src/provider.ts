@@ -26,12 +26,14 @@ export interface SendResult {
 
 /**
  * Delivery mechanism (Sprint 1 story §8, D6). Adapters: `OutboxEmailProvider` (dev/test, JSON files in
- * `<repo>/.outbox/`) and `ResendEmailProvider` (production, used only when RESEND_API_KEY is set).
+ * `<repo>/.outbox/`), `ResendEmailProvider` (production, used only when RESEND_API_KEY is set) and
+ * `RecordingEmailProvider` (EMAIL_PROVIDER=disabled, staging only: nothing is sent).
  * `send` throws on failure so queue retries can kick in.
  */
 export interface EmailProvider {
-  readonly name: 'outbox' | 'resend';
-  send(message: EmailMessage): Promise<SendResult>;
+  readonly name: 'outbox' | 'resend' | 'disabled';
+  /** `meta.shopId`: the shop the email is for (used only by the staging recorder to decide who may read it). */
+  send(message: EmailMessage, meta?: { shopId?: string | null }): Promise<SendResult>;
 }
 
 export class EmailSendError extends Error {

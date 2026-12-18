@@ -1,13 +1,18 @@
 import { createRequire } from 'node:module';
 import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
 import { UPLOAD_RATE_LIMIT } from '@repairos/contracts';
-import { type EmailConfig, isDevNodeEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
+import { type EmailConfig, isDevNodeEnv, isStagingEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
 import { loadMessagingConfig, type MessagingConfig } from '@repairos/messaging';
 import { loadNotifyConfig, type NotifyConfig } from '@repairos/notifications';
 import { loadStorageConfig, type StorageConfig } from '@repairos/storage';
 
 export interface AppConfig {
   nodeEnv: string;
+  /**
+   * REPAIROS_ENV=staging: a tester deployment. Only relaxes what staging needs (EMAIL_PROVIDER=disabled, the demo
+   * seed); GET /api/me reports it so the web app shows the staging banner.
+   */
+  staging: boolean;
   port: number;
   /** Public web app URL; the only CORS / Better Auth trusted origin. */
   appUrl: string;
@@ -162,6 +167,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   return {
     nodeEnv,
+    staging: isStagingEnv(env),
     port: Number(env.PORT ?? 4000),
     appUrl: (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, ''),
     databaseUrl,

@@ -242,6 +242,11 @@ export const MeResponse = z.object({
    * ACTIVE membership but at least one DEACTIVATED one (then the most recently deactivated shop).
    */
   accessRemoved: z.object({ shopId: z.string(), shopName: z.string() }).nullable(),
+  /**
+   * The deployment the API runs as. `staging` (REPAIROS_ENV=staging): a tester deployment where emails and SMS are
+   * not sent; the web app shows a banner. Optional so older responses still parse.
+   */
+  deployment: z.object({ staging: z.boolean() }).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

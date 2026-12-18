@@ -11,7 +11,9 @@ import {
 } from '@repairos/email';
 import { Queue } from 'bullmq';
 import { CONFIG, type AppConfig } from '../config';
+import { RedisService } from '../files/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { StagingOutboxStore } from './staging-outbox.store';
 
 /** Parses REDIS_URL into ioredis/BullMQ connection options. */
 export function redisConnection(url: string) {
@@ -60,7 +62,7 @@ export class EmailService implements OnModuleDestroy {
       return;
     }
     try {
-      await this.provider.send(message);
+      await this.provider.send(message, { shopId: track?.shopId ?? null });
       if (track) await this.markInvite(track, 'SENT');
     } catch (err) {
       this.logger.error(`Email send failed (${err instanceof Error ? err.message : String(err)})`);
@@ -96,6 +98,8 @@ export class EmailService implements OnModuleDestroy {
 
 export const emailProviderFactory = {
   provide: EMAIL_PROVIDER,
-  inject: [CONFIG],
-  useFactory: (config: AppConfig) => createEmailProvider(config.email),
+  inject: [CONFIG, RedisService],
+  // EMAIL_PROVIDER=disabled (staging): emails are recorded in Redis for /dev/outbox instead of being sent.
+  useFactory: (config: AppConfig, redis: RedisService) =>
+    createEmailProvider(config.email, { recordedStore: config.email.provider === 'disabled' ? new StagingOutboxStore(redis) : null }),
 };

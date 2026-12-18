@@ -71,9 +71,9 @@ describe('invite email (§8)', () => {
     expect(isDevOutboxEnabled({ ...base, nodeEnv: 'staging' })).toBe(false);
     expect(isDevOutboxEnabled({ ...base, email: resend })).toBe(false);
     for (const config of [{ ...base, nodeEnv: 'production' }, { ...base, devOutbox: false }, { ...base, email: resend }]) {
-      const controller = new DevOutboxController(config);
-      await expect(controller.list()).rejects.toMatchObject({ response: { statusCode: 404 } });
-      await expect(controller.get('x')).rejects.toMatchObject({ response: { statusCode: 404 } });
+      const controller = new DevOutboxController(config, {} as never, {} as never);
+      await expect(controller.list(null)).rejects.toMatchObject({ response: { statusCode: 404 } });
+      await expect(controller.get('x', null)).rejects.toMatchObject({ response: { statusCode: 404 } });
     }
     const off = await createTestApp({ devOutbox: false });
     try {

@@ -162,12 +162,12 @@ describe('summary', () => {
 });
 
 describe('shrinkToBudget (photos stay under the 4 MB serverless request limit)', () => {
-  /** Fake encoder: size grows with edge² and quality, like JPEG roughly does. */
+  /** Fake encoder: size grows with edge² and quality, like JPEG roughly does (a size-only stand-in for a Blob). */
   const encoder = (bytesAtFull: number, fullEdge = 2560) => {
     const calls: [number, number][] = [];
     const encode = async (edge: number, quality: number) => {
       calls.push([edge, quality]);
-      return new Blob([new Uint8Array(Math.round(bytesAtFull * (edge / fullEdge) ** 2 * (quality / 0.85)))]);
+      return { size: Math.round(bytesAtFull * (edge / fullEdge) ** 2 * (quality / 0.85)) } as Blob;
     };
     return { encode, calls };
   };

@@ -5,7 +5,6 @@ import {
   formatTicketNumber,
   hasPermission,
   type InventorySettings,
-  type InventorySummary,
   type ManualReceiveInput,
   movementValueMinor,
   STOCK_MOVEMENT_CSV_COLUMNS,
@@ -104,7 +103,7 @@ export async function movementDtos(tx: ScopedTx, rows: readonly StockMovement[],
   });
 }
 
-/** Adjustments, manual receive, the ledger, Settings → Inventory, the summary tile and the integrity check. */
+/** Adjustments, manual receive, the ledger, Settings → Inventory and the integrity check. */
 @Injectable()
 export class StockService {
   private readonly logger = new Logger('StockIntegrity');
@@ -140,7 +139,7 @@ export class StockService {
     return p;
   }
 
-  /** AD1: ADD/REMOVE → ADJUSTMENT, SET → COUNT (variance 0 writes nothing). Lock order: key → product → level. */
+  /** AD1: ADD/REMOVE/SET → ADJUSTMENT (SET as CORRECTION; variance 0 writes nothing). Lock order: key → product → level. */
   async adjust(actor: Actor, productId: string, input: AdjustData, key: string | undefined): Promise<StockWriteResponse> {
     return this.db(actor).tx(async (tx) => {
       const prior = await claimIdempotencyKey(tx, actor, 'stock.adjust', key);
@@ -165,9 +164,10 @@ export class StockService {
         applied = await applyStockMovements(tx, { shopId: actor.shopId, userId: actor.userId, preventNegative: input.mode === 'REMOVE' }, [
           {
             productId,
-            kind: input.mode === 'SET' ? 'COUNT' : 'ADJUSTMENT',
+            kind: 'ADJUSTMENT',
             quantity,
-            reason: input.mode === 'SET' ? null : input.reason,
+            // SET is a CORRECTION: COUNT rows belong to stock takes (stock_movements_count_check).
+            reason: input.mode === 'SET' ? 'CORRECTION' : input.reason,
             note: input.note ?? null,
           },
         ]);
@@ -185,7 +185,7 @@ export class StockService {
         actorUserId: actor.userId,
         action: 'stock.adjusted',
         entityId: productId,
-        after: { kind: m.kind, quantity, reason: input.mode === 'SET' ? null : input.reason, movementId: m.movementId },
+        after: { kind: m.kind, quantity, reason: input.mode === 'SET' ? 'CORRECTION' : input.reason, movementId: m.movementId },
       });
       await finishIdempotencyKey(tx, actor, 'stock.adjust', key, m.movementId);
       return this.writeResponse(tx, actor, productId, m.movementId, warnings);
@@ -291,40 +291,6 @@ export class StockService {
         ]),
       );
       return { filename: `stock-movements-${new Date().toISOString().slice(0, 10)}.csv`, body };
-    });
-  }
-
-  // ---------- Summary (LS2, PD1.4, spec G11) ----------
-
-  async summary(actor: Actor): Promise<InventorySummary> {
-    return this.db(actor).tx(async (tx) => {
-      const shop = await loadShopInfo(tx);
-      const [r] = await tx.$queryRaw<
-        { tracked: number; untracked: number; inStock: number; low: number; out: number; negative: number; unknownCost: number; value: bigint | null }[]
-      >`
-        WITH p AS (
-          SELECT p."trackStock", p."reorderPoint", p."costMinor", COALESCE(sl."onHand", 0) AS "onHand"
-            FROM "products" p
-            LEFT JOIN "locations" loc ON loc."shopId" = p."shopId" AND loc."isPrimary"
-            LEFT JOIN "stock_levels" sl ON sl."shopId" = p."shopId" AND sl."productId" = p."id" AND sl."locationId" = loc."id"
-           WHERE p."shopId" = app_current_shop_id() AND p."archivedAt" IS NULL)
-        SELECT count(*) FILTER (WHERE "trackStock")::int AS "tracked",
-               count(*) FILTER (WHERE NOT "trackStock")::int AS "untracked",
-               count(*) FILTER (WHERE "trackStock" AND "onHand" > 0 AND ("reorderPoint" IS NULL OR "onHand" > "reorderPoint"))::int AS "inStock",
-               count(*) FILTER (WHERE "trackStock" AND ("onHand" < 0 OR ("reorderPoint" IS NOT NULL AND "onHand" <= "reorderPoint")))::int AS "low",
-               count(*) FILTER (WHERE "trackStock" AND "onHand" = 0)::int AS "out",
-               count(*) FILTER (WHERE "trackStock" AND "onHand" < 0)::int AS "negative",
-               count(*) FILTER (WHERE "trackStock" AND "costMinor" IS NULL)::int AS "unknownCost",
-               sum(GREATEST("onHand", 0)::bigint * "costMinor") FILTER (WHERE "trackStock" AND "costMinor" IS NOT NULL) AS "value"
-          FROM p`;
-      return {
-        currency: shop.currency,
-        trackedCount: r!.tracked,
-        untrackedCount: r!.untracked,
-        byStatus: { in: r!.inStock, low: r!.low, out: r!.out, negative: r!.negative, untracked: r!.untracked },
-        unknownCostCount: r!.unknownCost,
-        ...(hasPermission(actor.role, 'inventory.view_cost') ? { valueMinor: Number(r!.value ?? 0n) } : {}),
-      };
     });
   }
 

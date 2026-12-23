@@ -7,6 +7,7 @@ import {
   formatTicketNumber,
   hasPermission,
   type InventoryProductListQuery,
+  MOVEMENT_NOTES,
   normaliseModelKey,
   type ProductKind,
   type ProductLookupResponse,
@@ -459,14 +460,15 @@ export class ProductsService {
         if (updated.count !== 1) throw stale();
         if (models) await writeCompatibleModels(tx, actor.shopId, id, models);
 
-        // PD4.2 "Enter current stock" when tracking is switched on: a COUNT to that quantity.
+        // PD4.2 "Enter current stock" when tracking is switched on: a CORRECTION to that quantity (COUNT rows need a
+        // stock take, stock_movements_count_check).
         let movementId: string | null = null;
         if (input.trackStock === true && !p.trackStock && input.currentStock !== undefined) {
           const current = (await onHandOf(tx, [id])).get(id) ?? 0;
           const delta = input.currentStock - current;
           if (delta !== 0) {
             const [m] = await applyStockMovements(tx, { shopId: actor.shopId, userId: actor.userId }, [
-              { productId: id, kind: 'COUNT', quantity: delta, note: 'Current stock when tracking was turned on' },
+              { productId: id, kind: 'ADJUSTMENT', quantity: delta, reason: 'CORRECTION', note: MOVEMENT_NOTES.trackingOn },
             ]).catch(rethrowStockRace);
             movementId = m!.movementId;
           }
@@ -532,7 +534,7 @@ export class ProductsService {
             SELECT po."number" FROM "purchase_order_lines" l
               JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
              WHERE l."shopId" = app_current_shop_id() AND l."productId" = ${id} AND l."qtyOrdered" > l."qtyReceived"
-               AND po."status" IN ${OPEN_PO_STATUSES} AND NOT po."closedShort"
+               AND po."status" IN ${OPEN_PO_STATUSES}
              ORDER BY po."createdAt" LIMIT 1`;
           if (open[0]) throw apiError('PRODUCT_ON_OPEN_PO', { numberLabel: formatPoNumber(Number(open[0].number)) });
         }

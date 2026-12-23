@@ -93,21 +93,30 @@ export async function onHandOf(tx: ScopedTx, productIds: readonly string[]): Pro
 }
 
 /** Σ open quantities on DRAFT/ORDERED/PARTIALLY_RECEIVED POs and the oldest such PO with an unreceived line. */
-export async function onOrderOf(tx: ScopedTx, productIds: readonly string[]): Promise<Map<string, { onOrder: number; firstOpenPo: { id: string; number: number } | null }>> {
+/**
+ * On order and the oldest open PO per product (LS1.3 "Covered by PO-0007"). Same logic as the purchasing module's
+ * `onOrderByProduct` / `firstOpenPoByProduct` (po-read.ts, other branch); to be deduplicated on merge.
+ */
+export async function poCoverageByProduct(tx: ScopedTx, productIds: readonly string[]): Promise<Map<string, { onOrder: number; firstOpenPo: { id: string; number: number } | null }>> {
   if (productIds.length === 0) return new Map();
-  const rows = await tx.$queryRaw<{ productId: string; onOrder: number; poId: string | null; poNumber: number | null }[]>`
-    SELECT l."productId",
-           sum(GREATEST(l."qtyOrdered" - l."qtyReceived", 0))::int AS "onOrder",
-           (array_agg(po."id" ORDER BY po."createdAt", po."id") FILTER (WHERE l."qtyOrdered" > l."qtyReceived"))[1] AS "poId",
-           (array_agg(po."number" ORDER BY po."createdAt", po."id") FILTER (WHERE l."qtyOrdered" > l."qtyReceived"))[1] AS "poNumber"
-      FROM "purchase_order_lines" l
-      JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
-     WHERE l."shopId" = app_current_shop_id() AND l."productId" = ANY(${[...productIds]}::text[])
-       AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND NOT po."closedShort"
-     GROUP BY l."productId"`;
-  return new Map(
-    rows.map((r) => [r.productId, { onOrder: Number(r.onOrder), firstOpenPo: r.poId && r.poNumber !== null ? { id: r.poId, number: Number(r.poNumber) } : null }]),
-  );
+  const ids = [...productIds];
+  const [sums, firsts] = await Promise.all([
+    tx.$queryRaw<{ productId: string; onOrder: bigint }[]>`
+      SELECT l."productId", sum(GREATEST(l."qtyOrdered" - l."qtyReceived", 0))::bigint AS "onOrder"
+        FROM "purchase_order_lines" l JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
+       WHERE l."shopId" = app_current_shop_id() AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND l."productId" = ANY(${ids}::text[])
+       GROUP BY l."productId"`,
+    tx.$queryRaw<{ productId: string; id: string; number: number }[]>`
+      SELECT DISTINCT ON (l."productId") l."productId", po."id", po."number"
+        FROM "purchase_order_lines" l JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
+       WHERE l."shopId" = app_current_shop_id() AND l."productId" = ANY(${ids}::text[])
+         AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND l."qtyOrdered" > l."qtyReceived"
+       ORDER BY l."productId", po."createdAt", po."id"`,
+  ]);
+  const firstBy = new Map(firsts.map((r) => [r.productId, { id: r.id, number: Number(r.number) }]));
+  const out = new Map<string, { onOrder: number; firstOpenPo: { id: string; number: number } | null }>();
+  for (const r of sums) out.set(r.productId, { onOrder: Number(r.onOrder), firstOpenPo: firstBy.get(r.productId) ?? null });
+  return out;
 }
 
 async function lastMovementOf(tx: ScopedTx, productIds: readonly string[]): Promise<Map<string, Date>> {
@@ -135,7 +144,7 @@ export async function productDtos(tx: ScopedTx, rows: readonly Product[], o: Pro
   const supplierIds = [...new Set(rows.map((r) => r.preferredSupplierId).filter((x): x is string => !!x))];
   const [onHand, onOrder, last, models, categories, suppliers] = await Promise.all([
     onHandOf(tx, ids),
-    onOrderOf(tx, ids),
+    poCoverageByProduct(tx, ids),
     lastMovementOf(tx, ids),
     tx.productCompatibleModel.findMany({ where: { productId: { in: ids } }, orderBy: [{ productId: 'asc' }, { position: 'asc' }] }),
     categoryIds.length ? tx.productCategory.findMany({ where: { id: { in: categoryIds } }, select: { id: true, name: true } }) : [],
@@ -228,7 +237,7 @@ export async function productDetail(tx: ScopedTx, id: string, o: ProductDtoOptio
     SELECT po."id", po."number", po."status", l."qtyOrdered", l."qtyReceived", po."expectedAt"
       FROM "purchase_order_lines" l JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
      WHERE l."shopId" = app_current_shop_id() AND l."productId" = ${id}
-       AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND NOT po."closedShort"
+       AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED')
      ORDER BY po."createdAt", po."id"`;
   return {
     ...dto!,

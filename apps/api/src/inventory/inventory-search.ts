@@ -11,7 +11,7 @@ export async function searchProducts(tx: ScopedTx, q: string, limit: number, inc
   const sku = q.trim().toLowerCase();
   const words = wordsFilter(Prisma.sql`p."searchText"`, q);
   if (!sku) return [];
-  const exactCond = Prisma.sql`(lower(p."sku") = ${sku}${variants.length ? Prisma.sql` OR lower(p."barcode") = ANY(${variants}::text[])` : Prisma.empty})`;
+  const exactCond = Prisma.sql`COALESCE(lower(p."sku") = ${sku}${variants.length ? Prisma.sql` OR lower(p."barcode") = ANY(${variants}::text[])` : Prisma.empty}, FALSE)`;
   const fuzzyCond = words.length ? Prisma.join(words, ' AND ') : Prisma.sql`FALSE`;
   const archivedCond = includeArchived ? Prisma.sql`TRUE` : Prisma.sql`p."archivedAt" IS NULL`;
   const rows = await tx.$queryRaw<

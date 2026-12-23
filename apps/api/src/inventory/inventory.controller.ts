@@ -5,7 +5,6 @@ import {
   CreateStockCountInput,
   hasPermission,
   type InventorySettings,
-  type InventorySummary,
   ManualReceiveInput,
   type MembershipPreferences,
   PostStockCountInput,
@@ -124,7 +123,7 @@ export class StockCountsController {
   }
 }
 
-/** Settings → Inventory and the summary tile. */
+/** Settings → Inventory. (GET /api/inventory/summary is built by the purchasing module.) */
 @Controller()
 export class InventorySettingsController {
   constructor(@Inject(StockService) private readonly stock: StockService) {}
@@ -139,12 +138,6 @@ export class InventorySettingsController {
   @Patch('shop/inventory-settings')
   update(@CurrentActor() actor: Actor, @ZodBody(UpdateInventorySettingsInput) input: UpdateInventorySettingsInput): Promise<InventorySettings> {
     return this.stock.updateSettings(actor, input);
-  }
-
-  @RequirePermission('inventory.view')
-  @Get('inventory/summary')
-  summary(@CurrentActor() actor: Actor): Promise<InventorySummary> {
-    return this.stock.summary(actor);
   }
 }
 

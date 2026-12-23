@@ -11,13 +11,14 @@ import {
   StockCountDetail,
   StockMovementListResponse,
   StockWriteResponse,
+  TicketDetail,
 } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { StockService } from '../src/inventory/stock.service';
 import { auditOf } from './fixtures';
 import { createTestApp } from './helpers';
-import { newKey } from './s2';
+import { checkInNew, newKey } from './s2';
 import { shopTeam, type ShopTeam, usd } from './s3a';
 
 let app: NestExpressApplication;
@@ -233,6 +234,17 @@ describe('Settings → Inventory, membership digest, tax-mode notice (BK6)', () 
     await t.owner.agent.patch('/api/shop/tax-settings').send({ pricesIncludeTax: shop!.pricesIncludeTax }).expect(200);
     await t.owner.agent.patch('/api/shop/tax-settings').send({ pricesIncludeTax: !shop!.pricesIncludeTax }).expect(200);
     expect((await t.owner.agent.get('/api/shop/tax-mode-notice').expect(200)).body).toBeNull();
+  });
+});
+
+describe('BK5 signature modes on TicketDetail', () => {
+  it('a front desk user without settings.view sees pickup REQUIRED on the ticket', async () => {
+    const t = other;
+    await t.owner.agent.patch('/api/shop/quote-settings').send({ pickupSignature: 'REQUIRED' }).expect(200);
+    await t.frontDesk.agent.get('/api/shop/quote-settings').expect(403);
+    const ticket = await checkInNew(t.frontDesk.agent);
+    const d = TicketDetail.parse((await t.frontDesk.agent.get(`/api/tickets/${ticket.id}`).expect(200)).body);
+    expect(d.signatureModes.pickup).toBe('REQUIRED');
   });
 });
 

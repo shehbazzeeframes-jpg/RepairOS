@@ -20,6 +20,7 @@ describe('settings nav by permission', () => {
       'Ticket statuses',
       'Tickets',
       'Price list',
+      'Inventory',
       'Receipts & printing',
       'Notifications',
       'Staff',
@@ -41,6 +42,8 @@ describe('settings nav by permission', () => {
     expect(settingsHome(permissionsFor('TECHNICIAN'))).toBeNull();
     expect(hiddenMainNav(permissionsFor('FRONT_DESK')).has('/settings')).toBe(true);
     expect(hiddenMainNav(permissionsFor('OWNER')).has('/settings')).toBe(false);
+    expect(hiddenMainNav(permissionsFor('FRONT_DESK')).has('/inventory')).toBe(false);
+    expect(hiddenMainNav([]).has('/inventory')).toBe(true);
   });
 
   it('shows only the pages a partial permission set allows', () => {

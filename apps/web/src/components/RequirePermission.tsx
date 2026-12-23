@@ -9,13 +9,17 @@ import { NoAccess } from './PageStates';
 /** Renders children only with the permission; otherwise the "no access" state (direct URL visits). */
 export function RequirePermission({
   permission,
+  anyOf,
   children,
 }: {
   permission: Permission;
+  /** Also allowed with any of these (e.g. purchase orders: manage or receive). */
+  anyOf?: readonly Permission[];
   children: ReactNode;
 }) {
   const { me } = useSession();
-  return can(me.permissions, permission) ? children : <NoAccess />;
+  const ok = can(me.permissions, permission) || (anyOf ?? []).some((p) => can(me.permissions, p));
+  return ok ? children : <NoAccess />;
 }
 
 /** `me.permissions` check for the active shop. */

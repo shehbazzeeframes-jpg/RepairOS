@@ -8,8 +8,6 @@ import {
   type IssueCode,
   matchesAllWords,
   normaliseModelKey,
-  type Product as ProductDto,
-  type ProductSearchResult,
   queryNamesModel,
   type Service as ServiceDto,
   type ServiceMatchGroup,
@@ -20,7 +18,7 @@ import {
   type DeviceType,
   type TaxClass,
 } from '@repairos/contracts';
-import { Prisma, type Product, type ScopedTx, type Service } from '@repairos/db';
+import { Prisma, type ScopedTx, type Service } from '@repairos/db';
 import { notFound } from '../common/errors';
 
 const iso = (d: Date) => d.toISOString();
@@ -211,34 +209,6 @@ export function serviceSearchDto(
     appliesToLabel: serviceAppliesTo(s),
     partCount: o.partCount,
   };
-}
-
-// ---------- Parts ----------
-
-/** `costMinor` is OMITTED (not null) without `inventory.view_cost`. */
-export function productDto(p: Product, currency: CurrencyCode, canViewCost: boolean): ProductDto {
-  return {
-    id: p.id,
-    kind: p.kind,
-    name: p.name,
-    sku: p.sku,
-    priceMinor: p.priceMinor,
-    currency,
-    ...(canViewCost ? { costMinor: p.costMinor } : {}),
-    taxClass: p.taxClass as TaxClass,
-    deviceType: p.deviceType,
-    brand: p.brand,
-    model: p.model,
-    stockTracked: false,
-    archivedAt: isoOrNull(p.archivedAt),
-    version: p.version,
-    createdAt: iso(p.createdAt),
-    updatedAt: iso(p.updatedAt),
-  };
-}
-
-export function productSearchDto(p: Product & { rankGroup: ServiceMatchGroup }, currency: CurrencyCode, canViewCost: boolean): ProductSearchResult {
-  return { ...productDto(p, currency, canViewCost), rankGroup: p.rankGroup, isSuggested: false };
 }
 
 export { normaliseModelKey };

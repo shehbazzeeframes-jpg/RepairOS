@@ -71,15 +71,8 @@ function targets(): Target[] {
         await p.waitForTimeout(500);
       },
     },
-    {
-      name: 'price-list-parts',
-      url: '/settings/price-list',
-      ready: h1('Price list'),
-      open: async (p) => {
-        await p.getByRole('navigation', { name: 'Price list' }).getByRole('button', { name: 'Parts' }).click();
-        await p.waitForTimeout(500);
-      },
-    },
+    // Sprint 4 PD1.5: the Parts tab moved to Inventory; the old tab URL redirects to Inventory → Products (parts).
+    { name: 'price-list-parts-moved', url: '/settings/price-list?tab=parts', ready: h1('Inventory') },
     { name: 'printing-settings', url: '/settings/printing', ready: h1('Receipts & printing') },
     { name: 'notifications-channels', url: '/settings/notifications', ready: h1('Notifications') },
     { name: 'notifications-templates', url: '/settings/notifications?tab=templates', ready: h1('Notifications') },

@@ -73,6 +73,12 @@ export interface ApplyStockOptions {
   locationId?: string;
   /** Refuse outgoing moves that would take on-hand below 0 (Settings → Inventory "Prevent negative stock", AD1). */
   preventNegative?: boolean;
+  /**
+   * Allow moves on products whose tracking is off (their frozen on-hand changes). Used for lines that consumed stock
+   * before tracking was switched off: removing, reducing, cancelling or reopening them keeps the ledger balanced
+   * (story §3 edge cases, PD4.3). New consumption of an untracked product never passes this.
+   */
+  allowUntracked?: boolean;
 }
 
 export interface AppliedStockMovement {
@@ -105,6 +111,14 @@ export class StockProductError extends Error {
 }
 export class InvalidStockMoveError extends Error {
   override name = 'InvalidStockMoveError';
+  constructor(
+    message: string,
+    /** `overflow`: the move is valid but on-hand would leave ±MAX_STOCK_QUANTITY_DB (a user error, API 400). */
+    readonly reason: 'invalid' | 'overflow' = 'invalid',
+    readonly productId: string | null = null,
+  ) {
+    super(message);
+  }
 }
 /** `preventNegative` refused the moves; nothing was written. Map to 409 INSUFFICIENT_STOCK / ADJUSTMENT_BELOW_ZERO. */
 export class InsufficientStockError extends Error {
@@ -166,7 +180,7 @@ export async function applyStockMovements(tx: RawSqlTx, opts: ApplyStockOptions,
   for (const id of productIds) {
     const p = productById.get(id);
     if (!p) throw new StockProductError(`Product ${id} not found`, id, 'not_found');
-    if (!p.trackStock) throw new StockProductError(`Product ${id} does not track stock`, id, 'not_tracked');
+    if (!p.trackStock && !opts.allowUntracked) throw new StockProductError(`Product ${id} does not track stock`, id, 'not_tracked');
   }
 
   // Level 4g: stock levels (created at 0 when missing), sorted, one statement.
@@ -192,7 +206,7 @@ export async function applyStockMovements(tx: RawSqlTx, opts: ApplyStockOptions,
   for (const m of moves) {
     const before = onHand.get(m.productId) ?? 0;
     const after = before + m.quantity;
-    if (Math.abs(after) > MAX_STOCK_QUANTITY_DB) throw new InvalidStockMoveError(`On-hand for ${m.productId} would be ${after}`);
+    if (Math.abs(after) > MAX_STOCK_QUANTITY_DB) throw new InvalidStockMoveError(`On-hand for ${m.productId} would be ${after}`, 'overflow', m.productId);
     if (opts.preventNegative && m.quantity < 0 && after < 0) shortIds.add(m.productId);
     const avgBefore = avg.get(m.productId) ?? null;
     let avgAfter = avgBefore;

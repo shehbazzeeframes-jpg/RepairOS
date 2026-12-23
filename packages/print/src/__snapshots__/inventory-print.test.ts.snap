@@ -1,0 +1,533 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`snapshots > product labels pk-2x1-plus-tax-and-too-long 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product labels (2)</title>
+<style>
+@page{size:2in 1in;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.plabel{width:50.8mm;height:25.4mm;padding:1.2mm 2mm 1mm;display:flex;flex-direction:column;overflow:hidden}
+.pname{font-size:6.6pt;font-weight:700;line-height:1.15;max-height:2.3em}
+.pbc{margin:.6mm 0 .4mm;height:8mm;display:flex;align-items:center}
+.pmeta{font-size:6.6pt;line-height:1.15}
+.pprice{font-size:8pt}
+.ptoolong{font-size:6pt;height:8mm}
+
+body{font-size:7pt}
+.plabel{break-after:page;page-break-after:always}
+.plabel:last-child{break-after:auto;page-break-after:auto}
+.pname{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pbc .barcode{flex:none}
+.pmeta{display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm;margin-top:auto;white-space:nowrap}
+.psku{min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.pprice{flex:none;font-weight:800}
+.psuffix{font-size:.72em;font-weight:600;margin-left:.6mm}
+.ptoolong{display:flex;align-items:center;justify-content:center;text-align:center;border:.6pt dashed #000;border-radius:.6mm;font-weight:700;line-height:1.15;padding:0 1mm}
+@media screen{html{background:#e6e8ec}.plabel{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+
+</style>
+</head>
+<body class="paper-2x1in">
+<div class="plabel" data-fits="yes">
+<div class="pname">Samsung A52 battery</div>
+<div class="pbc"><div class="barcode" data-barcode-value="8801643740122" role="img" aria-label="Barcode 8801643740122" style="width:40.25mm;height:7.4mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 22" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 22L1 0M23 22L23 0M27 22L27 0M30 22L30 0M41 22L41 0M49 22L49 0M56 22L56 0M69 22L69 0M89 22L89 0M106 22L106 0M111 22L111 0M122 22L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 22L3.50 0M17.50 22L17.50 0M20.50 22L20.50 0M33.50 22L33.50 0M35.50 22L35.50 0M44.50 22L44.50 0M51.50 22L51.50 0M60.50 22L60.50 0M62.50 22L62.50 0M66.50 22L66.50 0M77.50 22L77.50 0M97.50 22L97.50 0M99.50 22L99.50 0M102.50 22L102.50 0M119.50 22L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 22L7.50 0M73.50 22L73.50 0M85.50 22L85.50 0M93.50 22L93.50 0M116.50 22L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M13 22L13 0M81 22L81 0" />
+</svg></div></div>
+<div class="pmeta"><span class="psku">P-00007</span><span class="pprice num">Rs 2,500<span class="psuffix">+ tax</span></span></div>
+</div>
+<div class="plabel" data-fits="no">
+<div class="pname">Grey-market charging port flex</div>
+<div class="pbc"><div class="ptoolong" role="note">Barcode too long for this label size</div></div>
+<div class="pmeta"><span class="psku">P-00008</span></div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > product labels uk-2x1-part-sku-excl-vat 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product labels (2)</title>
+<style>
+@page{size:2in 1in;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.plabel{width:50.8mm;height:25.4mm;padding:1.2mm 2mm 1mm;display:flex;flex-direction:column;overflow:hidden}
+.pname{font-size:6.6pt;font-weight:700;line-height:1.15;max-height:2.3em}
+.pbc{margin:.6mm 0 .4mm;height:8mm;display:flex;align-items:center}
+.pmeta{font-size:6.6pt;line-height:1.15}
+.pprice{font-size:8pt}
+.ptoolong{font-size:6pt;height:8mm}
+
+body{font-size:7pt}
+.plabel{break-after:page;page-break-after:always}
+.plabel:last-child{break-after:auto;page-break-after:auto}
+.pname{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pbc .barcode{flex:none}
+.pmeta{display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm;margin-top:auto;white-space:nowrap}
+.psku{min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.pprice{flex:none;font-weight:800}
+.psuffix{font-size:.72em;font-weight:600;margin-left:.6mm}
+.ptoolong{display:flex;align-items:center;justify-content:center;text-align:center;border:.6pt dashed #000;border-radius:.6mm;font-weight:700;line-height:1.15;padding:0 1mm}
+@media screen{html{background:#e6e8ec}.plabel{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+
+</style>
+</head>
+<body class="paper-2x1in">
+<div class="plabel" data-fits="yes">
+<div class="pname">iPhone 13 screen (OLED)</div>
+<div class="pbc"><div class="barcode" data-barcode-value="P-00042" role="img" aria-label="Barcode P-00042" style="width:39.06mm;height:7.4mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 101 22" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 22L1 0M20 22L20 0M26 22L26 0M41 22L41 0M56 22L56 0M59 22L59 0M63 22L63 0M69 22L69 0M78 22L78 0M89 22L89 0M100 22L100 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 22L3.50 0M6.50 22L6.50 0M22.50 22L22.50 0M33.50 22L33.50 0M44.50 22L44.50 0M66.50 22L66.50 0M82.50 22L82.50 0M97.50 22L97.50 0" />
+<path stroke="#000000" stroke-width="3" d="M12.50 22L12.50 0M16.50 22L16.50 0M29.50 22L29.50 0M37.50 22L37.50 0M47.50 22L47.50 0M72.50 22L72.50 0M85.50 22L85.50 0M94.50 22L94.50 0" />
+<path stroke="#000000" stroke-width="4" d="M52 22L52 0" />
+</svg></div></div>
+<div class="pmeta"><span class="psku">P-00042</span><span class="pprice num">£129.99<span class="psuffix">excl. VAT</span></span></div>
+</div>
+<div class="plabel" data-fits="yes">
+<div class="pname">Screen adhesive strips</div>
+<div class="pbc"><div class="barcode" data-barcode-value="P-00043" role="img" aria-label="Barcode P-00043" style="width:39.06mm;height:7.4mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 101 22" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 22L1 0M20 22L20 0M26 22L26 0M41 22L41 0M56 22L56 0M59 22L59 0M63 22L63 0M69 22L69 0M86 22L86 0M89 22L89 0M100 22L100 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 22L3.50 0M6.50 22L6.50 0M22.50 22L22.50 0M33.50 22L33.50 0M44.50 22L44.50 0M66.50 22L66.50 0M83.50 22L83.50 0M97.50 22L97.50 0" />
+<path stroke="#000000" stroke-width="3" d="M12.50 22L12.50 0M16.50 22L16.50 0M29.50 22L29.50 0M37.50 22L37.50 0M47.50 22L47.50 0M74.50 22L74.50 0M78.50 22L78.50 0M94.50 22L94.50 0" />
+<path stroke="#000000" stroke-width="4" d="M52 22L52 0" />
+</svg></div></div>
+<div class="pmeta"><span class="psku">P-00043</span><span class="pprice num">Free</span></div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > product labels us-57x32-accessory-price 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product labels (2)</title>
+<style>
+@page{size:57mm 32mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.plabel{width:57mm;height:32mm;padding:1.6mm 2mm 1.3mm;display:flex;flex-direction:column;overflow:hidden}
+.pname{font-size:7.6pt;font-weight:700;line-height:1.15;max-height:2.3em}
+.pbc{margin:.9mm 0 .6mm;height:11mm;display:flex;align-items:center}
+.pmeta{font-size:7.4pt;line-height:1.2}
+.pprice{font-size:10pt}
+.ptoolong{font-size:7pt;height:11mm}
+
+body{font-size:7pt}
+.plabel{break-after:page;page-break-after:always}
+.plabel:last-child{break-after:auto;page-break-after:auto}
+.pname{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.pbc .barcode{flex:none}
+.pmeta{display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm;margin-top:auto;white-space:nowrap}
+.psku{min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.pprice{flex:none;font-weight:800}
+.psuffix{font-size:.72em;font-weight:600;margin-left:.6mm}
+.ptoolong{display:flex;align-items:center;justify-content:center;text-align:center;border:.6pt dashed #000;border-radius:.6mm;font-weight:700;line-height:1.15;padding:0 1mm}
+@media screen{html{background:#e6e8ec}.plabel{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+
+</style>
+</head>
+<body class="paper-57x32mm">
+<div class="plabel" data-fits="yes">
+<div class="pname">USB-C to Lightning cable 1 m (braided, MFi certified)</div>
+<div class="pbc"><div class="barcode" data-barcode-value="0194252707234" role="img" aria-label="Barcode 0194252707234" style="width:45.59mm;height:10mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 29" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 29L1 0M12 29L12 0M16 29L16 0M19 29L19 0M41 29L41 0M49 29L49 0M59 29L59 0M71 29L71 0M89 29L89 0M108 29L108 0M111 29L111 0M122 29L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 29L3.50 0M22.50 29L22.50 0M26.50 29L26.50 0M38.50 29L38.50 0M52.50 29L52.50 0M55.50 29L55.50 0M63.50 29L63.50 0M77.50 29L77.50 0M92.50 29L92.50 0M99.50 29L99.50 0M104.50 29L104.50 0M119.50 29L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 29L7.50 0M34.50 29L34.50 0M45.50 29L45.50 0M67.50 29L67.50 0M74.50 29L74.50 0M85.50 29L85.50 0M96.50 29L96.50 0M116.50 29L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M30 29L30 0M81 29L81 0" />
+</svg></div></div>
+<div class="pmeta"><span class="psku">A-00012</span><span class="pprice num">$19.99</span></div>
+</div>
+<div class="plabel" data-fits="yes">
+<div class="pname">USB-C to Lightning cable 1 m (braided, MFi certified)</div>
+<div class="pbc"><div class="barcode" data-barcode-value="0194252707234" role="img" aria-label="Barcode 0194252707234" style="width:45.59mm;height:10mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 29" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 29L1 0M12 29L12 0M16 29L16 0M19 29L19 0M41 29L41 0M49 29L49 0M59 29L59 0M71 29L71 0M89 29L89 0M108 29L108 0M111 29L111 0M122 29L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 29L3.50 0M22.50 29L22.50 0M26.50 29L26.50 0M38.50 29L38.50 0M52.50 29L52.50 0M55.50 29L55.50 0M63.50 29L63.50 0M77.50 29L77.50 0M92.50 29L92.50 0M99.50 29L99.50 0M104.50 29L104.50 0M119.50 29L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M7.50 29L7.50 0M34.50 29L34.50 0M45.50 29L45.50 0M67.50 29L67.50 0M74.50 29L74.50 0M85.50 29L85.50 0M96.50 29L96.50 0M116.50 29L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M30 29L30 0M81 29L81 0" />
+</svg></div></div>
+<div class="pmeta"><span class="psku">A-00012</span><span class="pprice num">$19.99</span></div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > purchase order pk-a4-ordered 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purchase order PO-0003</title>
+<style>
+@page{size:A4;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+body{font-size:9.5pt;line-height:1.32}
+.sheet{padding:12mm 14mm 12mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.watermark{position:fixed;top:42%;left:0;right:0;text-align:center;font-size:96pt;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.09);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.content{position:relative;z-index:1}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:4mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:15pt;font-weight:700;line-height:1.15;margin-bottom:1.2mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{flex:none;width:72mm;text-align:right}
+.doc-title{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#333}
+.po-no{font-size:20pt;font-weight:800;line-height:1.1;margin:.6mm 0 2mm;overflow-wrap:anywhere}
+.meta{display:grid;grid-template-columns:max-content max-content;justify-content:end;column-gap:3mm;row-gap:.4mm;text-align:left}
+.meta dt{color:#444}
+.meta dd{font-weight:600}
+.blocks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6mm;margin-top:5mm}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2.4mm 3.2mm;min-width:0;overflow-wrap:anywhere}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.sup-name{font-weight:700;font-size:10.5pt}
+.addr{white-space:pre-line}
+.lines{margin-top:6mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.2mm 1.5mm 1.2mm 0;border-bottom:.5pt solid #bbb;vertical-align:top;overflow-wrap:anywhere}
+.lines tr{break-inside:avoid}
+.c-ssku{width:28mm}
+.c-sku{width:26mm}
+.c-qty{width:14mm;text-align:right!important}
+.c-unit{width:26mm;text-align:right!important;white-space:nowrap}
+.c-total{width:28mm;text-align:right!important;white-space:nowrap;padding-right:0!important}
+.muted{color:#777}
+.totals{margin-top:2mm;display:flex;justify-content:flex-end}
+.totals table{width:auto}
+.totals td{padding:.8mm 0 .8mm 8mm;text-align:right}
+.t-total td{font-size:12pt;font-weight:800;border-top:1.2pt solid #000;padding-top:1.4mm}
+.taxnote{font-size:8.5pt;color:#333;text-align:right;margin-top:1mm}
+.note{margin-top:6mm;break-inside:avoid}
+.note .card p{margin-bottom:1mm;overflow-wrap:anywhere}
+.empty{color:#555;font-style:italic;padding:3mm 0}
+.footer{margin-top:8mm;padding-top:2mm;border-top:.5pt solid #999;font-size:7.5pt;color:#555;display:flex;justify-content:space-between}
+
+</style>
+</head>
+<body class="paper-a4">
+<div class="sheet">
+
+<div class="content">
+<header class="hdr">
+<div class="shop"><div class="shop-name">Karachi Mobile Clinic</div><div class="shop-lines">Shop 4, Saddar<br>Karachi<br>+92 21 1234567</div><div class="taxid">NTN 1234567-8 · STRN 17-00-1234-567-89</div></div>
+<div class="doc"><div class="doc-title">Purchase order</div><div class="po-no">PO-0003</div><dl class="meta"><dt>Order date</dt><dd>20/12/2026</dd><dt>Expected</dt><dd>24/12/2026</dd></dl></div>
+</header>
+<div class="blocks">
+<section class="card"><h2>Supplier</h2><div class="sup-name">Hall Road Traders</div><div>Attn: Imran</div><div class="addr">Hall Road, Lahore</div><div>+92 42 1234567</div></section>
+<section class="card"><h2>Deliver to</h2><div class="sup-name">Karachi Mobile Clinic</div><div>Shop 4, Saddar</div><div>Karachi</div><div>+92 21 1234567</div></section>
+</div>
+<table class="lines">
+<thead><tr><th class="c-ssku">Supplier SKU</th><th class="c-sku">Our SKU</th><th class="c-desc">Description</th><th class="c-qty">Qty</th><th class="c-unit">Unit cost</th><th class="c-total">Line total</th></tr></thead>
+<tbody>
+<tr>
+<td class="c-ssku"><span class="muted">—</span></td>
+<td class="c-sku">P-00007</td>
+<td class="c-desc">Samsung A52 battery</td>
+<td class="c-qty num">6</td>
+<td class="c-unit num">Rs 1,800</td>
+<td class="c-total num">Rs 10,800</td>
+</tr>
+<tr>
+<td class="c-ssku">HF-PORT</td>
+<td class="c-sku">P-00008</td>
+<td class="c-desc">Charging port flex</td>
+<td class="c-qty num">12</td>
+<td class="c-unit num">Rs 350</td>
+<td class="c-total num">Rs 4,200</td>
+</tr>
+</tbody>
+</table>
+<div class="totals"><table><tr class="t-total"><td>Total</td><td class="num">Rs 15,000</td></tr></table></div>
+<p class="taxnote">Prices exclude tax</p>
+
+<footer class="footer"><span>Purchase order PO-0003</span><span></span></footer>
+</div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > purchase order uk-a4-draft 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purchase order PO-0012</title>
+<style>
+@page{size:A4;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+body{font-size:9.5pt;line-height:1.32}
+.sheet{padding:12mm 14mm 12mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.watermark{position:fixed;top:42%;left:0;right:0;text-align:center;font-size:96pt;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.09);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.content{position:relative;z-index:1}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:4mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:15pt;font-weight:700;line-height:1.15;margin-bottom:1.2mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{flex:none;width:72mm;text-align:right}
+.doc-title{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#333}
+.po-no{font-size:20pt;font-weight:800;line-height:1.1;margin:.6mm 0 2mm;overflow-wrap:anywhere}
+.meta{display:grid;grid-template-columns:max-content max-content;justify-content:end;column-gap:3mm;row-gap:.4mm;text-align:left}
+.meta dt{color:#444}
+.meta dd{font-weight:600}
+.blocks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6mm;margin-top:5mm}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2.4mm 3.2mm;min-width:0;overflow-wrap:anywhere}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.sup-name{font-weight:700;font-size:10.5pt}
+.addr{white-space:pre-line}
+.lines{margin-top:6mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.2mm 1.5mm 1.2mm 0;border-bottom:.5pt solid #bbb;vertical-align:top;overflow-wrap:anywhere}
+.lines tr{break-inside:avoid}
+.c-ssku{width:28mm}
+.c-sku{width:26mm}
+.c-qty{width:14mm;text-align:right!important}
+.c-unit{width:26mm;text-align:right!important;white-space:nowrap}
+.c-total{width:28mm;text-align:right!important;white-space:nowrap;padding-right:0!important}
+.muted{color:#777}
+.totals{margin-top:2mm;display:flex;justify-content:flex-end}
+.totals table{width:auto}
+.totals td{padding:.8mm 0 .8mm 8mm;text-align:right}
+.t-total td{font-size:12pt;font-weight:800;border-top:1.2pt solid #000;padding-top:1.4mm}
+.taxnote{font-size:8.5pt;color:#333;text-align:right;margin-top:1mm}
+.note{margin-top:6mm;break-inside:avoid}
+.note .card p{margin-bottom:1mm;overflow-wrap:anywhere}
+.empty{color:#555;font-style:italic;padding:3mm 0}
+.footer{margin-top:8mm;padding-top:2mm;border-top:.5pt solid #999;font-size:7.5pt;color:#555;display:flex;justify-content:space-between}
+
+</style>
+</head>
+<body class="paper-a4">
+<div class="sheet">
+<div class="watermark" aria-hidden="true">DRAFT</div>
+<div class="content">
+<header class="hdr">
+<div class="shop"><div class="shop-name">Fix It Repairs</div><div class="shop-lines">12 High Street<br>Leeds LS1 4AB<br>+44 113 496 0000</div><div class="taxid">VAT No. GB 123 4567 89</div></div>
+<div class="doc"><div class="doc-title">Purchase order · Draft</div><div class="po-no">PO-0012</div><dl class="meta"><dt>Order date</dt><dd>Draft</dd></dl></div>
+</header>
+<div class="blocks">
+<section class="card"><h2>Supplier</h2><div class="sup-name">iFixParts UK</div></section>
+<section class="card"><h2>Deliver to</h2><div class="sup-name">Fix It Repairs</div><div>12 High Street</div><div>Leeds LS1 4AB</div><div>+44 113 496 0000</div></section>
+</div>
+<table class="lines">
+<thead><tr><th class="c-ssku">Supplier SKU</th><th class="c-sku">Our SKU</th><th class="c-desc">Description</th><th class="c-qty">Qty</th><th class="c-unit">Unit cost</th><th class="c-total">Line total</th></tr></thead>
+<tbody>
+<tr>
+<td class="c-ssku">IFX-13</td>
+<td class="c-sku">P-00042</td>
+<td class="c-desc">iPhone 13 screen (OLED)</td>
+<td class="c-qty num">3</td>
+<td class="c-unit num">£49.00</td>
+<td class="c-total num">£147.00</td>
+</tr>
+<tr>
+<td class="c-ssku">IFX-ADH</td>
+<td class="c-sku">P-00043</td>
+<td class="c-desc">Screen adhesive strips (pack of 50)</td>
+<td class="c-qty num">2</td>
+<td class="c-unit num">£8.99</td>
+<td class="c-total num">£17.98</td>
+</tr>
+</tbody>
+</table>
+<div class="totals"><table><tr class="t-total"><td>Total</td><td class="num">£164.98</td></tr></table></div>
+<p class="taxnote">Prices exclude tax</p>
+
+<footer class="footer"><span>Purchase order PO-0012</span><span></span></footer>
+</div>
+</div>
+</body>
+</html>
+"
+`;
+
+exports[`snapshots > purchase order us-letter-ordered 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purchase order PO-0007</title>
+<style>
+@page{size:letter;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+body{font-size:9.5pt;line-height:1.32}
+.sheet{padding:12mm 14mm 12mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.watermark{position:fixed;top:42%;left:0;right:0;text-align:center;font-size:96pt;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.09);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.content{position:relative;z-index:1}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:4mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:15pt;font-weight:700;line-height:1.15;margin-bottom:1.2mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{flex:none;width:72mm;text-align:right}
+.doc-title{font-size:8pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#333}
+.po-no{font-size:20pt;font-weight:800;line-height:1.1;margin:.6mm 0 2mm;overflow-wrap:anywhere}
+.meta{display:grid;grid-template-columns:max-content max-content;justify-content:end;column-gap:3mm;row-gap:.4mm;text-align:left}
+.meta dt{color:#444}
+.meta dd{font-weight:600}
+.blocks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6mm;margin-top:5mm}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2.4mm 3.2mm;min-width:0;overflow-wrap:anywhere}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.sup-name{font-weight:700;font-size:10.5pt}
+.addr{white-space:pre-line}
+.lines{margin-top:6mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.2mm 1.5mm 1.2mm 0;border-bottom:.5pt solid #bbb;vertical-align:top;overflow-wrap:anywhere}
+.lines tr{break-inside:avoid}
+.c-ssku{width:28mm}
+.c-sku{width:26mm}
+.c-qty{width:14mm;text-align:right!important}
+.c-unit{width:26mm;text-align:right!important;white-space:nowrap}
+.c-total{width:28mm;text-align:right!important;white-space:nowrap;padding-right:0!important}
+.muted{color:#777}
+.totals{margin-top:2mm;display:flex;justify-content:flex-end}
+.totals table{width:auto}
+.totals td{padding:.8mm 0 .8mm 8mm;text-align:right}
+.t-total td{font-size:12pt;font-weight:800;border-top:1.2pt solid #000;padding-top:1.4mm}
+.taxnote{font-size:8.5pt;color:#333;text-align:right;margin-top:1mm}
+.note{margin-top:6mm;break-inside:avoid}
+.note .card p{margin-bottom:1mm;overflow-wrap:anywhere}
+.empty{color:#555;font-style:italic;padding:3mm 0}
+.footer{margin-top:8mm;padding-top:2mm;border-top:.5pt solid #999;font-size:7.5pt;color:#555;display:flex;justify-content:space-between}
+
+</style>
+</head>
+<body class="paper-letter">
+<div class="sheet">
+
+<div class="content">
+<header class="hdr">
+<div class="shop"><div class="shop-name">Demo Phone Repair</div><div class="shop-lines">1200 Main St<br>Austin, TX 78701<br>+1 512 555 0100</div></div>
+<div class="doc"><div class="doc-title">Purchase order</div><div class="po-no">PO-0007</div><dl class="meta"><dt>Order date</dt><dd>12/21/2026</dd><dt>Expected</dt><dd>12/28/2026</dd><dt>Our account</dt><dd>ACCT-4471</dd></dl></div>
+</header>
+<div class="blocks">
+<section class="card"><h2>Supplier</h2><div class="sup-name">Mobile Sentrix</div><div>Attn: Order desk</div><div class="addr">1 Parts Way
+Tampa, FL 33601</div><div>+1 555 0102 · orders@example.com</div></section>
+<section class="card"><h2>Deliver to</h2><div class="sup-name">Demo Phone Repair</div><div>1200 Main St</div><div>Austin, TX 78701</div><div>+1 512 555 0100</div></section>
+</div>
+<table class="lines">
+<thead><tr><th class="c-ssku">Supplier SKU</th><th class="c-sku">Our SKU</th><th class="c-desc">Description</th><th class="c-qty">Qty</th><th class="c-unit">Unit cost</th><th class="c-total">Line total</th></tr></thead>
+<tbody>
+<tr>
+<td class="c-ssku">MS-IP13-OLED</td>
+<td class="c-sku">P-00042</td>
+<td class="c-desc">iPhone 13 screen (OLED)</td>
+<td class="c-qty num">5</td>
+<td class="c-unit num">$58.00</td>
+<td class="c-total num">$290.00</td>
+</tr>
+<tr>
+<td class="c-ssku"><span class="muted">—</span></td>
+<td class="c-sku">P-00051</td>
+<td class="c-desc">iPhone 12 battery</td>
+<td class="c-qty num">10</td>
+<td class="c-unit num">$14.50</td>
+<td class="c-total num">$145.00</td>
+</tr>
+<tr>
+<td class="c-ssku">MS-USBC</td>
+<td class="c-sku">A-00012</td>
+<td class="c-desc">USB-C cable 1 m</td>
+<td class="c-qty num">20</td>
+<td class="c-unit num">$2.10</td>
+<td class="c-total num">$42.00</td>
+</tr>
+</tbody>
+</table>
+<div class="totals"><table><tr class="t-total"><td>Total</td><td class="num">$477.00</td></tr></table></div>
+<p class="taxnote">Prices exclude tax</p>
+<section class="note"><div class="card"><h2>Note to supplier</h2><p>Please ship with tracking.<br>Call before delivery after 4 pm.</p></div></section>
+<footer class="footer"><span>Purchase order PO-0007</span><span>Printed 12/22/2026</span></footer>
+</div>
+</div>
+</body>
+</html>
+"
+`;

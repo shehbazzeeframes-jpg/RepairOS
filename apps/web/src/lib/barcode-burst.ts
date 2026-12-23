@@ -10,7 +10,7 @@
  * - Outside inputs, a printable key is **held** (not delivered) for at most `maxGapMs`. If the next
  *   key comes within the gap it joins the burst; if not, the held keys are **replayed** so the page's
  *   single-letter shortcuts (N, S, A, M, P, U) still work, only `maxGapMs` later.
- * - Enter within `maxGapMs` of the last key with at least `minLength` held characters = a scan.
+ * - Enter (or Tab, Sprint 4) within `maxGapMs` of the last key with at least `minLength` held characters = a scan.
  * - Modifier chords (Ctrl/Cmd/Alt), auto-repeat and IME composition are never held.
  *
  * The gap is per key rather than a total for the whole burst (R11): a 10-character label from a
@@ -77,7 +77,8 @@ export class BarcodeBurstDetector {
     }
     const withinGap = this.held.length > 0 && k.time - this.lastTime <= maxGapMs;
 
-    if (k.key === 'Enter') {
+    // Sprint 4 BC2 (G14): Tab ends a scan as well as Enter (scanners set to send a Tab suffix).
+    if (k.key === 'Enter' || k.key === 'Tab') {
       if (withinGap && this.held.length >= minLength) {
         const value = this.held.join('');
         this.reset();

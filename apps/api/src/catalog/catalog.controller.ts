@@ -1,25 +1,20 @@
 import { Controller, Get, HttpCode, Inject, Param, Patch, Post, Req, Res, UseInterceptors } from '@nestjs/common';
 import {
-  CreateProductInput,
   CreateServiceInput,
   type ImportCommitResponse,
   type ImportPreviewResponse,
-  type Product,
-  ProductListQuery,
-  type ProductListResponse,
   type Service,
   SERVICE_CSV_MAX_BYTES,
   ServiceListQuery,
   type ServiceListResponse,
   ServiceSuggestionsQuery,
-  UpdateProductInput,
   UpdateServiceInput,
 } from '@repairos/contracts';
 import type { Response } from 'express';
 import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-context';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { requireFile, UploadInterceptor, type UploadRequest } from '../files/upload';
-import { CatalogService, type CreateProductData, type CreateServiceData, type UpdateProductData, type UpdateServiceData } from './catalog.service';
+import { CatalogService, type CreateServiceData, type UpdateServiceData } from './catalog.service';
 import { PriceListCsvService } from './price-list-csv.service';
 
 const csvHeaders = (res: Response, filename: string) => {
@@ -117,49 +112,5 @@ export class ServicesController {
   @HttpCode(200)
   restore(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<Service> {
     return this.catalog.setServiceArchived(actor, id, false);
-  }
-}
-
-/** Minimal parts (story §2.2). Read with `inventory.view` (cost only with `inventory.view_cost`); write `inventory.manage`. */
-@Controller('products')
-export class ProductsController {
-  constructor(@Inject(CatalogService) private readonly catalog: CatalogService) {}
-
-  @RequirePermission('inventory.view')
-  @Get()
-  list(@CurrentActor() actor: Actor, @ZodQuery(ProductListQuery) q: ProductListQuery): Promise<ProductListResponse> {
-    return this.catalog.listProducts(actor, q);
-  }
-
-  @RequirePermission('inventory.view')
-  @Get(':id')
-  get(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<Product> {
-    return this.catalog.getProduct(actor, id);
-  }
-
-  @RequirePermission('inventory.manage')
-  @Post()
-  create(@CurrentActor() actor: Actor, @ZodBody(CreateProductInput) input: CreateProductData): Promise<Product> {
-    return this.catalog.createProduct(actor, input);
-  }
-
-  @RequirePermission('inventory.manage')
-  @Patch(':id')
-  update(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(UpdateProductInput) input: UpdateProductData): Promise<Product> {
-    return this.catalog.updateProduct(actor, id, input);
-  }
-
-  @RequirePermission('inventory.manage')
-  @Post(':id/archive')
-  @HttpCode(200)
-  archive(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<Product> {
-    return this.catalog.setProductArchived(actor, id, true);
-  }
-
-  @RequirePermission('inventory.manage')
-  @Post(':id/restore')
-  @HttpCode(200)
-  restore(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<Product> {
-    return this.catalog.setProductArchived(actor, id, false);
   }
 }

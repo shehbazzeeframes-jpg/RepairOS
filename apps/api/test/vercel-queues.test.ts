@@ -127,6 +127,8 @@ describe('Vercel Queues transport (serverless notifications)', () => {
         idempotencyKeyPurge: expect.any(Number),
         webhookEventPurge: expect.any(Number),
         storageCleanup: expect.any(Number),
+        lowStockDigest: expect.any(Number),
+        stockIntegrityCheck: expect.any(Number),
         notifyTick: expect.any(Number),
       },
     });

@@ -11,6 +11,7 @@ import {
   SPRINT2_AUDIT_ACTIONS,
   SPRINT3_AUDIT_ACTIONS,
   SPRINT4_AUDIT_ACTIONS,
+  SPRINT4_SYSTEM_AUDIT_ACTIONS,
   AuditEventDetail,
   AuditEventListResponse,
   type StaffListItem,
@@ -130,6 +131,36 @@ beforeAll(async () => {
   const t4 = await checkInNew(a, { firstName: 'Linda', lastName: 'Link' });
   await a.post(`/api/tickets/${t4.id}/public-link/copy`).expect(200);
   await a.post(`/api/tickets/${t4.id}/public-link/reset`).expect(200); // public_link.revoked
+  // Sprint 4 purchasing: 9 actions.
+  const sup = (await a.post('/api/suppliers').send({ name: 'Audit Supplier' }).expect(201)).body; // supplier.created
+  const sup2 = (await a.patch(`/api/suppliers/${sup.id}`).send({ version: sup.version, contactName: 'Ann' }).expect(200)).body; // supplier.updated
+  const sup3 = (await a.post(`/api/suppliers/${sup.id}/archive`).send({ version: sup2.version }).expect(200)).body; // supplier.archived
+  await a.post(`/api/suppliers/${sup.id}/restore`).send({ version: sup3.version }).expect(200); // supplier.restored
+  const stocked = await adminDb.product.create({
+    data: { shopId: owner.shopId, name: 'Audit stocked part', sku: 'AUD-PO-1', priceMinor: 1000, createdByUserId: owner.userId, searchText: 'audit stocked part' },
+  });
+  const po = (await a.post('/api/purchase-orders').send({ supplierId: sup.id, lines: [{ productId: stocked.id, qtyOrdered: 3, unitCost: usd(500) }] }).expect(201)).body; // purchase_order.created
+  const ordered = (await a.post(`/api/purchase-orders/${po.id}/order`).send({ version: po.version }).expect(200)).body; // purchase_order.ordered
+  const rec = (await a.post(`/api/purchase-orders/${po.id}/receipts`).send({ version: ordered.version, lines: [{ lineId: po.lines[0].id, quantity: 1 }] }).expect(201)).body; // purchase_order.received
+  await a.post(`/api/purchase-orders/${po.id}/close`).send({ version: rec.purchaseOrder.version }).expect(200); // purchase_order.closed
+  const po2 = (await a.post('/api/purchase-orders').send({ supplierId: sup.id, lines: [{ productId: stocked.id, qtyOrdered: 1 }] }).expect(201)).body;
+  await a.post(`/api/purchase-orders/${po2.id}/cancel`).send({ version: po2.version }).expect(200); // purchase_order.cancelled
+  // Sprint 4 inventory: 10 actions.
+  const stockPart = (await a.post('/api/products').send({ name: 'Audit stock part', sku: 'AUD-INV-1', price: usd(1000) }).expect(201)).body;
+  await a.post(`/api/products/${stockPart.id}/cost`).send({ version: stockPart.version, cost: usd(300), note: 'Supplier invoice' }).expect(200); // product.cost_changed
+  const cat = (await a.post('/api/product-categories').send({ name: 'Audit screens' }).expect(201)).body; // product_category.created
+  await a.patch(`/api/product-categories/${cat.id}`).send({ name: 'Audit glass' }).expect(200); // product_category.updated
+  await a.delete(`/api/product-categories/${cat.id}`).expect(204); // product_category.deleted
+  await a.post(`/api/products/${stockPart.id}/adjust`).send({ mode: 'ADD', quantity: 2, reason: 'FOUND' }).expect(200); // stock.adjusted
+  await a.post(`/api/products/${stockPart.id}/receive`).send({ quantity: 3, unitCost: usd(250) }).expect(200); // stock.received_manual
+  const count = (await a.post('/api/stock-counts').send({ scope: 'SELECTED', productIds: [stockPart.id] }).expect(201)).body;
+  await a.put(`/api/stock-counts/${count.id}/lines/${stockPart.id}`).send({ countedQty: 4 }).expect(200);
+  await a.post(`/api/stock-counts/${count.id}/post`).send({ version: count.version, setUncountedToZero: false }).expect(200); // stock_count.posted
+  const count2 = (await a.post('/api/stock-counts').send({ scope: 'ALL' }).expect(201)).body;
+  await a.post(`/api/stock-counts/${count2.id}/cancel`).send({ version: count2.version }).expect(200); // stock_count.cancelled
+  const invSettings = (await a.get('/api/shop/inventory-settings').expect(200)).body;
+  await a.patch('/api/shop/inventory-settings').send({ version: invSettings.version, preventNegativeStock: true }).expect(200); // shop.inventory_settings_updated
+  await a.post('/api/shop/tax-mode-notice/dismiss').expect(204); // shop.tax_mode_notice_dismissed (tax mode flipped above)
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -140,16 +171,46 @@ afterAll(async () => {
 /** Sprint 3 actions: phase A (16) and phase B (3, messaging/public). */
 const SPRINT3_B_ACTIONS = ['notification_template.updated', 'shop.messaging_settings_updated', 'public_link.revoked'] as const;
 const SPRINT3A_AUDIT_ACTIONS = SPRINT3_AUDIT_ACTIONS.filter((x) => !(SPRINT3_B_ACTIONS as readonly string[]).includes(x));
-const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS, ...SPRINT3_B_ACTIONS];
+/** Sprint 4 actions written so far (the rest are still excluded below until their services exist). */
+const SPRINT4_PURCHASING_ACTIONS = [
+  'supplier.created',
+  'supplier.updated',
+  'supplier.archived',
+  'supplier.restored',
+  'purchase_order.created',
+  'purchase_order.ordered',
+  'purchase_order.received',
+  'purchase_order.closed',
+  'purchase_order.cancelled',
+] as const;
+/** Sprint 4 inventory actions written so far (the rest are still excluded below until their services exist). */
+const SPRINT4_INVENTORY_ACTIONS = [
+  'product.cost_changed',
+  'product_category.created',
+  'product_category.updated',
+  'product_category.deleted',
+  'stock.adjusted',
+  'stock.received_manual',
+  'stock_count.posted',
+  'stock_count.cancelled',
+  'shop.inventory_settings_updated',
+  'shop.tax_mode_notice_dismissed',
+] as const;
+const SPRINT4_WRITTEN = [...SPRINT4_PURCHASING_ACTIONS, ...SPRINT4_INVENTORY_ACTIONS];
+const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS, ...SPRINT3_B_ACTIONS, ...SPRINT4_WRITTEN];
 
 describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an audit event', () => {
   it('covers all 54 actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(17);
-    expect(WRITTEN_ACTIONS).toHaveLength(54);
-    // Sprint 4 actions are declared in contracts (foundation) and written by the inventory/purchasing services; their
-    // own tests cover them.
-    expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !(SPRINT4_AUDIT_ACTIONS as readonly string[]).includes(x))));
+    expect(WRITTEN_ACTIONS).toHaveLength(54 + SPRINT4_WRITTEN.length);
+    // Sprint 4 actions are declared in contracts (foundation); each moves into SPRINT4_WRITTEN when its service is
+    // exercised here. Others (e.g. products.imported) and the system action `stock.integrity_mismatch` are covered by
+    // their own tests (test/inventory-io.test.ts).
+    const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS].filter(
+      (x) => !(SPRINT4_WRITTEN as readonly string[]).includes(x),
+    ) as readonly string[];
+    expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))));
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
   });
 
@@ -260,7 +321,7 @@ describe('audit viewer API (AU1)', () => {
   });
 
   it('detail returns before/after (created = after only, deleted = before only); 404 for unknown', async () => {
-    const page = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}`).expect(200)).body);
+    const page = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}&limit=100`).expect(200)).body);
     const roleChange = AuditEventDetail.parse(
       (await owner.agent.get(`/api/audit-events/${page.items.find((i) => i.action === 'member.role_changed')!.id}`).expect(200)).body,
     );

@@ -3,13 +3,46 @@
  * prefix is accepted (`parseTicketNumberQuery`, B18), so labels printed before a prefix change still
  * work; the API's global search decides which ticket it is (`exactMatch`).
  */
-import { parseTicketNumberQuery, type GlobalSearchResponse } from '@repairos/contracts';
+import { parseTicketNumberQuery, type GlobalSearchResponse, type ProductLookupResponse } from '@repairos/contracts';
 
 export type ScanResult =
   | { kind: 'open'; ticketId: string; label: string }
   | { kind: 'already-open'; label: string }
   | { kind: 'not-found'; label: string }
-  | { kind: 'not-a-ticket'; label: string };
+  | { kind: 'not-a-ticket'; label: string }
+  | { kind: 'product'; productId: string; name: string; isArchived: boolean };
+
+export interface ScanAbilities {
+  tickets: boolean;
+  products: boolean;
+}
+
+/**
+ * Sprint 4 scan anywhere (spec sprint4 §10.2): ticket → product → palette. The ticket step is skipped without
+ * `tickets.view`, the product step without `inventory.view`.
+ */
+export async function resolveScanAnywhere(
+  value: string,
+  deps: {
+    search: (q: string) => Promise<GlobalSearchResponse>;
+    lookup: (code: string) => Promise<ProductLookupResponse | null>;
+  },
+  currentTicketId: string | null,
+  abilities: ScanAbilities,
+): Promise<ScanResult> {
+  const label = value.trim();
+  let ticket: ScanResult = { kind: 'not-a-ticket', label };
+  if (abilities.tickets) {
+    ticket = await resolveScan(label, deps.search, currentTicketId);
+    if (ticket.kind === 'open' || ticket.kind === 'already-open') return ticket;
+  }
+  if (abilities.products) {
+    const p = await deps.lookup(label);
+    if (p?.product) return { kind: 'product', productId: p.product.id, name: p.product.name, isArchived: p.isArchived };
+    return { kind: 'not-found', label };
+  }
+  return ticket;
+}
 
 export async function resolveScan(
   value: string,

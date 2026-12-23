@@ -163,10 +163,17 @@ export function sprint3Screenshots() {
       });
 
       test('price list after the tax mode changed', async ({ page }) => {
-        await page.addInitScript((shopId) => {
-          window.localStorage.setItem(`repairos.priceModeFlip.${shopId}`, JSON.stringify({ enteredIncludingTax: false, at: new Date().toISOString() }));
-        }, ME_WITH_SHOP.activeShop!.id);
-        await open(page, '/settings/price-list');
+        // BK6 (Sprint 4): the notice comes from the API (shop.taxModeChangedAt + GET /api/shop/tax-mode-notice).
+        const api = await mockSprint2(page, {
+          me: { ...ME_WITH_SHOP, activeShop: { ...ME_WITH_SHOP.activeShop!, taxModeChangedAt: '2026-12-01T10:00:00.000Z', pricesEnteredIncludingTax: false } },
+          handlers: {
+            'GET /api/shop/tax-rates': (route) => route.fulfill({ status: 200, json: TAX_RATES }),
+            'GET /api/shop/tax-mode-notice': (route) =>
+              route.fulfill({ status: 200, json: { changedAt: '2026-12-01T10:00:00.000Z', enteredIncludingTax: false, services: 12, products: 40 } }),
+          },
+        });
+        seedTicket(api);
+        await page.goto('/settings/price-list');
         await expect(page.getByText(/are not recalculated/)).toBeVisible();
         await settle(page);
         await shot(page, 'price-list-tax-mode-banner');

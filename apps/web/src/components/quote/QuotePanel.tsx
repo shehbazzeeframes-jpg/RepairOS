@@ -45,12 +45,12 @@ import { quoteStrip, sendQuoteLabel } from '@/lib/quote';
 import { useSession } from '@/lib/shop-context';
 import { apiPath, qk3, useSetItems, useTicketItems } from '@/lib/sprint3-queries';
 import { formatShortDate, formatTime } from '@/lib/timezone';
+import { ReturnToStockDialog, marginText, RemoveWithStockDialog, insufficientStockText, isConsumed, useStockWarningToasts } from './QuoteStock';
 import { LinesTable, QuoteStatusStrip, TotalsBlock } from './QuoteParts';
 import {
   CustomLineDialog,
   EditLineDialog,
   RecordApprovalDialog,
-  RemoveServiceDialog,
   RevisionsDialog,
   SendQuoteDialog,
 } from './QuoteDialogs';
@@ -59,6 +59,8 @@ import { ServicePicker, sourceOf, type PickerOption } from './ServicePicker';
 type Dialog =
   | { kind: 'edit'; item: TicketItem }
   | { kind: 'remove'; item: TicketItem }
+  | { kind: 'return-qty'; item: TicketItem; quantity: number }
+  | { kind: 'return-remove'; item: TicketItem }
   | { kind: 'custom' | 'send' | 'record' | 'revisions' }
   | null;
 
@@ -83,7 +85,12 @@ export function QuotePanel({
   const client = useQueryClient();
   const money = useMoney();
   const query = useTicketItems(ticket.id);
-  const setItems = useSetItems(ticket.id);
+  const setItemsOnly = useSetItems(ticket.id);
+  const stockToasts = useStockWarningToasts();
+  const setItems = (r: TicketItemsResponse) => {
+    setItemsOnly(r);
+    stockToasts(r.warnings);
+  };
   const [dialog, setDialog] = useState<Dialog>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const addRef = useRef<HTMLElement>(null);
@@ -124,7 +131,11 @@ export function QuotePanel({
         });
         for (const p of r.skippedParts ?? []) showToast({ body: `Part '${p.name}' is archived and was not added`, type: 'info' });
       },
-      onError: onWriteError,
+      onError: (err) => {
+        const short = insufficientStockText(err, o.label);
+        if (short) showToast({ body: short, type: 'error' });
+        else onWriteError(err);
+      },
     });
   };
 
@@ -136,32 +147,63 @@ export function QuotePanel({
       }),
   });
 
-  const changeQuantity = (line: { id: string }, quantity: number) => {
+  const saveQuantity = (line: { id: string }, quantity: number, returnToStock?: boolean) => {
     if (!data) return;
     const key = qk3.items(shop.id, ticket.id);
     const before = data;
-    // Optimistic (§0.2): the row shows the new quantity at once; the totals follow the server.
-    client.setQueryData(key, { ...data, items: data.items.map((i) => (i.id === line.id ? { ...i, quantity } : i)) });
+    const item = data.items.find((i) => i.id === line.id);
+    // Optimistic (§0.2) for untracked lines; a consumed line waits for the server (its stock moves, TP2).
+    if (!item || !isConsumed(item)) client.setQueryData(key, { ...data, items: data.items.map((i) => (i.id === line.id ? { ...i, quantity } : i)) });
     setSavingId(line.id);
     patch.mutate(
-      { itemId: line.id, body: { quantity } },
+      { itemId: line.id, body: { quantity, ...(returnToStock === undefined ? {} : { returnToStock }) } },
       {
-        onSuccess: setItems,
+        onSuccess: (r) => {
+          setItems(r);
+          setDialog(null);
+        },
         onError: (err) => {
           client.setQueryData(key, before);
-          onWriteError(err);
+          setDialog(null);
+          const short = insufficientStockText(err, item?.description ?? 'this part');
+          if (short) showToast({ body: short, type: 'error' });
+          else onWriteError(err);
         },
         onSettled: () => setSavingId(null),
       },
     );
   };
 
+  const changeQuantity = (line: { id: string }, quantity: number) => {
+    const item = data?.items.find((i) => i.id === line.id);
+    // TP2.2: lowering a consumed line asks whether the difference goes back on the shelf.
+    if (item && isConsumed(item) && quantity < item.quantity) setDialog({ kind: 'return-qty', item, quantity });
+    else saveQuantity(line, quantity);
+  };
+
   const remove = useMutation({
-    mutationFn: ({ item, withIncluded }: { item: TicketItem; withIncluded: boolean }) =>
+    mutationFn: ({
+      item,
+      withIncluded,
+      returnToStock,
+      returnLineIds,
+    }: {
+      item: TicketItem;
+      withIncluded: boolean;
+      returnToStock?: boolean;
+      returnLineIds?: string[];
+    }) =>
       apiFetch(
         apiPath(QUOTE_PATHS.item, { id: ticket.id, itemId: item.id }, { withIncluded: String(withIncluded) }),
         TicketItemsResponse,
-        { method: 'DELETE', json: { itemsVersion: data!.itemsVersion } },
+        {
+          method: 'DELETE',
+          json: {
+            itemsVersion: data!.itemsVersion,
+            ...(returnToStock === undefined ? {} : { returnToStock }),
+            ...(returnLineIds ? { returnLineIds } : {}),
+          },
+        },
       ),
     onSuccess: (r, v) => {
       setItems(r);
@@ -363,12 +405,20 @@ export function QuotePanel({
               onRemove={(l) => {
                 const item = l as TicketItem;
                 if (lines.some((x) => x.parentItemId === item.id)) setDialog({ kind: 'remove', item });
+                else if (isConsumed(item)) setDialog({ kind: 'return-remove', item });
                 else remove.mutate({ item, withIncluded: true });
               }}
             />
             <HStack hAlign="end">
               <TotalsBlock totals={data.totals} money={money} locale={shop.locale} />
             </HStack>
+            {data.quote.margin ? (
+              <HStack hAlign="end">
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {marginText(data.quote.margin, money)}
+                </Text>
+              </HStack>
+            ) : null}
           </>
         )}
         {q.source === 'lines' && q.estimate ? (
@@ -391,12 +441,32 @@ export function QuotePanel({
         />
       ) : null}
       {dialog?.kind === 'remove' ? (
-        <RemoveServiceDialog
+        <RemoveWithStockDialog
           item={dialog.item}
-          parts={lines.filter((x) => x.parentItemId === dialog.item.id)}
+          parts={lines.filter((x) => x.parentItemId === dialog.item.id) as TicketItem[]}
           isPending={remove.isPending}
           onClose={() => setDialog(null)}
-          onRemove={(withIncluded) => remove.mutate({ item: dialog.item, withIncluded })}
+          onRemove={(withIncluded, returnLineIds) => remove.mutate({ item: dialog.item, withIncluded, returnLineIds })}
+        />
+      ) : null}
+      {dialog?.kind === 'return-qty' ? (
+        <ReturnToStockDialog
+          title={`Change ${dialog.item.description} to ${dialog.quantity}?`}
+          quantity={dialog.item.quantity - dialog.quantity}
+          name={dialog.item.description}
+          isPending={patch.isPending}
+          onClose={() => setDialog(null)}
+          onChoose={(returnToStock) => saveQuantity(dialog.item, dialog.quantity, returnToStock)}
+        />
+      ) : null}
+      {dialog?.kind === 'return-remove' ? (
+        <ReturnToStockDialog
+          title={`Remove ${dialog.item.description}?`}
+          quantity={dialog.item.stock.stockedQuantity}
+          name={dialog.item.description}
+          isPending={remove.isPending}
+          onClose={() => setDialog(null)}
+          onChoose={(returnToStock) => remove.mutate({ item: dialog.item, withIncluded: true, returnToStock })}
         />
       ) : null}
       {dialog?.kind === 'custom' ? (

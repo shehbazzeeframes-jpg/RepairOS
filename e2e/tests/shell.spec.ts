@@ -31,7 +31,6 @@ test('nav placeholders say which sprint delivers them', async ({ page }) => {
   await page.goto('/');
   const sideNav = page.getByRole('navigation', { name: 'Main' });
   const expected: [string, number][] = [
-    ['Inventory', 4],
     ['POS', 5],
     ['Reports', 6],
   ];

@@ -115,6 +115,9 @@ export function CollectDialog({
         }}
       >
         <VStack gap={4} padding={6}>
+          {mode === 'REQUIRED' ? (
+            <Banner status="info" title="Customer signature required" description="Hand the screen to the customer before marking it collected." />
+          ) : null}
           <Text>{description}</Text>
           {error || uploadError ? <Banner status="error" title="Couldn't mark it collected" description={uploadError ?? errorMessage(error)} /> : null}
           <VStack gap={3} as="section" aria-label="Customer signature on pickup">

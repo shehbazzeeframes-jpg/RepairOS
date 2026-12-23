@@ -47,8 +47,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * row, ticket number and audit rows of a failed attempt roll back with it. Side effects outside the database go
    * after `tx()` returns or in `afterCommit` (@repairos/db), never inside `fn`.
    */
-  forShop(ctx: TenantContext): TenantDb {
-    return tenantDb(this.base, ctx, { retry: { onRetry: (info) => this.logTxRetry(ctx, info) } });
+  /** `maxRetries`: fewer reruns for long transactions (the product CSV import: one retry, review S4-3). */
+  forShop(ctx: TenantContext, opts: { maxRetries?: number } = {}): TenantDb {
+    return tenantDb(this.base, ctx, { retry: { maxRetries: opts.maxRetries, onRetry: (info) => this.logTxRetry(ctx, info) } });
   }
 
   private logTxRetry(ctx: TenantContext, info: TxRetryInfo): void {

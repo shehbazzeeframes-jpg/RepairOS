@@ -2,6 +2,8 @@
 
 /* Ticket detail dialogs (spec §7.5): Assign, Cancel, Reopen, Edit details. */
 
+import { isConsumed } from '@/components/quote/QuoteStock';
+import { qk3, useTicketItems } from '@/lib/sprint3-queries';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import type { ISODateString } from '@astryxdesign/core/Calendar';
@@ -63,6 +65,7 @@ import { rebaseForm } from '@/lib/form-rebase';
 import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useAssignees } from '@/lib/sprint2-queries';
+import { reopenStockText } from '@/lib/stock-display';
 import { todayInZone, utcToZonedLocal } from '@/lib/timezone';
 
 const CURRENCY_PREFIX = { GBP: '£', USD: '$', PKR: 'Rs' } as const;
@@ -197,11 +200,16 @@ export function CancelDialog({
   const [returned, setReturned] = useState(false);
   const [statusId, setStatusId] = useState(defaultTarget?.id ?? '');
   const [tried, setTried] = useState(false);
+  // Sprint 4 TP3.1 "Parts from stock": consumed part lines, all ticked (returned) by default.
+  const items = useTicketItems(ticket.id);
+  const stocked = (items.data?.items ?? []).filter(isConsumed);
+  const [notReturned, setNotReturned] = useState<Set<string>>(new Set());
   const input = {
     statusId: statusId || undefined,
     reason: reason || undefined,
     note: note || null,
     returnedConfirmed: returned,
+    ...(stocked.length ? { returnLineIds: stocked.filter((l) => !notReturned.has(l.id)).map((l) => l.id) } : {}),
   };
   const parsed = CancelTicketInput.safeParse(input);
   const issue = (path: string) =>
@@ -276,6 +284,29 @@ export function CancelDialog({
                 }
               />
             ) : null}
+            {stocked.length ? (
+              <VStack gap={2} as="section" aria-label="Parts from stock">
+                <Text weight="semibold">Parts from stock</Text>
+                <Text type="supporting" color="secondary">
+                  Ticked parts go back on the shelf. Untick a part that was used or damaged.
+                </Text>
+                {stocked.map((l) => (
+                  <CheckboxInput
+                    key={l.id}
+                    label={`Return ${l.stock.stockedQuantity} × ${l.description} to stock`}
+                    value={!notReturned.has(l.id)}
+                    onChange={(v) =>
+                      setNotReturned((s) => {
+                        const n = new Set(s);
+                        if (v) n.delete(l.id);
+                        else n.add(l.id);
+                        return n;
+                      })
+                    }
+                  />
+                ))}
+              </VStack>
+            ) : null}
             {targets.length > 1 ? (
               <Selector
                 label="Close as"
@@ -308,7 +339,8 @@ export function ReopenDialog({
   statuses: readonly TicketStatus[];
   onClose: () => void;
 }) {
-  const { me } = useSession();
+  const { me, shop } = useSession();
+  const queryClient = useQueryClient();
   const showToast = useToast();
   const write = useTicketWrite(ticket);
   const targets = allowedTargetStatuses(ticket.status, statuses, {
@@ -330,12 +362,17 @@ export function ReopenDialog({
       }),
     onSuccess: (d) => {
       write(d);
+      // The returned lines are back to "From stock".
+      if (stockText) void queryClient.invalidateQueries({ queryKey: qk3.items(shop.id, ticket.id) });
       showToast({ body: `${d.numberLabel} reopened` });
       onClose();
     },
   });
   const passcodeGone =
     !ticket.device.passcodeOnFile && SECRET_LOCK_TYPES.includes(ticket.device.lockType);
+  // TP3.3: part lines the cancel returned to stock are taken out again on reopen (never blocked).
+  const items = useTicketItems(ticket.id);
+  const stockText = reopenStockText(items.data?.items ?? []);
   return (
     <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={520}>
       <DialogHeader title={`Reopen ${ticket.numberLabel}`} onOpenChange={(o) => !o && onClose()} />
@@ -362,6 +399,7 @@ export function ReopenDialog({
               title="The passcode was deleted when this ticket closed. Ask the customer for it again."
             />
           ) : null}
+          {stockText ? <Text>{stockText}</Text> : null}
           <FormLayout>
             <Selector
               label="Reopen to"

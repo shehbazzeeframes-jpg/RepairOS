@@ -18,6 +18,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { useCan } from './RequirePermission';
+import { onHandText } from '@/lib/stock-display';
 import { apiFetch } from '@/lib/api';
 import { readRecent } from '@/lib/recent-items';
 import { useSession } from '@/lib/shop-context';
@@ -33,7 +34,7 @@ interface SearchItem {
 export function searchItems(
   q: string,
   r: GlobalSearchResponse,
-  opts: { canTickets: boolean; canCustomers: boolean },
+  opts: { canTickets: boolean; canCustomers: boolean; canProducts?: boolean },
 ): SearchItem[] {
   const items: SearchItem[] = [];
   if (opts.canTickets) {
@@ -82,7 +83,27 @@ export function searchItems(
       });
     }
   }
+  // Sprint 4 BC2.1 (spec sprint4 §18): Products group, max 5; an exact barcode/SKU hit goes first of all.
+  const products = opts.canProducts ? (r.products ?? []).slice(0, 5) : [];
+  for (const p of products) {
+    items.push({
+      id: `product:${p.id}`,
+      label: p.isExactMatch ? `Exact match: ${p.name}` : p.name,
+      auxiliaryData: {
+        group: 'Products',
+        description: [`SKU ${p.sku}`, p.onHand === null ? 'Not tracked' : `${onHandText(p.onHand)} in stock`, p.archived ? 'Archived' : null]
+          .filter(Boolean)
+          .join(' · '),
+        href: `/inventory/products/${p.id}`,
+      },
+    });
+  }
   const exact = r.exactMatch;
+  const exactProduct = products.find((p) => p.isExactMatch);
+  if (!exact && exactProduct) {
+    const i = items.findIndex((x) => x.id === `product:${exactProduct.id}`);
+    if (i > 0) items.unshift(...items.splice(i, 1));
+  }
   if (exact) {
     const key = exact.kind === 'ticket' ? `ticket:${exact.ticketId}` : `device:${exact.deviceId}`;
     const i = items.findIndex((x) => x.id === key);
@@ -93,6 +114,13 @@ export function searchItems(
       id: `all:${q}`,
       label: 'See all ticket results',
       auxiliaryData: { group: 'Tickets', href: `/tickets?view=all&q=${encodeURIComponent(q)}` },
+    });
+  }
+  if (products.length) {
+    items.push({
+      id: `all-products:${q}`,
+      label: `See all products matching “${q}”`,
+      auxiliaryData: { group: 'Products', href: `/inventory/products?q=${encodeURIComponent(q)}` },
     });
   }
   return items;
@@ -111,6 +139,7 @@ export function CommandSearch({
   const [failed, setFailed] = useState(false);
   const canTickets = can('tickets.view');
   const canCustomers = can('customers.view');
+  const canProducts = can('inventory.view');
   const canCreate = can('tickets.create');
   const canManage = can('customers.manage');
 
@@ -174,7 +203,7 @@ export function CommandSearch({
             },
           );
           setFailed(false);
-          const items = remember(searchItems(q, r, { canTickets, canCustomers }));
+          const items = remember(searchItems(q, r, { canTickets, canCustomers, canProducts }));
           top.current = items[0]?.id ?? null;
           return items;
         } catch {
@@ -183,7 +212,7 @@ export function CommandSearch({
         }
       },
     };
-  }, [me.user.id, shop.id, canTickets, canCustomers, canCreate, canManage]);
+  }, [me.user.id, shop.id, canTickets, canCustomers, canProducts, canCreate, canManage]);
 
   // ↵ with nothing highlighted opens the top result (a scanned ticket number or IMEI jumps there).
   useEffect(() => {

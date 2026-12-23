@@ -140,7 +140,7 @@ test('pickup signature OPTIONAL collects without one; OFF keeps the plain confir
   expect(post?.body).not.toHaveProperty('pickupSignature');
 });
 
-test('pickup signature: a role that cannot read the setting learns REQUIRED from the API', async ({ page }) => {
+test('pickup signature (BK5): front desk without settings.view sees REQUIRED before submitting', async ({ page }) => {
   await openTicket(
     page,
     (w) => {
@@ -149,11 +149,12 @@ test('pickup signature: a role that cannot read the setting learns REQUIRED from
     },
     meAs('FRONT_DESK'),
   );
+  // TicketDetail.signatureModes (readable with tickets.view) tells the header and the Collect dialog up front.
+  await expect(page.getByText('Signature needed at pickup')).toBeVisible();
   await page.getByRole('button', { name: 'Change status' }).click();
   await page.getByRole('menuitem', { name: /Collected/ }).click();
-  await page.getByRole('alertdialog', { name: 'Hand the device back' }).getByRole('button', { name: 'Mark collected' }).click();
   const dialog = page.getByRole('dialog', { name: 'Hand the device back' });
-  await expect(dialog.getByText('The customer must sign first.')).toBeVisible();
+  await expect(dialog.getByText('Customer signature required')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Mark collected' })).toBeDisabled();
 });
 
@@ -202,15 +203,29 @@ test('price list: turning off "Prices include tax" warns that prices are not rec
   await page.getByRole('button', { name: 'Change setting' }).click();
   await expect(toast(page, 'Prices now exclude tax')).toBeVisible();
 
+  // BK6 (Sprint 4): the API records the change; the price list shows the shop-wide TaxModeNotice.
+  api.me = { ...api.me, activeShop: { ...api.me.activeShop!, pricesIncludeTax: false, taxModeChangedAt: '2026-12-01T10:00:00.000Z', pricesEnteredIncludingTax: true } };
+  let dismissed = false;
+  await page.route('**/api/shop/tax-mode-notice', (route) =>
+    route.fulfill({ status: 200, json: dismissed ? null : { changedAt: '2026-12-01T10:00:00.000Z', enteredIncludingTax: true, services: count, products: 0 } }),
+  );
+  await page.route('**/api/shop/tax-mode-notice/dismiss', (route) => {
+    dismissed = true;
+    api!.me = { ...api!.me, activeShop: { ...api!.me.activeShop!, taxModeChangedAt: null, pricesEnteredIncludingTax: null } };
+    return route.fulfill({ status: 204 });
+  });
   await page.goto('/settings/price-list');
-  const banner = page.getByText(notice);
+  const banner = page.getByText('Prices are not recalculated');
   await expect(banner).toBeVisible();
+  await expect(page.getByText(`${count} services were entered including tax.`, { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Tax settings' })).toHaveAttribute('href', '/settings/tax');
-  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await page.getByRole('button', { name: 'Prices are fine' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Hide notice' }).click();
+  await expect(toast(page, 'Notice hidden for everyone in the shop')).toBeVisible();
   await expect(banner).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('table', { name: 'Services' })).toBeVisible();
-  await expect(page.getByText(notice)).toHaveCount(0);
+  await expect(page.getByText('Prices are not recalculated')).toHaveCount(0);
 });
 
 test('template editor: "Preview with ticket" renders the preview with a real ticket', async ({ page }) => {

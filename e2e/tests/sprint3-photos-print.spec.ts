@@ -117,5 +117,6 @@ test('a scanned label with no ticket says so', async ({ page }) => {
   await page.goto('/customers');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await scan(page, 'T-9999');
-  await expect(toast(page, 'No ticket T-9999. Search for it here.')).toBeVisible();
+  // Sprint 4 §10.3: with inventory.view, scan-anywhere also tries products, so the toast names the code.
+  await expect(toast(page, 'Nothing found for T-9999')).toBeVisible();
 });

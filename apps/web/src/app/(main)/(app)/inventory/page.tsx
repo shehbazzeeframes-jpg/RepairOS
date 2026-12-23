@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { ComingSoon } from '@/components/ComingSoon';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Inventory' };
-
+/** `/inventory` opens Products (spec sprint4 §1). */
 export default function InventoryPage() {
-  return <ComingSoon href="/inventory" />;
+  redirect('/inventory/products');
 }

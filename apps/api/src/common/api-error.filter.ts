@@ -1,6 +1,6 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { ApiError } from '@repairos/contracts';
-import { retryableSqlState } from '@repairos/db';
+import { InvalidStockMoveError, retryableSqlState } from '@repairos/db';
 import type { Response } from 'express';
 import { ApiException, STATUS_TO_CODE } from './errors';
 import { redactSecrets } from './log-redact';
@@ -51,6 +51,16 @@ export function toApiError(exception: unknown): ApiError {
   if (isBodyParserError(exception)) {
     const message = BODY_PARSER_MESSAGES[exception.type] ?? 'Invalid request body';
     return { statusCode: exception.status, code: STATUS_TO_CODE[exception.status] ?? 'VALIDATION_FAILED', message };
+  }
+
+  // Review S4-9: a stock write that would take on-hand past ±99,999 is the user's input, not a server fault.
+  if (exception instanceof InvalidStockMoveError && exception.reason === 'overflow') {
+    return {
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'Stock on hand must stay between -99,999 and 99,999.',
+      issues: [{ path: ['quantity'], message: 'Stock on hand must stay between -99,999 and 99,999' }],
+    };
   }
 
   // Treated as "not found" so the response never confirms another shop's data exists.

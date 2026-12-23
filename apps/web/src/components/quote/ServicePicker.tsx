@@ -8,11 +8,9 @@
 import { Typeahead, TypeaheadItem } from '@astryxdesign/core/Typeahead';
 import {
   PRICING_PATHS,
-  ProductListResponse,
   SERVICE_MATCH_GROUP_ORDER,
   ServiceListResponse,
   type IssueCode,
-  type ProductSearchResult,
   type Service,
   type ServiceSearchResult,
   type TicketItemSource,
@@ -20,7 +18,9 @@ import {
 import { useMemo, useState } from 'react';
 import { ServiceEditor } from '@/components/settings/PriceListEditors';
 import { apiFetch } from '@/lib/api';
+import { PickerProductList, partStock, type PickerPart } from '@/lib/picker-products';
 import { durationText } from '@/lib/quote';
+import { stockPhrase } from '@/lib/stock-display';
 import { apiPath } from '@/lib/sprint3-queries';
 
 export interface PickerOption {
@@ -28,7 +28,7 @@ export interface PickerOption {
   label: string;
   auxiliaryData:
     | { kind: 'SERVICE'; service: ServiceSearchResult }
-    | { kind: 'PART'; part: ProductSearchResult };
+    | { kind: 'PART'; part: PickerPart };
 }
 
 /** The last menu item for `pricelist.manage`: "Add “q” to your price list" (spec §3.3 empty state). */
@@ -90,7 +90,7 @@ const rank = (g: string) => SERVICE_MATCH_GROUP_ORDER.indexOf(g as never);
 /** Services first by match group, then parts by match group (both lists already ranked by the API). */
 export function mergePickerResults(
   services: readonly ServiceSearchResult[],
-  parts: readonly ProductSearchResult[],
+  parts: readonly PickerPart[],
 ): PickerOption[] {
   const s = [...services]
     .filter((x) => !x.archivedAt)
@@ -116,7 +116,14 @@ export function optionDescription(o: PickerOption, money: (n: number) => string)
       .join(' · ');
   }
   const p = o.auxiliaryData.part;
-  return [p.rankGroup === 'OTHER_MODEL' ? 'Other model' : null, `SKU ${p.sku}`, p.priceMinor === 0 ? 'Free' : money(p.priceMinor), 'Part']
+  const stock = partStock(p);
+  return [
+    p.rankGroup === 'OTHER_MODEL' ? 'Other model' : null,
+    `SKU ${p.sku}`,
+    p.priceMinor === 0 ? 'Free' : money(p.priceMinor),
+    stock ? stockPhrase(stock) : null,
+    p.kind === 'ACCESSORY' ? 'Accessory' : 'Part',
+  ]
     .filter(Boolean)
     .join(' · ');
 }
@@ -180,8 +187,8 @@ export function ServicePicker({
         const [services, parts] = await Promise.all([
           apiFetch(apiPath(PRICING_PATHS.services, {}, query), ServiceListResponse).catch(() => ({ items: [] as ServiceSearchResult[] })),
           canSeeParts
-            ? apiFetch(apiPath(PRICING_PATHS.products, {}, query), ProductListResponse).catch(() => ({ items: [] as ProductSearchResult[] }))
-            : Promise.resolve({ items: [] as ProductSearchResult[] }),
+            ? apiFetch(apiPath(PRICING_PATHS.products, {}, query), PickerProductList).catch(() => ({ items: [] as PickerPart[] }))
+            : Promise.resolve({ items: [] as PickerPart[] }),
         ]);
         return withAddOption(mergePickerResults(services.items, parts.items), q, canManagePriceList);
       },

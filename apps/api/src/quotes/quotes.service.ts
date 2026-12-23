@@ -18,6 +18,7 @@ import {
   type SignatureMode,
   type StatusCategory,
   type TaxClass,
+  type StockWarning,
   type TicketItemsResponse,
   type UpdateQuoteSettingsInput,
   type UpdateTicketItemInput,
@@ -35,6 +36,7 @@ import { loadShopInfo } from '../repair/read';
 import { mapStatusRace } from '../tickets/tickets.service';
 import {
   addLines,
+  applyLineStock,
   forbiddenFields,
   amountsData,
   compute,
@@ -46,7 +48,8 @@ import {
   stripUndef,
 } from './lines';
 import { PUBLIC_LINKS, type PublicLinkProvider, QUOTE_SEND_HOOKS, type QuoteSendHooks, fallbackApprovalUrl } from './public-links';
-import { quoteSummary, revisionDtos, snapshotLine, ticketItems, totalsOf } from './quote-read';
+import { applyTicketStock, preventNegativeStock, requireUseParts } from '../inventory/ticket-stock';
+import { lineViewer, quoteSummary, revisionDtos, snapshotLine, ticketItems, totalsOf } from './quote-read';
 
 export type AddItemData = ReturnType<typeof import('@repairos/contracts').AddTicketItemInput.parse>;
 export type UpdateItemData = ReturnType<typeof import('@repairos/contracts').UpdateTicketItemInput.parse>;
@@ -81,7 +84,7 @@ export class QuotesService {
     const t = await tx.ticket.findFirst({ where: { id: ticketId } });
     if (!t) throw notFound();
     const items = await ticketItems(tx, ticketId);
-    const quote = await quoteSummary(tx, t, items, now);
+    const quote = await quoteSummary(tx, t, items, now, lineViewer(actor));
     return {
       ticketId,
       itemsVersion: t.itemsVersion,
@@ -134,12 +137,15 @@ export class QuotesService {
     return this.lineWrite(actor, ticketId, input.itemsVersion, async (tx, t) => {
       const ctx = await lineContext(tx, actor, t, now);
       const r = await addLines(tx, ctx, input, await nextPosition(tx, ticketId));
-      return { skippedParts: r.skippedParts };
-    }).then(async ({ skippedParts }) => this.db(actor).tx((tx) => this.itemsResponse(tx, actor, ticketId, now, { skippedParts })));
+      const warnings = await applyLineStock(tx, ctx, [r]);
+      return { skippedParts: r.skippedParts, warnings };
+    }).then(async ({ skippedParts, warnings }) =>
+      this.db(actor).tx((tx) => this.itemsResponse(tx, actor, ticketId, now, { skippedParts, ...(warnings.length ? { warnings } : {}) })),
+    );
   }
 
   async updateItem(actor: Actor, ticketId: string, itemId: string, input: UpdateItemData, now = new Date()): Promise<TicketItemsResponse> {
-    await this.lineWrite(actor, ticketId, input.itemsVersion, async (tx, t) => {
+    const warnings = await this.lineWrite(actor, ticketId, input.itemsVersion, async (tx, t): Promise<StockWarning[]> => {
       const item = await tx.ticketItem.findFirst({ where: { id: itemId, ticketId } });
       if (!item) throw notFound();
       const problems = linePermissionProblems(
@@ -193,7 +199,10 @@ export class QuotesService {
       track('unitPriceMinor', item.unitPriceMinor, unit);
       track('discountMinor', item.discountMinor, amounts.discountMinor);
       track('totalMinor', item.totalMinor, amounts.totalMinor);
-      if (changes.length === 0) return;
+      if (changes.length === 0) return [];
+      // Sprint 4 TP2.2: a quantity change on a line that took stock moves the difference (more → TICKET_USE; less →
+      // TICKET_RETURN, or written off with returnToStock false). Products/levels are locked last (after the ticket).
+      const stock = await this.quantityStock(tx, actor, t, item, quantity, input.returnToStock);
       await tx.ticketItem.update({
         where: { id: itemId },
         data: {
@@ -205,12 +214,26 @@ export class QuotesService {
           discountPercentBp: input.discount === null ? null : (discount.discountPercentBp ?? (input.discount ? null : item.discountPercentBp)),
           discountReason,
           discountNote,
+          stockedQuantity: stock.stockedQuantity,
           ...amountsData(amounts),
         },
       });
       const reason = (input.priceOverride ?? input.discount)?.reason.code ?? null;
       await tx.ticketEvent.create({
-        data: { shopId: actor.shopId, ticketId, actorUserId: actor.userId, type: 'item_changed', data: { itemId, description, changes, reason } },
+        data: {
+          shopId: actor.shopId,
+          ticketId,
+          actorUserId: actor.userId,
+          type: 'item_changed',
+          data: {
+            itemId,
+            description,
+            changes,
+            reason,
+            ...(stock.delta !== 0 ? { stockDelta: stock.delta } : {}),
+            ...(stock.notReturned ? { stockNotReturned: true } : {}),
+          },
+        },
       });
       if (input.priceOverride !== undefined && unit !== item.unitPriceMinor) {
         await writeAudit(tx, {
@@ -243,17 +266,76 @@ export class QuotesService {
           after: { ticketId, itemId, reason: input.discount?.reason.code ?? 'REMOVED', discountPercentBp: discount.discountPercentBp ?? null, discountMinor: amounts.discountMinor },
         });
       }
+      return stock.warnings;
     });
-    return this.db(actor).tx((tx) => this.itemsResponse(tx, actor, ticketId, now));
+    return this.db(actor).tx((tx) => this.itemsResponse(tx, actor, ticketId, now, warnings.length ? { warnings } : {}));
   }
 
-  async removeItem(actor: Actor, ticketId: string, itemId: string, itemsVersion: number, withIncluded: boolean, now = new Date()): Promise<TicketItemsResponse> {
+  /**
+   * TP2.2 stock side of a quantity change. Only lines that took stock (CONSUMED) move: an increase deducts more when
+   * the product is still tracked ("Prevent selling below zero" applies); a decrease returns up to what the line holds,
+   * or writes it off (`returnToStock` false: the units stay used, `stockedQuantity` follows the new quantity).
+   */
+  private async quantityStock(
+    tx: ScopedTx,
+    actor: Actor,
+    t: Ticket,
+    item: TicketItem,
+    quantity: number,
+    returnToStock: boolean,
+  ): Promise<{ stockedQuantity: number; delta: number; notReturned: boolean; warnings: StockWarning[] }> {
+    const none = { stockedQuantity: item.stockedQuantity, delta: 0, notReturned: false, warnings: [] };
+    if (!item.productId || item.stockState !== 'CONSUMED' || quantity === item.quantity) return none;
+    requireUseParts(actor);
+    const ctx = { shopId: actor.shopId, userId: actor.userId, ticketId: t.id };
+    const names = new Map([[item.productId, item.description]]);
+    if (quantity > item.quantity) {
+      const p = await tx.product.findFirst({ where: { id: item.productId }, select: { trackStock: true } });
+      if (!p?.trackStock) return none;
+      const more = quantity - item.quantity;
+      const { warnings } = await applyTicketStock(tx, { ...ctx, preventNegative: await preventNegativeStock(tx), allowUntracked: false }, [{ itemId: item.id, productId: item.productId, quantity: -more }], names);
+      return { stockedQuantity: item.stockedQuantity + more, delta: -more, notReturned: false, warnings };
+    }
+    // Review S4-1: return only what the line holds beyond the new quantity. A line whose increase did not take stock
+    // (tracking off by then) holds fewer units than its quantity; those units were never taken, so they never return.
+    const back = Math.max(0, item.stockedQuantity - quantity);
+    if (back <= 0) return none;
+    if (!returnToStock) return { stockedQuantity: item.stockedQuantity - back, delta: 0, notReturned: true, warnings: [] };
+    await applyTicketStock(tx, { ...ctx, preventNegative: false, allowUntracked: true }, [{ itemId: item.id, productId: item.productId, quantity: back }], names);
+    return { stockedQuantity: item.stockedQuantity - back, delta: back, notReturned: false, warnings: [] };
+  }
+
+  async removeItem(
+    actor: Actor,
+    ticketId: string,
+    itemId: string,
+    itemsVersion: number,
+    withIncluded: boolean,
+    now = new Date(),
+    stockChoice: { returnToStock: boolean; returnLineIds?: string[] } = { returnToStock: true },
+  ): Promise<TicketItemsResponse> {
     await this.lineWrite(actor, ticketId, itemsVersion, async (tx, t) => {
       const item = await tx.ticketItem.findFirst({ where: { id: itemId, ticketId } });
       if (!item) throw notFound();
       const included = withIncluded ? await tx.ticketItem.findMany({ where: { ticketId, parentItemId: itemId, chargeMode: 'INCLUDED' } }) : [];
       const removed: TicketItem[] = [item, ...included];
+      // Sprint 4 TP2.2/TP2.3: consumed lines return their stock (all, none, or exactly `returnLineIds`).
+      const removedIds = new Set(removed.map((r) => r.id));
+      const strays = (stockChoice.returnLineIds ?? []).filter((id) => !removedIds.has(id));
+      if (strays.length) throw validationFailed([{ path: ['returnLineIds'], message: 'Only lines being removed can be returned to stock' }]);
+      const holds = (r: TicketItem) => !!r.productId && r.stockState === 'CONSUMED' && r.stockedQuantity > 0;
+      const returns = (r: TicketItem) => (stockChoice.returnLineIds ? stockChoice.returnLineIds.includes(r.id) : stockChoice.returnToStock);
+      if (removed.some(holds)) requireUseParts(actor);
+      const back = removed.filter((r) => holds(r) && returns(r));
       await tx.ticketItem.deleteMany({ where: { id: { in: removed.map((r) => r.id) } } });
+      if (back.length) {
+        await applyTicketStock(
+          tx,
+          { shopId: actor.shopId, userId: actor.userId, ticketId, preventNegative: false, allowUntracked: true },
+          back.map((r) => ({ itemId: r.id, productId: r.productId!, quantity: r.stockedQuantity })),
+          new Map(back.map((r) => [r.productId!, r.description])),
+        );
+      }
       for (const r of removed) {
         await tx.ticketEvent.create({
           data: {
@@ -267,6 +349,7 @@ export class QuotesService {
               description: r.description,
               total: { amountMinor: r.totalMinor, currency: t.currency },
               removedIncludedCount: r.id === item.id ? included.length : 0,
+              ...(holds(r) ? (returns(r) ? { stockDelta: r.stockedQuantity } : { stockNotReturned: true }) : {}),
             },
           },
         });

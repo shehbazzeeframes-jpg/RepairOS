@@ -41,7 +41,6 @@ import { apiFetch } from '@/lib/api';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { meQueryKey } from '@/lib/me';
 import { qk, useShopSettings, useTaxRates } from '@/lib/queries';
-import { priceListNotice, rememberPriceModeFlip } from '@/lib/price-mode-flip';
 import { useSession, useShopId } from '@/lib/shop-context';
 import { useServices } from '@/lib/sprint3-queries';
 
@@ -250,7 +249,6 @@ function PricesIncludeTax({ value, country }: { value: boolean; country: Country
       }),
     onSuccess: async (saved) => {
       setConfirming(null);
-      if (saved.pricesIncludeTax !== value) rememberPriceModeFlip(shopId, value);
       showToast({
         body: saved.pricesIncludeTax ? 'Prices now include tax' : 'Prices now exclude tax',
       });
@@ -281,7 +279,7 @@ function PricesIncludeTax({ value, country }: { value: boolean; country: Country
         onOpenChange={(open) => !open && setConfirming(null)}
         title={confirming ? 'Show prices including tax?' : 'Show prices excluding tax?'}
         description={`This changes how prices are entered and shown from now on. Past sales don't change.${
-          serviceCount && serviceCount !== '0' ? ` ${priceListNotice(serviceCount, value)}` : ''
+          serviceCount && serviceCount !== '0' ? ` Prices in your price list are not recalculated. ${serviceCount} ${serviceCount === '1' ? 'service was' : 'services were'} entered ${value ? 'including' : 'excluding'} tax.` : ''
         }`}
         actionLabel="Change setting"
         actionVariant="primary"

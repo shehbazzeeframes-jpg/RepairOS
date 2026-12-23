@@ -16,6 +16,11 @@ export interface InviteEmailTracking {
 export interface SendEmailJobData {
   message: EmailMessage;
   track?: InviteEmailTracking;
+  /**
+   * The shop the email is about when there is no invite tracking (Sprint 4 low-stock digest): passed to the
+   * provider as `meta.shopId`, so the staging outbox shows it to the shop's owners/managers too.
+   */
+  shopId?: string;
 }
 
 /**

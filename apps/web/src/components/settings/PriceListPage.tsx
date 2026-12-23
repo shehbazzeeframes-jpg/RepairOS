@@ -18,7 +18,6 @@ import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Switch } from '@astryxdesign/core/Switch';
-import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -45,14 +44,15 @@ import {
   type ServiceSearchResult,
 } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
 import { LoadError, NoAccess } from '@/components/PageStates';
 import { useCan } from '@/components/RequirePermission';
 import { apiFetch } from '@/lib/api';
 import { downloadFile } from '@/lib/download';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
-import { dismissPriceModeFlip, priceListNotice, priceModeFlipToShow, readPriceModeFlip } from '@/lib/price-mode-flip';
+import { TaxModeNoticeBanner } from '@/components/TaxModeNoticeBanner';
 import { durationText, priceModeLabel } from '@/lib/quote';
 import { useSession } from '@/lib/shop-context';
 import { apiPath, qk3, useProducts, useServices } from '@/lib/sprint3-queries';
@@ -70,7 +70,13 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
   const showToast = useToast();
   const canServices = can('pricelist.manage');
   const canParts = can('inventory.manage');
-  const [tab, setTab] = useState<TabKey>(initialTab === 'parts' && canParts ? 'parts' : canServices ? 'services' : 'parts');
+  const router = useRouter();
+  // Sprint 4: parts live in Inventory; the old Parts tab redirects there.
+  const goInventory = (initialTab === 'parts' || !canServices) && canParts;
+  useEffect(() => {
+    if (goInventory) router.replace('/inventory/products?kind=PART');
+  }, [goInventory, router]);
+  const tab = 'services' as TabKey;
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [archived, setArchived] = useState(false);
@@ -79,7 +85,6 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
   const [editing, setEditing] = useState<{ kind: TabKey; id: string | null } | null>(null);
   const [importing, setImporting] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [flip, setFlip] = useState(() => priceModeFlipToShow(readPriceModeFlip(shop.id), shop.pricesIncludeTax));
   const isNarrow = useMediaQuery('(max-width: 1180px)');
   const debounced = useDebounced(q.trim(), LIST_SEARCH_DEBOUNCE_MS);
   const page = cursors.length - 1;
@@ -138,34 +143,16 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
         </HStack>
       </HStack>
 
-      {flip && tab === 'services' && rows.length > 0 && !filtering ? (
+      <TaxModeNoticeBanner />
+      {canParts ? (
         <Banner
-          status="warning"
-          title={priceListNotice(`${rows.length}${query.data?.nextCursor ? '+' : ''}`, flip.enteredIncludingTax)}
-          description={`Your shop now enters prices ${shop.pricesIncludeTax ? 'including' : 'excluding'} tax. Edit the prices that need it.`}
-          endContent={<Link href="/settings/tax">Tax settings</Link>}
-          isDismissable
-          dismissLabel="Dismiss"
-          onDismiss={() => {
-            dismissPriceModeFlip(shop.id);
-            setFlip(null);
-          }}
+          status="info"
+          title="Parts and accessories moved to Inventory"
+          description="Prices, stock and suppliers for parts are kept together there."
+          endContent={<Link href="/inventory/products?kind=PART">Open Inventory</Link>}
         />
       ) : null}
 
-      <TabList
-        value={tab}
-        onChange={(v) => {
-          setTab(v as TabKey);
-          resetPaging();
-          setType('');
-        }}
-        hasDivider
-        aria-label="Price list"
-      >
-        {canServices ? <Tab value="services" label="Services" /> : null}
-        {canParts ? <Tab value="parts" label="Parts" /> : null}
-      </TabList>
 
       <HStack gap={3} wrap="wrap" vAlign="end">
         <TextInput

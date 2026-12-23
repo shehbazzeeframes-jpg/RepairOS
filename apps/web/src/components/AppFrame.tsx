@@ -34,12 +34,15 @@ import {
   ArrowRightStartOnRectangleIcon,
   BuildingStorefrontIcon,
   Cog6ToothIcon,
+  UserCircleIcon,
   PlusIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline';
 import { API_ERROR_MESSAGES, GLOBAL_SEARCH_PATH, GlobalSearchResponse } from '@repairos/contracts';
 import { apiFetch } from '@/lib/api';
-import { resolveScan, ticketIdFromPath } from '@/lib/scan';
+import { resolveScanAnywhere, ticketIdFromPath } from '@/lib/scan';
+import { isScanCaptureActive } from '@/lib/use-scan-capture';
+import { lookupProduct } from '@/components/inventory/scan-lookup';
 import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -89,6 +92,7 @@ function UserMenu() {
         </VStack>
       }
     >
+      <DropdownMenuItem label="My profile" icon={UserCircleIcon} href="/profile" />
       {showSettings ? (
         <DropdownMenuItem label="Settings" icon={Cog6ToothIcon} href="/settings" />
       ) : null}
@@ -203,21 +207,48 @@ export function AppFrame({ children }: { children: ReactNode }) {
   const showToast = useToast();
   // Scan anywhere (spec sprint3 §8): never looks at keys aimed at a field, off while a dialog or
   // menu is open; single-key shortcuts still arrive (at most 60 ms late).
+  const canTickets = can(me.permissions, 'tickets.view');
+  const canProducts = can(me.permissions, 'inventory.view');
   useBarcodeScanner({
-    isEnabled: can(me.permissions, 'tickets.view'),
+    isEnabled: canTickets || canProducts,
     onScan: (value) => {
-      void resolveScan(
+      // Count sheet / receive page capture scans themselves and suspend scan-anywhere (spec sprint4 §10.3).
+      if (isScanCaptureActive()) return;
+      void resolveScanAnywhere(
         value,
-        (q) => apiFetch(`${GLOBAL_SEARCH_PATH}?q=${encodeURIComponent(q)}&limit=5`, GlobalSearchResponse),
+        {
+          search: (q) => apiFetch(`${GLOBAL_SEARCH_PATH}?q=${encodeURIComponent(q)}&limit=5`, GlobalSearchResponse),
+          lookup: lookupProduct,
+        },
         ticketIdFromPath(pathname),
+        { tickets: canTickets, products: canProducts },
       )
         .then((r) => {
           if (r.kind === 'open') {
             router.push(`/tickets/${encodeURIComponent(r.ticketId)}`);
             showToast({ body: `Opened ${r.label} (scanned)` });
           } else if (r.kind === 'already-open') showToast({ body: `${r.label} is already open` });
-          else if (r.kind === 'not-found') {
-            showToast({ body: `No ticket ${r.label}. Search for it here.`, type: 'error' });
+          else if (r.kind === 'product') {
+            router.push(`/inventory/products/${encodeURIComponent(r.productId)}`);
+            showToast({ body: r.isArchived ? `${r.name} is archived` : `Opened ${r.name} (scanned)` });
+          } else if (r.kind === 'not-found') {
+            const canCreate = can(me.permissions, 'inventory.manage');
+            showToast({
+              body: canProducts ? `Nothing found for ${r.label}` : `No ticket ${r.label}. Search for it here.`,
+              type: 'error',
+              ...(canCreate
+                ? {
+                    endContent: (
+                      <Button
+                        label="Create product"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => router.push(`/inventory/products?new=1&barcode=${encodeURIComponent(r.label)}`)}
+                      />
+                    ),
+                  }
+                : {}),
+            });
             setSearchOpen(true);
           } else setSearchOpen(true);
         })

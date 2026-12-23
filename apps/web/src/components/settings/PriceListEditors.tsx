@@ -36,7 +36,6 @@ import {
   PART_CHARGE_MODE_LABELS,
   PRICING_PATHS,
   Product,
-  ProductListResponse,
   Service,
   TAX_CLASS_LABELS,
   UpdateProductInput,
@@ -46,13 +45,13 @@ import {
   type DeviceTypeValue,
   type IssueCode,
   type PartChargeMode,
-  type ProductSearchResult,
   type TaxClass,
 } from '@repairos/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useCan } from '@/components/RequirePermission';
 import { apiFetch, isApiRequestError } from '@/lib/api';
+import { PickerProductList, type PickerPart } from '@/lib/picker-products';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { CURRENCY_SYMBOL, priceModeLabel } from '@/lib/quote';
 import { useTaxRates } from '@/lib/queries';
@@ -78,12 +77,12 @@ interface PartRow {
   chargeMode: PartChargeMode;
 }
 
-function PartPicker({ onPick }: { onPick: (p: ProductSearchResult) => void }) {
+function PartPicker({ onPick }: { onPick: (p: PickerPart) => void }) {
   const source = useMemo(
     () => ({
       bootstrap: () => [],
       search: async (q: string) =>
-        (await apiFetch(apiPath(PRICING_PATHS.products, {}, { q, limit: 8 }), ProductListResponse)).items.map((p) => ({
+        (await apiFetch(apiPath(PRICING_PATHS.products, {}, { q, limit: 8 }), PickerProductList)).items.map((p) => ({
           id: p.id,
           label: p.name,
           auxiliaryData: p,
@@ -92,7 +91,7 @@ function PartPicker({ onPick }: { onPick: (p: ProductSearchResult) => void }) {
     [],
   );
   return (
-    <Typeahead<{ id: string; label: string; auxiliaryData: ProductSearchResult }>
+    <Typeahead<{ id: string; label: string; auxiliaryData: PickerPart }>
       label="Add part"
       placeholder="Search name or SKU"
       searchSource={source}

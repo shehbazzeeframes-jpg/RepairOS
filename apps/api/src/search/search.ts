@@ -12,6 +12,7 @@ import { searchCustomers, searchDevices, searchTickets } from '@repairos/db';
 import { type Actor, CurrentActor, ShopScoped } from '../auth/auth-context';
 import { ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { searchProducts } from '../inventory/inventory-search';
 import { loadShopInfo, primaryPhones, statusMap, statusRefOf } from '../repair/read';
 
 /**
@@ -25,15 +26,17 @@ export class SearchService {
   async search(actor: Actor, q: GlobalSearchQuery): Promise<GlobalSearchResponse> {
     const canTickets = hasPermission(actor.role, 'tickets.view');
     const canCustomers = hasPermission(actor.role, 'customers.view');
+    const canProducts = hasPermission(actor.role, 'inventory.view');
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId }).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const ticketNumber = parseTicketNumberQuery(q.q, shop.prefix);
       const phoneE164 = normalizePhone(q.q, shop.country);
 
-      const [ticketHits, customerHits, deviceHits] = await Promise.all([
+      const [ticketHits, customerHits, deviceHits, products] = await Promise.all([
         canTickets ? searchTickets(tx, { shopId: actor.shopId, q: q.q, ticketNumber, phoneE164, limit: q.limit }) : [],
         canCustomers ? searchCustomers(tx, { q: q.q, phoneE164, includeArchived: q.includeArchived, limit: q.limit, matchDevices: false }) : [],
         canCustomers ? searchDevices(tx, q.q, q.limit) : [],
+        canProducts ? searchProducts(tx, q.q, q.limit, q.includeArchived) : null,
       ]);
 
       // Tickets
@@ -114,6 +117,7 @@ export class SearchService {
               latestTicket: t ? { id: t.id, numberLabel: formatTicketNumber(shop.prefix, t.number) } : null,
             };
           }),
+        ...(products ? { products } : {}),
         exactMatch: null,
       };
 

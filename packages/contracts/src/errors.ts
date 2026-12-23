@@ -331,5 +331,7 @@ export const ApiError = z.object({
   code: z.string(),
   message: z.string(),
   issues: z.array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() })).optional(),
+  /** Sprint 4: machine-readable details of some codes (INSUFFICIENT_STOCK, ADJUSTMENT_BELOW_ZERO, STOCK_COUNT_*, PRODUCT_BARCODE_TAKEN). */
+  details: z.record(z.unknown()).optional(),
 });
 export type ApiError = z.infer<typeof ApiError>;

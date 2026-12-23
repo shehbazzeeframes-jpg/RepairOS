@@ -57,6 +57,7 @@ import { WebhooksService } from './notifications/webhooks.service';
 import { INVENTORY_IO_CONTROLLERS, INVENTORY_IO_PROVIDERS } from './inventory-io/inventory-io.controller';
 import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 import { PURCHASING_CONTROLLERS, PURCHASING_PROVIDERS } from './purchasing/purchasing.module';
+import { INVENTORY_CONTROLLERS, INVENTORY_PROVIDERS } from './inventory/inventory.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
@@ -92,6 +93,8 @@ export const CONTROLLERS = [
   ...SPRINT3A_CONTROLLERS,
   // Sprint 4: suppliers, purchase orders, low stock
   ...PURCHASING_CONTROLLERS,
+  // Sprint 4: inventory
+  ...INVENTORY_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -156,6 +159,8 @@ export class AppModule {
         QuoteSendPreviewService,
         // Sprint 4: suppliers, purchase orders, low stock
         ...PURCHASING_PROVIDERS,
+        // Sprint 4: inventory
+        ...INVENTORY_PROVIDERS,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

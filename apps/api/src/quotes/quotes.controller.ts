@@ -68,7 +68,7 @@ export class TicketQuoteController {
   ): Promise<TicketItemsResponse> {
     const q = new ZodValidationPipe(RemoveTicketItemQuery).transform(query ?? {});
     const b = new ZodValidationPipe(RemoveTicketItemInput).transform(body ?? {});
-    return this.quotes.removeItem(actor, id, itemId, b.itemsVersion, q.withIncluded);
+    return this.quotes.removeItem(actor, id, itemId, b.itemsVersion, q.withIncluded, new Date(), { returnToStock: b.returnToStock, returnLineIds: b.returnLineIds });
   }
 
   @RequirePermission('tickets.edit')

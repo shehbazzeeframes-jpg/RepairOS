@@ -104,7 +104,11 @@ export class ShopSettingsService {
       const shop = await tx.shop.findFirst();
       if (!shop) throw notFound();
       if (shop.pricesIncludeTax !== input.pricesIncludeTax) {
-        await tx.shop.update({ where: { id: shop.id }, data: { pricesIncludeTax: input.pricesIncludeTax } });
+        // BK6 (C37): the first flip records when and from which mode; flipping back clears the notice.
+        const notice = shop.taxModeChangedAt
+          ? { taxModeChangedAt: null, pricesEnteredIncludingTax: null }
+          : { taxModeChangedAt: new Date(), pricesEnteredIncludingTax: shop.pricesIncludeTax };
+        await tx.shop.update({ where: { id: shop.id }, data: { pricesIncludeTax: input.pricesIncludeTax, ...notice } });
         await writeAudit(tx, {
           shopId: shop.id,
           actorUserId: actor.userId,

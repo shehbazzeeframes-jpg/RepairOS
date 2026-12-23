@@ -117,6 +117,8 @@ export interface TicketEventDataByType {
     total: { amountMinor: number; currency: string };
     parentItemId: string | null;
     isCustom: boolean;
+    /** Sprint 4 TP1.5: stock moved by the add (negative = taken out). */
+    stockDelta?: number;
   };
   item_removed: {
     itemId: string;
@@ -124,9 +126,20 @@ export interface TicketEventDataByType {
     description: string;
     total: { amountMinor: number; currency: string };
     removedIncludedCount: number;
+    /** Sprint 4 TP2: units returned to stock; `stockNotReturned` = consumed units kept out. */
+    stockDelta?: number;
+    stockNotReturned?: boolean;
   };
   payment_recorded: Record<string, unknown>;
-  item_changed: { itemId: string; description: string; changes: { field: string; before: unknown; after: unknown }[]; reason: string | null };
+  item_changed: {
+    itemId: string;
+    description: string;
+    changes: { field: string; before: unknown; after: unknown }[];
+    reason: string | null;
+    /** Sprint 4 TP2: stock moved by a quantity change; `stockNotReturned` = a decrease kept out of stock. */
+    stockDelta?: number;
+    stockNotReturned?: boolean;
+  };
   attachment_deleted: { attachmentId: string; kind: 'PHOTO' | 'SIGNATURE' | 'LOGO'; reason: string };
   attachment_visibility_changed: { attachmentId: string; from: 'INTERNAL' | 'CUSTOMER'; to: 'INTERNAL' | 'CUSTOMER' };
   signature_captured: { attachmentId: string; context: 'INTAKE' | 'PICKUP' | 'QUOTE'; signerName: string | null; termsVersionNumber: number | null };

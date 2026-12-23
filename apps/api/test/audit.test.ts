@@ -145,6 +145,22 @@ beforeAll(async () => {
   await a.post(`/api/purchase-orders/${po.id}/close`).send({ version: rec.purchaseOrder.version }).expect(200); // purchase_order.closed
   const po2 = (await a.post('/api/purchase-orders').send({ supplierId: sup.id, lines: [{ productId: stocked.id, qtyOrdered: 1 }] }).expect(201)).body;
   await a.post(`/api/purchase-orders/${po2.id}/cancel`).send({ version: po2.version }).expect(200); // purchase_order.cancelled
+  // Sprint 4 inventory: 10 actions.
+  const stockPart = (await a.post('/api/products').send({ name: 'Audit stock part', sku: 'AUD-INV-1', price: usd(1000) }).expect(201)).body;
+  await a.post(`/api/products/${stockPart.id}/cost`).send({ version: stockPart.version, cost: usd(300), note: 'Supplier invoice' }).expect(200); // product.cost_changed
+  const cat = (await a.post('/api/product-categories').send({ name: 'Audit screens' }).expect(201)).body; // product_category.created
+  await a.patch(`/api/product-categories/${cat.id}`).send({ name: 'Audit glass' }).expect(200); // product_category.updated
+  await a.delete(`/api/product-categories/${cat.id}`).expect(204); // product_category.deleted
+  await a.post(`/api/products/${stockPart.id}/adjust`).send({ mode: 'ADD', quantity: 2, reason: 'FOUND' }).expect(200); // stock.adjusted
+  await a.post(`/api/products/${stockPart.id}/receive`).send({ quantity: 3, unitCost: usd(250) }).expect(200); // stock.received_manual
+  const count = (await a.post('/api/stock-counts').send({ scope: 'SELECTED', productIds: [stockPart.id] }).expect(201)).body;
+  await a.put(`/api/stock-counts/${count.id}/lines/${stockPart.id}`).send({ countedQty: 4 }).expect(200);
+  await a.post(`/api/stock-counts/${count.id}/post`).send({ version: count.version, setUncountedToZero: false }).expect(200); // stock_count.posted
+  const count2 = (await a.post('/api/stock-counts').send({ scope: 'ALL' }).expect(201)).body;
+  await a.post(`/api/stock-counts/${count2.id}/cancel`).send({ version: count2.version }).expect(200); // stock_count.cancelled
+  const invSettings = (await a.get('/api/shop/inventory-settings').expect(200)).body;
+  await a.patch('/api/shop/inventory-settings').send({ version: invSettings.version, preventNegativeStock: true }).expect(200); // shop.inventory_settings_updated
+  await a.post('/api/shop/tax-mode-notice/dismiss').expect(204); // shop.tax_mode_notice_dismissed (tax mode flipped above)
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -167,7 +183,20 @@ const SPRINT4_PURCHASING_ACTIONS = [
   'purchase_order.closed',
   'purchase_order.cancelled',
 ] as const;
-const SPRINT4_WRITTEN = [...SPRINT4_PURCHASING_ACTIONS];
+/** Sprint 4 inventory actions written so far (the rest are still excluded below until their services exist). */
+const SPRINT4_INVENTORY_ACTIONS = [
+  'product.cost_changed',
+  'product_category.created',
+  'product_category.updated',
+  'product_category.deleted',
+  'stock.adjusted',
+  'stock.received_manual',
+  'stock_count.posted',
+  'stock_count.cancelled',
+  'shop.inventory_settings_updated',
+  'shop.tax_mode_notice_dismissed',
+] as const;
+const SPRINT4_WRITTEN = [...SPRINT4_PURCHASING_ACTIONS, ...SPRINT4_INVENTORY_ACTIONS];
 const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS, ...SPRINT3_B_ACTIONS, ...SPRINT4_WRITTEN];
 
 describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an audit event', () => {

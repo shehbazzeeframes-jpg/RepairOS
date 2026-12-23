@@ -23,6 +23,8 @@ import {
   type TaxClass,
   type TicketItem as TicketItemDto,
   type TicketItemKind,
+  hasPermission,
+  ticketMargin,
   type UserRef,
 } from '@repairos/contracts';
 import type { QuoteDecision, QuoteRevision, ScopedTx, Ticket, TicketItem } from '@repairos/db';
@@ -33,7 +35,36 @@ const isoOrNull = (d: Date | null) => (d ? d.toISOString() : null);
 
 export const ITEM_ORDER = [{ position: 'asc' as const }, { createdAt: 'asc' as const }, { id: 'asc' as const }];
 
-export function itemDto(i: TicketItem, users: Map<string, UserRef>): TicketItemDto {
+/** Who reads the lines: `unitCostMinor` and `quote.margin` only with `inventory.view_cost` (absent otherwise). */
+export interface LineViewer {
+  canViewCost: boolean;
+}
+
+export const lineViewer = (actor: { role: Parameters<typeof hasPermission>[0] }): LineViewer => ({ canViewCost: hasPermission(actor.role, 'inventory.view_cost') });
+
+/** Sprint 4 read extras: on-hand of each line's product (`null` when the product is not tracked). */
+export interface LineExtras {
+  onHand: Map<string, number | null>;
+  canViewCost: boolean;
+}
+
+export async function lineExtras(tx: ScopedTx, items: readonly TicketItem[], viewer: LineViewer | undefined): Promise<LineExtras> {
+  const ids = [...new Set(items.map((i) => i.productId).filter((x): x is string => !!x))];
+  const onHand = new Map<string, number | null>();
+  if (ids.length) {
+    const rows = await tx.$queryRaw<{ id: string; trackStock: boolean; onHand: number | null }[]>`
+      SELECT p."id", p."trackStock", sl."onHand"
+        FROM "products" p
+        LEFT JOIN "locations" loc ON loc."shopId" = p."shopId" AND loc."isPrimary"
+        LEFT JOIN "stock_levels" sl ON sl."shopId" = p."shopId" AND sl."productId" = p."id" AND sl."locationId" = loc."id"
+       WHERE p."shopId" = app_current_shop_id() AND p."id" = ANY(${ids}::text[])`;
+    for (const r of rows) onHand.set(r.id, r.trackStock ? Number(r.onHand ?? 0) : null);
+  }
+  return { onHand, canViewCost: viewer?.canViewCost ?? false };
+}
+
+export function itemDto(i: TicketItem, users: Map<string, UserRef>, extras?: LineExtras): TicketItemDto {
+  const productOnHand = i.productId && extras ? { productOnHand: extras.onHand.get(i.productId) ?? null } : {};
   return {
     id: i.id,
     position: i.position,
@@ -60,9 +91,9 @@ export function itemDto(i: TicketItem, users: Map<string, UserRef>): TicketItemD
     totalMinor: i.totalMinor,
     warrantyDays: i.warrantyDays,
     stockState: i.stockState,
-    // Sprint 4: what the line holds out of stock. `productOnHand` and `unitCostMinor` (cost roles) are filled by the
-    // ticket-parts work; absent here.
-    stock: { state: i.stockState, stockedQuantity: i.stockedQuantity },
+    // Sprint 4: what the line holds out of stock; the cost snapshot only for cost roles (absent, not null, otherwise).
+    stock: { state: i.stockState, stockedQuantity: i.stockedQuantity, ...productOnHand },
+    ...(extras?.canViewCost && i.productId ? { unitCostMinor: i.unitCostMinor } : {}),
     createdBy: i.createdByUserId ? (users.get(i.createdByUserId) ?? null) : null,
     createdAt: iso(i.createdAt),
     updatedAt: iso(i.updatedAt),
@@ -170,9 +201,11 @@ export async function quoteSummary(
   t: Pick<Ticket, 'id' | 'currency' | 'pricesIncludeTax' | 'itemsVersion' | 'estimateMinor' | 'quoteDeclinedAt'>,
   items: TicketItem[],
   now: Date,
+  viewer?: LineViewer,
 ): Promise<QuoteSummary> {
   const users = await userRefs(tx, items.map((i) => i.createdByUserId));
-  const dtos = items.map((i) => itemDto(i, users));
+  const extras = await lineExtras(tx, items, viewer);
+  const dtos = items.map((i) => itemDto(i, users, extras));
   const [latest] = await revisionDtos(tx, t.id, now, { latestOnly: true });
   const totals = items.length ? totalsOf(items, t.currency, t.pricesIncludeTax) : null;
   const total = quoteTotalMinor({ lineCount: items.length, linesTotalMinor: totals?.totalMinor ?? 0, estimateMinor: t.estimateMinor });
@@ -200,6 +233,10 @@ export async function quoteSummary(
     outOfDateSince,
     outOfDateFromTotalMinor,
     declinedAt: isoOrNull(t.quoteDeclinedAt),
+    // TP4.1: margin for cost roles only (absent otherwise).
+    ...(extras.canViewCost && items.length
+      ? { margin: ticketMargin(items.map((i) => ({ netMinor: i.netMinor, quantity: i.quantity, unitCostMinor: i.unitCostMinor, isPart: i.kind === 'PART' }))) }
+      : {}),
   };
 }
 

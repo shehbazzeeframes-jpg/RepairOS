@@ -19,12 +19,14 @@ import {
   TAX_CLASS_LABELS,
   type TaxClass,
   ticketTotalProblem,
+  type StockWarning,
   type TicketItemSource,
 } from '@repairos/contracts';
 import type { ScopedTx, Ticket, TicketItem } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { ApiException, apiError, notFound, validationFailed } from '../common/errors';
+import { applyTicketStock, preventNegativeStock, type TicketStockMove } from '../inventory/ticket-stock';
 
 export type ParsedSource = ReturnType<typeof import('@repairos/contracts').TicketItemSource.parse>;
 type ParsedDiscount = { amountMinor?: number; percentBp?: number; reason: { code: PriceChangeReason; note: string | null } };
@@ -93,6 +95,9 @@ const money = (amountMinor: number, currency: string) => ({ amountMinor, currenc
 export interface AddResult {
   items: TicketItem[];
   skippedParts: { productId: string; name: string }[];
+  /** Sprint 4 (C3): TICKET_USE moves of the new tracked part lines; the caller applies them with `applyLineStock`. */
+  stockMoves: TicketStockMove[];
+  productNames: Map<string, string>;
 }
 
 /**
@@ -108,7 +113,9 @@ export async function addLines(
 ): Promise<AddResult> {
   const { shopId, ticket, actor } = ctx;
   const planned: Omit<TicketItem, 'id' | 'createdAt' | 'updatedAt' | 'parentItemId'>[] = [];
-  const children: { productId: string; name: string; quantity: number; unitPriceMinor: number; taxClass: TaxClass; chargeMode: 'INCLUDED' | 'SEPARATE' }[] = [];
+  const children: { productId: string; name: string; quantity: number; unitPriceMinor: number; taxClass: TaxClass; chargeMode: 'INCLUDED' | 'SEPARATE'; tracked: boolean; costMinor: number | null }[] = [];
+  let mainStock: { tracked: boolean; costMinor: number | null } = { tracked: false, costMinor: null };
+  const productNames = new Map<string, string>();
   const skippedParts: AddResult['skippedParts'] = [];
   const base = {
     shopId,
@@ -151,7 +158,10 @@ export async function addLines(
           unitPriceMinor: l.chargeMode === 'INCLUDED' ? 0 : p.priceMinor,
           taxClass: p.taxClass as TaxClass,
           chargeMode: l.chargeMode,
+          tracked: p.trackStock,
+          costMinor: p.costMinor,
         });
+        productNames.set(p.id, p.name);
       }
     }
   } else if (src.kind === 'PART') {
@@ -159,6 +169,8 @@ export async function addLines(
     if (!p) throw notFound('Part not found');
     if (p.archivedAt) throw apiError('PRODUCT_ARCHIVED');
     main = { kind: 'PART', serviceId: null, productId: p.id, description: p.name.slice(0, 120), list: p.priceMinor, unit: p.priceMinor, taxClass: p.taxClass as TaxClass, rateId: null, warrantyDays: null };
+    mainStock = { tracked: p.trackStock, costMinor: p.costMinor };
+    productNames.set(p.id, p.name);
   } else {
     if (src.unitPrice.currency !== ticket.currency) throw validationFailed([{ path: ['item', 'unitPrice', 'currency'], message: `Use ${ticket.currency}` }]);
     main = { kind: 'CUSTOM', serviceId: null, productId: null, description: src.description, list: null, unit: src.unitPrice.amountMinor, taxClass: src.taxClass, rateId: null, warrantyDays: null };
@@ -189,6 +201,10 @@ export async function addLines(
     taxRateId: rate.taxRateId,
     taxRateName: rate.taxRateName,
     warrantyDays: main.kind === 'SERVICE' ? main.warrantyDays : null,
+    // Sprint 4: tracked parts are deducted at once (C3); every product line snapshots the average cost (TP4.1).
+    stockState: mainStock.tracked ? 'CONSUMED' : 'NOT_TRACKED',
+    stockedQuantity: mainStock.tracked ? input.quantity : 0,
+    unitCostMinor: main.productId ? mainStock.costMinor : null,
     ...amountsData(amounts),
   });
 
@@ -216,12 +232,18 @@ export async function addLines(
           taxRateId: r.taxRateId,
           taxRateName: r.taxRateName,
           warrantyDays: null,
+          stockState: c.tracked ? 'CONSUMED' : 'NOT_TRACKED',
+          stockedQuantity: c.tracked ? c.quantity : 0,
+          unitCostMinor: c.costMinor,
           ...amountsData(a),
         },
       }),
     );
   }
   state.count += created.length;
+  const stockMoves: TicketStockMove[] = created
+    .filter((it) => it.productId && it.stockState === 'CONSUMED' && it.stockedQuantity > 0)
+    .map((it) => ({ itemId: it.id, productId: it.productId!, quantity: -it.stockedQuantity }));
 
   for (const it of created) {
     await tx.ticketEvent.create({
@@ -238,6 +260,7 @@ export async function addLines(
           total: money(it.totalMinor, ticket.currency),
           parentItemId: it.parentItemId,
           isCustom: it.kind === 'CUSTOM',
+          ...(it.stockState === 'CONSUMED' ? { stockDelta: -it.stockedQuantity } : {}),
         },
       },
     });
@@ -262,7 +285,25 @@ export async function addLines(
       after: { ticketId: ticket.id, itemId: first.id, reason: input.discount.reason.code, discountPercentBp: disc.discountPercentBp ?? null, discountMinor: first.discountMinor },
     });
   }
-  return { items: created, skippedParts };
+  return { items: created, skippedParts, stockMoves, productNames };
+}
+
+/**
+ * Applies the TICKET_USE moves of one or more `addLines` calls in ONE helper call (products/levels are the last
+ * locks of the path; one sorted lock pass). "Prevent selling below zero" refuses with 409 INSUFFICIENT_STOCK listing
+ * every short part. Returns the STOCK_NEGATIVE warnings.
+ */
+export async function applyLineStock(tx: ScopedTx, ctx: LineContext, results: readonly AddResult[]): Promise<StockWarning[]> {
+  const moves = results.flatMap((r) => r.stockMoves);
+  if (moves.length === 0) return [];
+  const names = new Map(results.flatMap((r) => [...r.productNames]));
+  const { warnings } = await applyTicketStock(
+    tx,
+    { shopId: ctx.shopId, userId: ctx.actor.userId, ticketId: ctx.ticket.id, preventNegative: await preventNegativeStock(tx), allowUntracked: false },
+    moves,
+    names,
+  );
+  return warnings;
 }
 
 export function stripUndef<T extends Record<string, unknown>>(o: T): { [K in keyof T]: Exclude<T[K], undefined> } {

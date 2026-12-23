@@ -8,7 +8,7 @@
 import type { Provider, Type } from '@nestjs/common';
 import { AttachmentsService } from './attachments/attachments.service';
 import { StagedUploadsController, TicketAttachmentsController } from './attachments/attachments.controller';
-import { ProductsController, ServicesController } from './catalog/catalog.controller';
+import { ServicesController } from './catalog/catalog.controller';
 import { CatalogService } from './catalog/catalog.service';
 import { PriceListCsvService } from './catalog/price-list-csv.service';
 import { CUSTOMER_MESSAGING_DATA, CustomerFilesService, NoCustomerMessagingData } from './customers/customer-files.service';
@@ -24,7 +24,7 @@ import { QuotesService } from './quotes/quotes.service';
 
 export const SPRINT3A_CONTROLLERS: Type[] = [
   ServicesController,
-  ProductsController,
+  // Sprint 4: /api/products moved to inventory/products.controller.ts (InventoryProductsController).
   TicketQuoteController,
   QuoteSettingsController,
   TicketAttachmentsController,

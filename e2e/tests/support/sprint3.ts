@@ -496,6 +496,8 @@ export function withSprint3(s3: Sprint3World, t: TicketDetail): TicketDetail {
   const files = s3.attachments[t.id] ?? [];
   return TicketDetail.parse({
     ...t,
+    // BK5: the API reads the ticket's signature modes from the shop's current settings.
+    signatureModes: { intake: s3.quoteSettings.intakeSignature, pickup: s3.quoteSettings.pickupSignature },
     quote: quoteSummary(s3, t),
     photoCount: files.filter((a) => a.kind === 'PHOTO').length,
     signatures: files

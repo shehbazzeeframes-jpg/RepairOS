@@ -2,6 +2,7 @@ import type { Page, Request, Route } from '@playwright/test';
 import {
   ApiError,
   DashboardSummary,
+  InventorySummary,
   MeResponse,
   Shop,
   TimeclockStatus,
@@ -67,6 +68,14 @@ export const EMPTY_DASHBOARD: DashboardSummary = DashboardSummary.parse({
   unassigned: [],
 });
 
+export const EMPTY_INVENTORY: InventorySummary = InventorySummary.parse({
+  currency: 'GBP',
+  trackedCount: 0,
+  untrackedCount: 0,
+  byStatus: { in: 0, low: 0, out: 0, negative: 0, untracked: 0 },
+  unknownCostCount: 0,
+});
+
 export function apiError(statusCode: number, code: string, message: string): ApiError {
   return ApiError.parse({ statusCode, code, message });
 }
@@ -129,6 +138,8 @@ export async function mockApi(page: Page, options: MockApiOptions): Promise<Mock
     if (key === 'GET /api/timeclock/me') return route.fulfill({ status: 200, json: CLOCKED_OUT });
     // Sprint 2: the dashboard every signed-in page can land on (an empty shop unless a test mocks it).
     if (key === 'GET /api/dashboard') return route.fulfill({ status: 200, json: EMPTY_DASHBOARD });
+    // Sprint 4: a shop that tracks no stock yet (the dashboard's Low stock tile stays hidden).
+    if (key === 'GET /api/inventory/summary') return route.fulfill({ status: 200, json: EMPTY_INVENTORY });
     if (key === 'POST /api/auth/sign-out') {
       state.me = null;
       return route.fulfill({ status: 200, json: { success: true } });

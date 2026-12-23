@@ -23,11 +23,12 @@ import { VStack } from '@astryxdesign/core/VStack';
 import {
   CalendarDaysIcon,
   CheckBadgeIcon,
+  ArrowTrendingDownIcon,
   ExclamationTriangleIcon,
   InboxStackIcon,
   PlusIcon,
 } from '@heroicons/react/24/outline';
-import { TicketDetail, ticketPath, type TicketListItem } from '@repairos/contracts';
+import { TicketDetail, ticketPath, type InventorySummary, type TicketListItem } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ComponentType, ReactNode, SVGProps } from 'react';
 import { useCan } from './RequirePermission';
@@ -38,6 +39,7 @@ import { errorMessage } from '@/lib/errors';
 import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useDashboard } from '@/lib/sprint2-queries';
+import { useInventorySummary } from '@/lib/inventory-queries';
 import { todayInZone } from '@/lib/timezone';
 
 function firstName(name: string): string {
@@ -54,6 +56,7 @@ function Tile({
   isError,
   onRetry,
   isAlert,
+  ariaLabel,
 }: {
   label: string;
   value: number | undefined;
@@ -64,6 +67,8 @@ function Tile({
   isError: boolean;
   onRetry: () => void;
   isAlert?: boolean;
+  /** Accessible name; defaults to "{label}: {value}". */
+  ariaLabel?: string;
 }) {
   const body: ReactNode = isLoading ? (
     <Skeleton width={56} height={40} />
@@ -109,9 +114,36 @@ function Tile({
       </Card>
     );
   return (
-    <ClickableCard label={`${label}: ${value ?? ''}`} href={href} padding={5} height="100%">
+    <ClickableCard label={ariaLabel ?? `${label}: ${value ?? ''}`} href={href} padding={5} height="100%">
       {content}
     </ClickableCard>
+  );
+}
+
+/** LS2 (spec sprint4 §15.1): low stock count; hidden when the shop tracks nothing. */
+export function lowStockTileValues(s: InventorySummary): { value: number; hint: string; ariaLabel: string } {
+  const value = s.byStatus.low + s.byStatus.out + s.byStatus.negative;
+  const parts = [s.byStatus.out ? `${s.byStatus.out} out of stock` : null, s.byStatus.negative ? `${s.byStatus.negative} owed to tickets` : null].filter(Boolean);
+  const hint = value === 0 ? 'Nothing is low' : parts.join(' · ') || 'At or below the reorder point';
+  return { value, hint, ariaLabel: `Low stock: ${value}${parts.length ? `, ${parts.join(', ')}` : ''}` };
+}
+
+function LowStockTile() {
+  const q = useInventorySummary();
+  if (q.data && q.data.trackedCount === 0) return null;
+  const v = q.data ? lowStockTileValues(q.data) : null;
+  return (
+    <Tile
+      label="Low stock"
+      value={v?.value}
+      href="/inventory/products?stock=low"
+      icon={ArrowTrendingDownIcon}
+      hint={v?.hint ?? ''}
+      ariaLabel={v?.ariaLabel}
+      isLoading={q.isPending}
+      isError={q.isError}
+      onRetry={() => void q.refetch()}
+    />
   );
 }
 
@@ -235,6 +267,7 @@ export function Dashboard() {
           hint="Promised for today"
           {...tileState}
         />
+        {can('inventory.view') ? <LowStockTile /> : null}
       </Grid>
 
       <ToSendCard />

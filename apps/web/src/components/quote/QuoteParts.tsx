@@ -24,6 +24,8 @@ import {
 import {
   MAX_LINE_QUANTITY,
   lineBadges,
+  lineNotInStock,
+  type TicketItemStock,
   type QuoteLineSnapshot,
 } from '@repairos/contracts';
 import { lineTaxLabel, percentText, unitCellText, type QuoteStripState } from '@/lib/quote';
@@ -31,7 +33,7 @@ import { totalsRows, type TotalsRow, type TotalsView } from '@/lib/totals';
 
 export type Money = (minor: number) => string;
 
-type Line = QuoteLineSnapshot & { id: string };
+type Line = QuoteLineSnapshot & { id: string; stock?: TicketItemStock };
 
 /** Quantity commits on blur/Enter (NumberInput's own commit); the save is optimistic (§0.2). */
 function QuantityCell({
@@ -88,6 +90,7 @@ export function LinesTable({
       width: proportional(220, { minWidth: 220 }),
       renderCell: (l) => {
         const badges = lineBadges(l);
+        const notInStock = l.stock ? lineNotInStock(l.stock) : false;
         return (
           <VStack gap={1}>
             <Text
@@ -97,8 +100,9 @@ export function LinesTable({
             >
               {l.parentItemId ? `↳ ${l.description}` : l.description}
             </Text>
-            {badges.length || l.warrantyDays ? (
+            {badges.length || l.warrantyDays || notInStock ? (
               <HStack gap={1} wrap="wrap" vAlign="center">
+                {notInStock ? <Badge variant="warning" label="Not in stock" /> : null}
                 {badges.includes('CUSTOM') ? <Badge variant="orange" label="Custom" /> : null}
                 {badges.includes('INCLUDED') ? <Badge label="Included" /> : null}
                 {badges.includes('PRICE_CHANGED') && l.listUnitPriceMinor !== null ? (

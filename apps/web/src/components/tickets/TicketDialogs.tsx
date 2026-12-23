@@ -2,6 +2,8 @@
 
 /* Ticket detail dialogs (spec §7.5): Assign, Cancel, Reopen, Edit details. */
 
+import { isConsumed } from '@/components/quote/QuoteStock';
+import { useTicketItems } from '@/lib/sprint3-queries';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import type { ISODateString } from '@astryxdesign/core/Calendar';
@@ -197,11 +199,16 @@ export function CancelDialog({
   const [returned, setReturned] = useState(false);
   const [statusId, setStatusId] = useState(defaultTarget?.id ?? '');
   const [tried, setTried] = useState(false);
+  // Sprint 4 TP3.1 "Parts from stock": consumed part lines, all ticked (returned) by default.
+  const items = useTicketItems(ticket.id);
+  const stocked = (items.data?.items ?? []).filter(isConsumed);
+  const [notReturned, setNotReturned] = useState<Set<string>>(new Set());
   const input = {
     statusId: statusId || undefined,
     reason: reason || undefined,
     note: note || null,
     returnedConfirmed: returned,
+    ...(stocked.length ? { returnLineIds: stocked.filter((l) => !notReturned.has(l.id)).map((l) => l.id) } : {}),
   };
   const parsed = CancelTicketInput.safeParse(input);
   const issue = (path: string) =>
@@ -275,6 +282,29 @@ export function CancelDialog({
                     : undefined
                 }
               />
+            ) : null}
+            {stocked.length ? (
+              <VStack gap={2} as="section" aria-label="Parts from stock">
+                <Text weight="semibold">Parts from stock</Text>
+                <Text type="supporting" color="secondary">
+                  Ticked parts go back on the shelf. Untick a part that was used or damaged.
+                </Text>
+                {stocked.map((l) => (
+                  <CheckboxInput
+                    key={l.id}
+                    label={`Return ${l.stock.stockedQuantity} × ${l.description} to stock`}
+                    value={!notReturned.has(l.id)}
+                    onChange={(v) =>
+                      setNotReturned((s) => {
+                        const n = new Set(s);
+                        if (v) n.delete(l.id);
+                        else n.add(l.id);
+                        return n;
+                      })
+                    }
+                  />
+                ))}
+              </VStack>
             ) : null}
             {targets.length > 1 ? (
               <Selector

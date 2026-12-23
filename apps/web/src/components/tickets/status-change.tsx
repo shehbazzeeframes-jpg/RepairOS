@@ -51,6 +51,8 @@ export interface StatusTicket {
   accessoriesOther?: string | null;
   /** Prefills the pickup signer name. */
   customer?: { displayName: string; erased?: boolean };
+  /** BK5: from `TicketDetail.signatureModes` (the list doesn't carry them). */
+  signatureModes?: { pickup: SignatureMode };
 }
 
 const toRef = (s: TicketStatus): StatusRef => ({
@@ -88,14 +90,19 @@ export function collectBlockedReason(
 }
 
 /**
- * The shop's pickup-signature mode. Read from the quote settings (`settings.view`); a role that can't read
- * them starts at OFF and switches to REQUIRED when the API answers 400 SIGNATURE_REQUIRED.
+ * The pickup-signature mode (BK5): `TicketDetail.signatureModes.pickup` when the ticket carries it (detail page, any
+ * role). Lists don't carry it, so there the quote settings (`settings.view`) are used, and a 400 SIGNATURE_REQUIRED
+ * still switches the open dialog to REQUIRED as a last resort.
  */
-function usePickupSignatureMode(learnedRequired: boolean): SignatureMode {
-  const { me } = useSession();
-  const settings = useQuoteSettings(me.permissions.includes('settings.view'));
+export function pickupModeFor(ticketMode: SignatureMode | undefined, settingsMode: SignatureMode | undefined, learnedRequired: boolean): SignatureMode {
   if (learnedRequired) return 'REQUIRED';
-  return settings.data?.pickupSignature ?? 'OFF';
+  return ticketMode ?? settingsMode ?? 'OFF';
+}
+
+function usePickupSignatureMode(ticket: StatusTicket | null, learnedRequired: boolean): SignatureMode {
+  const { me } = useSession();
+  const settings = useQuoteSettings(!ticket?.signatureModes && me.permissions.includes('settings.view'));
+  return pickupModeFor(ticket?.signatureModes?.pickup, settings.data?.pickupSignature, learnedRequired);
 }
 
 export function useStatusChanger() {
@@ -111,7 +118,7 @@ export function useStatusChanger() {
   } | null>(null);
   const [collectError, setCollectError] = useState<unknown>(null);
   const [learnedRequired, setLearnedRequired] = useState(false);
-  const pickupMode = usePickupSignatureMode(learnedRequired);
+  const pickupMode = usePickupSignatureMode(collectFor?.ticket ?? null, learnedRequired);
   const closeCollect = () => {
     setCollectFor(null);
     setCollectError(null);

@@ -31,7 +31,7 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
-import { DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+import { DevicePhoneMobileIcon, PencilIcon } from '@heroicons/react/24/outline';
 import { Switch } from '@astryxdesign/core/Switch';
 import { useToast } from '@astryxdesign/core/Toast';
 import { MESSAGING_PATHS, TicketNotificationsInput } from '@repairos/contracts';
@@ -402,6 +402,14 @@ export function TicketDetailPage({ id }: { id: string }) {
                   </Text>
                 ) : null}
               </HStack>
+        {ticket.signatureModes?.pickup === 'REQUIRED' && ticket.status.category === 'READY' ? (
+          <HStack gap={1} vAlign="center">
+            <Icon icon={PencilIcon} size="sm" color="secondary" />
+            <Text type="supporting" color="secondary">
+              Signature needed at pickup
+            </Text>
+          </HStack>
+        ) : null}
               {c.phones.map((p) => (
                 <PhoneText
                   key={p.id}

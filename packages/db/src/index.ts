@@ -20,3 +20,4 @@ export function createPrismaClient(url?: string, options: { log?: ('query' | 'in
   return new PrismaClient({ datasourceUrl: url, log: options.log ?? ['warn', 'error'] });
 }
 export * from './database-url';
+export * from './stock';

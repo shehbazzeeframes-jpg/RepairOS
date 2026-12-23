@@ -127,7 +127,16 @@ export async function seedPricing(prisma: PrismaClient, shop: SeedPricingShop): 
       await tx.ticketItem.deleteMany({ where: { shopId: shop.id } });
       await tx.servicePart.deleteMany({ where: { shopId: shop.id } });
       await tx.service.deleteMany({ where: { shopId: shop.id } });
+      // Sprint 4 rows that reference products (owner role: the ledger is deletable here, never by the app).
+      await tx.stockMovement.deleteMany({ where: { shopId: shop.id } });
+      await tx.stockLevel.deleteMany({ where: { shopId: shop.id } });
+      await tx.stockCountLine.deleteMany({ where: { shopId: shop.id } });
+      await tx.stockCount.deleteMany({ where: { shopId: shop.id } });
+      await tx.purchaseOrderReceipt.deleteMany({ where: { shopId: shop.id } });
+      await tx.purchaseOrderLine.deleteMany({ where: { shopId: shop.id } });
+      await tx.purchaseOrder.deleteMany({ where: { shopId: shop.id } });
       await tx.product.deleteMany({ where: { shopId: shop.id } });
+      await tx.$executeRaw`SELECT app_ensure_inventory_defaults(${shop.id})`;
 
       // Settings: quote status targets (seeded statuses), print settings, sample terms v1.
       await tx.$executeRaw`SELECT app_ensure_quote_defaults(${shop.id})`;
@@ -157,8 +166,15 @@ export async function seedPricing(prisma: PrismaClient, shop: SeedPricingShop): 
             modelKey: normaliseModelKey(p.model),
             createdByUserId: shop.ownerId,
             searchText: buildSearchText([p.name, p.sku, p.brand, p.model]),
+            // Like the Sprint 4 migration's backfill: Sprint 3 parts start untracked (C19).
+            trackStock: false,
           },
         });
+        if (p.model) {
+          await tx.productCompatibleModel.create({
+            data: { shopId: shop.id, productId: row.id, deviceType: 'PHONE', brand: p.brand ?? null, model: p.model, modelKey: normaliseModelKey(p.model), position: 0 },
+          });
+        }
         productBySku.set(p.sku, row);
       }
       const services = new Map<string, { id: string; name: string; priceMinor: number; taxClass: TaxClass; warrantyDays: number; parts: SeedService['parts'] }>();

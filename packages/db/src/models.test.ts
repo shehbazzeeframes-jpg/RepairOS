@@ -12,7 +12,22 @@ describe('model classification', () => {
     // Sprint 3 A tables are listed separately below (phase B adds its messaging tables to its own list).
     const SPRINT3A = ['Attachment', 'Product', 'QuoteDecision', 'QuoteRevision', 'Service', 'ServicePart', 'ShopCounter', 'ShopPrintSettings', 'StagedUpload', 'StorageCleanup', 'TermsVersion', 'TicketItem'];
     expect(SPRINT3A.every((m) => TENANT_MODELS.includes(m))).toBe(true);
-    expect([...TENANT_MODELS].filter((m) => !SPRINT3A.includes(m)).sort()).toEqual([
+    const SPRINT4 = [
+      'ProductCategory',
+      'ProductCompatibleModel',
+      'PurchaseOrder',
+      'PurchaseOrderLine',
+      'PurchaseOrderReceipt',
+      'ShopInventorySettings',
+      'StockCount',
+      'StockCountLine',
+      'StockIdempotencyKey',
+      'StockLevel',
+      'StockMovement',
+      'Supplier',
+    ];
+    expect(SPRINT4.every((m) => TENANT_MODELS.includes(m))).toBe(true);
+    expect([...TENANT_MODELS].filter((m) => !SPRINT3A.includes(m) && !SPRINT4.includes(m)).sort()).toEqual([
       'AuditLog',
       'BusinessHours',
       'Customer',

@@ -1,5 +1,5 @@
 /**
- * Row locks for Sprint 2 writes, in ONE order (documented in packages/db/README.md, "Lock order"):
+ * Row locks for Sprint 2+ writes, in ONE order (documented in packages/db/README.md, "Lock order"):
  *
  *   1. shops row             lockShop (settings/staff/status config only; ticket config takes FOR NO KEY UPDATE)
  *   2. ticket_statuses       FOR SHARE when a ticket moves into (or closes from) a status, FOR UPDATE when the
@@ -80,4 +80,53 @@ export async function lockDevices(tx: ScopedTx, deviceIds: Iterable<string | nul
   await tx.$queryRaw`
     SELECT "id" FROM "devices" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id()
     ORDER BY "id" COLLATE "C" FOR UPDATE`;
+}
+
+// ---------- Sprint 4 levels (packages/db/README.md "Sprint 4 lock order additions") ----------
+// 4f products and 4g stock_levels are taken by `applyStockMovements` (@repairos/db); take these first.
+
+/** Level 4c. */
+export async function lockSuppliers(tx: ScopedTx, supplierIds: Iterable<string | null | undefined>): Promise<void> {
+  const ids = sortedIds(supplierIds);
+  if (ids.length === 0) return;
+  await tx.$queryRaw`
+    SELECT "id" FROM "suppliers" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id()
+    ORDER BY "id" COLLATE "C" FOR UPDATE`;
+}
+
+/** Level 4d (one PO). Returns false when it is not this shop's. */
+export async function lockPurchaseOrder(tx: ScopedTx, purchaseOrderId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "purchase_orders" WHERE "id" = ${purchaseOrderId} AND "shopId" = app_current_shop_id() FOR NO KEY UPDATE`;
+  return rows.length > 0;
+}
+
+/** Level 4d (one stock count). Returns false when it is not this shop's. */
+export async function lockStockCount(tx: ScopedTx, countId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "stock_counts" WHERE "id" = ${countId} AND "shopId" = app_current_shop_id() FOR NO KEY UPDATE`;
+  return rows.length > 0;
+}
+
+/** Level 4e: every line of the PO, sorted. */
+export async function lockPurchaseOrderLines(tx: ScopedTx, purchaseOrderId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT "id" FROM "purchase_order_lines" WHERE "purchaseOrderId" = ${purchaseOrderId} AND "shopId" = app_current_shop_id()
+    ORDER BY "id" COLLATE "C" FOR UPDATE`;
+}
+
+/** Level 4e: every line of the count, sorted. */
+export async function lockStockCountLines(tx: ScopedTx, countId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT "id" FROM "stock_count_lines" WHERE "countId" = ${countId} AND "shopId" = app_current_shop_id()
+    ORDER BY "id" COLLATE "C" FOR UPDATE`;
+}
+
+/** Level 4f outside the stock helper (product cost correction, tracking switch), same mode as the helper. */
+export async function lockProducts(tx: ScopedTx, productIds: Iterable<string | null | undefined>): Promise<void> {
+  const ids = sortedIds(productIds);
+  if (ids.length === 0) return;
+  await tx.$queryRaw`
+    SELECT "id" FROM "products" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id()
+    ORDER BY "id" COLLATE "C" FOR NO KEY UPDATE`;
 }

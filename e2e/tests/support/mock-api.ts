@@ -19,13 +19,15 @@ export const SHOP: Shop = Shop.parse({
   locale: 'en-GB',
   timezone: 'Europe/London',
   pricesIncludeTax: true,
+  taxModeChangedAt: null,
+  pricesEnteredIncludingTax: null,
   phone: '+442071234567',
   createdAt: '2026-11-20T09:00:00.000Z',
 });
 
 export const ME_WITH_SHOP: MeResponse = MeResponse.parse({
   user: USER,
-  memberships: [{ shopId: SHOP.id, shopName: SHOP.name, role: 'OWNER', status: 'ACTIVE' }],
+  memberships: [{ shopId: SHOP.id, shopName: SHOP.name, role: 'OWNER', status: 'ACTIVE', membershipId: `mem_${SHOP.id}`, lowStockDigest: true }],
   activeShop: SHOP,
   role: 'OWNER',
   permissions: permissionsFor('OWNER'),

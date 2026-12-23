@@ -74,6 +74,7 @@ function item(over: Partial<TicketItem> = {}): TicketItem {
     totalMinor: 12999,
     warrantyDays: 90,
     stockState: 'NOT_TRACKED',
+    stock: { state: 'NOT_TRACKED', stockedQuantity: 0 },
     createdBy: null,
     createdAt: T,
     updatedAt: T,

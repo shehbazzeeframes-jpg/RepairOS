@@ -23,12 +23,14 @@ const US_SHOP = Shop.parse({
   locale: 'en-US',
   timezone: 'America/New_York',
   pricesIncludeTax: false,
+  taxModeChangedAt: null,
+  pricesEnteredIncludingTax: null,
   phone: null,
   createdAt: '2026-11-20T09:00:00.000Z',
 });
 const ME_US = MeResponse.parse({
   user: USER,
-  memberships: [{ shopId: US_SHOP.id, shopName: US_SHOP.name, role: 'OWNER', status: 'ACTIVE' }],
+  memberships: [{ shopId: US_SHOP.id, shopName: US_SHOP.name, role: 'OWNER', status: 'ACTIVE', membershipId: `mem_${US_SHOP.id}`, lowStockDigest: true }],
   activeShop: US_SHOP,
   role: 'OWNER',
   permissions: permissionsFor('OWNER'),

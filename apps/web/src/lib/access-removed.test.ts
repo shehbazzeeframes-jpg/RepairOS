@@ -11,6 +11,8 @@ const shopB = {
   locale: 'en-GB',
   timezone: 'Europe/London',
   pricesIncludeTax: true,
+  taxModeChangedAt: null,
+  pricesEnteredIncludingTax: null,
   phone: null,
   createdAt: '2026-11-20T09:00:00.000Z',
 };
@@ -18,7 +20,7 @@ const shopB = {
 function me(accessRemoved: { shopId: string; shopName: string } | null): MeResponse {
   return MeResponse.parse({
     user: { id: 'u1', name: 'Alex', email: 'alex@example.com' },
-    memberships: [{ shopId: 'B', shopName: 'Shop B', role: 'OWNER', status: 'ACTIVE' }],
+    memberships: [{ shopId: 'B', shopName: 'Shop B', role: 'OWNER', status: 'ACTIVE', membershipId: 'mem_B', lowStockDigest: true }],
     activeShop: shopB,
     role: 'OWNER',
     permissions: permissionsFor('OWNER'),

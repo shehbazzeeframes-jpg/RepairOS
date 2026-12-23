@@ -279,6 +279,7 @@ export function ticket(
     // Sprint 3 phase A (required): no lines, photos or signatures unless the test adds them (GET /api/tickets/:id
     // recomputes them from the Sprint 3 world, see `withSprint3`).
     pricesIncludeTax: true,
+    signatureModes: { intake: 'OPTIONAL', pickup: 'OFF' },
     quote: emptyQuote(estimate),
     photoCount: 0,
     signatures: [],

@@ -34,8 +34,8 @@ const SHOP_B = Shop.parse({
 });
 
 const MEMBERSHIPS = [
-  { shopId: SHOP.id, shopName: SHOP.name, role: 'OWNER', status: 'ACTIVE' },
-  { shopId: SHOP_B.id, shopName: SHOP_B.name, role: 'OWNER', status: 'ACTIVE' },
+  { shopId: SHOP.id, shopName: SHOP.name, role: 'OWNER', status: 'ACTIVE', membershipId: `mem_${SHOP.id}`, lowStockDigest: true },
+  { shopId: SHOP_B.id, shopName: SHOP_B.name, role: 'OWNER', status: 'ACTIVE', membershipId: `mem_${SHOP_B.id}`, lowStockDigest: true },
 ] as const;
 
 function meIn(shop: Shop, extra: Partial<MeResponse> = {}): MeResponse {

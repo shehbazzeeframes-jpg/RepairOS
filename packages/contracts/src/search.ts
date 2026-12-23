@@ -71,7 +71,8 @@ export const GlobalSearchResponse = z.object({
   devices: z.array(SearchDeviceResult),
   /**
    * Sprint 4 BC2.1 (`inventory.view`): exact barcode/SKU hits first (`isExactMatch`), then fuzzy name/SKU matches,
-   * shown below tickets and customers. Absent until the API fills it, and without `inventory.view`.
+   * shown below tickets and customers. Absent until the API fills it, and without `inventory.view`. Enter on a single
+   * `isExactMatch` product opens it when `exactMatch` is null (tickets win, C25).
    */
   products: z.array(SearchProductResult).optional(),
   /** Where Enter jumps for an exact ticket number / full IMEI / full serial; null otherwise. */
@@ -79,8 +80,6 @@ export const GlobalSearchResponse = z.object({
     .discriminatedUnion('kind', [
       z.object({ kind: z.literal('ticket'), ticketId: z.string() }),
       z.object({ kind: z.literal('device'), deviceId: z.string(), customerId: z.string(), ticketId: z.string().nullable() }),
-      /** Sprint 4: an exact product barcode/SKU (after ticket number, C25). */
-      z.object({ kind: z.literal('product'), productId: z.string() }),
     ])
     .nullable(),
 });

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createId } from '@paralleldrive/cuid2';
 import { type CreateShopInput, DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS, type Shop } from '@repairos/contracts';
-import { ensureQuoteDefaults, ensureTicketDefaults, type ScopedTx, type Shop as ShopRow } from '@repairos/db';
+import { ensureInventoryDefaults, ensureQuoteDefaults, ensureTicketDefaults, type ScopedTx, type Shop as ShopRow } from '@repairos/db';
 import { ensureMessagingDefaults } from '@repairos/notifications';
 import { ensurePrintDefaults } from '../print/print-defaults';
 import type { AuthContext } from '../auth/auth-context';
@@ -21,6 +21,8 @@ export function toShopDto(row: ShopRow): Shop {
     pricesIncludeTax: row.pricesIncludeTax,
     phone: row.phone,
     createdAt: row.createdAt.toISOString(),
+    taxModeChangedAt: row.taxModeChangedAt ? row.taxModeChangedAt.toISOString() : null,
+    pricesEnteredIncludingTax: row.pricesEnteredIncludingTax,
   };
 }
 
@@ -174,6 +176,8 @@ export class ShopsService {
     await ensureTicketDefaults(tx, shopId);
     // Sprint 3: quote status targets, print settings and sample terms v1 for the country.
     await ensureQuoteDefaults(tx, shopId);
+    // Sprint 4: Settings → Inventory row (SKU/PO counters, digest markers).
+    await ensureInventoryDefaults(tx, shopId);
     await ensurePrintDefaults(tx, { id: shopId, country: created.country, name: created.name });
     // Sprint 3 B: messaging settings (per country) and default templates for every notifying status.
     await ensureMessagingDefaults(tx, shopId, created.country);

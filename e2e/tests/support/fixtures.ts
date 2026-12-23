@@ -22,7 +22,7 @@ export const NOW = new Date('2026-11-25T15:00:00.000Z');
 export function meAs(role: Role, extra: Partial<MeResponse> = {}): MeResponse {
   return MeResponse.parse({
     user: USER,
-    memberships: [{ shopId: SHOP.id, shopName: SHOP.name, role, status: 'ACTIVE' }],
+    memberships: [{ shopId: SHOP.id, shopName: SHOP.name, role, status: 'ACTIVE', membershipId: 'mem_1', lowStockDigest: true }],
     activeShop: SHOP,
     role,
     permissions: permissionsFor(role),

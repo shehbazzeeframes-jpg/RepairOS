@@ -55,7 +55,7 @@ const TWO_SHOPS = MeResponse.parse({
   ...ME_WITH_SHOP,
   memberships: [
     ...ME_WITH_SHOP.memberships,
-    { shopId: 'shp_2', shopName: 'Mobile Medics', role: 'TECHNICIAN', status: 'ACTIVE' },
+    { shopId: 'shp_2', shopName: 'Mobile Medics', role: 'TECHNICIAN', status: 'ACTIVE', membershipId: 'mem_shp_2', lowStockDigest: true },
   ],
 });
 

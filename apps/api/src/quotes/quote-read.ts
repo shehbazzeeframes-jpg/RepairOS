@@ -59,7 +59,10 @@ export function itemDto(i: TicketItem, users: Map<string, UserRef>): TicketItemD
     taxMinor: i.taxMinor,
     totalMinor: i.totalMinor,
     warrantyDays: i.warrantyDays,
-    stockState: 'NOT_TRACKED',
+    stockState: i.stockState,
+    // Sprint 4: what the line holds out of stock. `productOnHand` and `unitCostMinor` (cost roles) are filled by the
+    // ticket-parts work; absent here.
+    stock: { state: i.stockState, stockedQuantity: i.stockedQuantity },
     createdBy: i.createdByUserId ? (users.get(i.createdByUserId) ?? null) : null,
     createdAt: iso(i.createdAt),
     updatedAt: iso(i.updatedAt),

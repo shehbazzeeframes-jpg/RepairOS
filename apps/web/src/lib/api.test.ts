@@ -19,6 +19,8 @@ const shop = {
   locale: 'en-GB',
   timezone: 'Europe/London',
   pricesIncludeTax: true,
+  taxModeChangedAt: null,
+  pricesEnteredIncludingTax: null,
   phone: null,
   createdAt: '2026-11-20T09:00:00.000Z',
 };

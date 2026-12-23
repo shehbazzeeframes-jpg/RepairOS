@@ -212,6 +212,7 @@ export function makeItem(
     rateMilliPct: 20000,
     warrantyDays: 90,
     stockState: 'NOT_TRACKED' as const,
+    stock: { state: 'NOT_TRACKED' as const, stockedQuantity: 0 },
     createdBy: { userId: USER.id, name: USER.name, active: true },
     createdAt: T0,
     updatedAt: T0,

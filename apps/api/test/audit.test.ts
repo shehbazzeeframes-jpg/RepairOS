@@ -11,6 +11,7 @@ import {
   SPRINT2_AUDIT_ACTIONS,
   SPRINT3_AUDIT_ACTIONS,
   SPRINT4_AUDIT_ACTIONS,
+  SPRINT4_SYSTEM_AUDIT_ACTIONS,
   AuditEventDetail,
   AuditEventListResponse,
   type StaffListItem,
@@ -174,9 +175,13 @@ describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(17);
     expect(WRITTEN_ACTIONS).toHaveLength(54 + SPRINT4_WRITTEN.length);
-    // Sprint 4 actions are declared in contracts (foundation); each moves into SPRINT4_WRITTEN when its service exists.
-    const notYet = SPRINT4_AUDIT_ACTIONS.filter((x) => !(SPRINT4_WRITTEN as readonly string[]).includes(x));
-    expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !(notYet as readonly string[]).includes(x))));
+    // Sprint 4 actions are declared in contracts (foundation); each moves into SPRINT4_WRITTEN when its service is
+    // exercised here. Others (e.g. products.imported) and the system action `stock.integrity_mismatch` are covered by
+    // their own tests (test/inventory-io.test.ts).
+    const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS].filter(
+      (x) => !(SPRINT4_WRITTEN as readonly string[]).includes(x),
+    ) as readonly string[];
+    expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))));
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
   });
 

@@ -16,9 +16,9 @@ type EmailJob = Pick<Job<SendEmailJobData>, 'id' | 'data' | 'attemptsMade' | 'op
  * the invite becomes FAILED only after the last attempt. Logs never include the message body (it holds the link).
  */
 export async function processEmailJob(job: EmailJob, deps: EmailJobDeps): Promise<{ id: string }> {
-  const { message, track } = job.data;
+  const { message, track, shopId } = job.data;
   try {
-    const result = await deps.provider.send(message, { shopId: track?.shopId ?? null });
+    const result = await deps.provider.send(message, { shopId: track?.shopId ?? shopId ?? null });
     deps.logger.info({ jobId: job.id, provider: deps.provider.name, messageId: result.id }, 'email sent');
     if (track) await deps.markInvite(track, 'SENT');
     return result;

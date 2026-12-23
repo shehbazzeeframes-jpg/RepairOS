@@ -6,3 +6,4 @@ export * from './config';
 export * from './queue';
 export * from './templates';
 export * from './fetch-failure';
+export * from './low-stock-digest';

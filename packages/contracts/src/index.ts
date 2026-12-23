@@ -39,3 +39,4 @@ export * from './inventory';
 export * from './inventory-print';
 export * from './purchasing';
 export * from './product-csv';
+export * from './inventory-io';

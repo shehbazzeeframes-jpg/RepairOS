@@ -34,7 +34,8 @@ export interface SendOpts {
 
 export interface JobTransport {
   readonly kind: QueueTransportKind;
-  sendEmail(data: SendEmailJobData): Promise<void>;
+  /** `opts.idempotencyKey` (Sprint 4 digest): Vercel drops duplicates; BullMQ uses it as the job id. */
+  sendEmail(data: SendEmailJobData, opts?: SendOpts): Promise<void>;
   sendMessage(job: SendMessageJob, opts?: SendOpts): Promise<void>;
   /** Asks for a notification tick (outbox → planned messages, due messages → `messages`). */
   kickNotifications(job: NotifyTickJob, opts?: SendOpts): Promise<void>;
@@ -65,8 +66,8 @@ export class VercelQueueTransport implements JobTransport {
     });
   }
 
-  sendEmail(data: SendEmailJobData): Promise<void> {
-    return this.publish(TOPICS.email, data);
+  sendEmail(data: SendEmailJobData, opts?: SendOpts): Promise<void> {
+    return this.publish(TOPICS.email, data, opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {});
   }
 
   sendMessage(job: SendMessageJob, opts?: SendOpts): Promise<void> {
@@ -103,14 +104,14 @@ export class BullmqTransport implements JobTransport {
     private readonly onError: (message: string) => void = () => undefined,
   ) {}
 
-  async sendEmail(data: SendEmailJobData): Promise<void> {
+  async sendEmail(data: SendEmailJobData, opts?: SendOpts): Promise<void> {
     if (!this.email) {
       this.email = new Queue<SendEmailJobData>(EMAIL_QUEUE, {
         connection: { ...redisConnection(this.redisUrl), maxRetriesPerRequest: 3, enableOfflineQueue: false },
       });
       this.email.on('error', (err) => this.onError(`email queue: ${err.message}`));
     }
-    await this.email.add(SEND_EMAIL_JOB, data, EMAIL_JOB_OPTIONS);
+    await this.email.add(SEND_EMAIL_JOB, data, opts?.idempotencyKey ? { ...EMAIL_JOB_OPTIONS, jobId: opts.idempotencyKey } : EMAIL_JOB_OPTIONS);
   }
 
   async sendMessage(job: SendMessageJob): Promise<void> {
@@ -144,8 +145,8 @@ export class InlineTransport implements JobTransport {
     this.sent.push({ topic, payload, delaySeconds: Math.max(0, Math.ceil(opts.delaySeconds ?? 0)), idempotencyKey: opts.idempotencyKey ?? null });
   }
 
-  async sendEmail(data: SendEmailJobData): Promise<void> {
-    this.record(TOPICS.email, data);
+  async sendEmail(data: SendEmailJobData, opts?: SendOpts): Promise<void> {
+    this.record(TOPICS.email, data, opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {});
   }
 
   async sendMessage(job: SendMessageJob, opts?: SendOpts): Promise<void> {

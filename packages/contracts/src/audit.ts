@@ -107,8 +107,49 @@ export const SPRINT3_AUDIT_ACTIONS = [
   'public_link.revoked',
 ] as const;
 
-/** Every audit action (Sprint 1, Sprint 2, then Sprint 3). */
-export const AUDIT_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3_AUDIT_ACTIONS] as const;
+/**
+ * The 20 Sprint 4 audit actions (story "Cross-cutting contract/data changes"; C21: one entry per user action, ticket
+ * use/return are on the ledger and timeline only). Ids, codes, counts and minor units only; no free text, no supplier
+ * contact details.
+ * - `product.cost_changed`: before/after `{ costMinor }` (the required note is not stored in the payload).
+ * - `products.imported` (entity Shop): after `{ created, updated, unchanged, skipped, errors, movements, newSuppliers,
+ *   newCategories, importBatchId }`.
+ * - `product_category.created/updated/deleted`: `{ name }` before/after; deleted after `{ movedProducts }`.
+ * - `stock.adjusted` (entity Product): after `{ kind, quantity, reason, movementId }`.
+ * - `stock.received_manual` (entity Product): after `{ quantity, unitCostMinor, supplierId, movementId }`.
+ * - `stock_count.posted`: after `{ lines, movements, varianceUnits, setUncountedToZero }`; `stock_count.cancelled`.
+ * - `supplier.created/updated/archived/restored`: `{ name }` / changed field NAMES only / `{ archivedAt }`.
+ * - `purchase_order.created/ordered/received/closed/cancelled`: `{ number, supplierId }`, received: `{ receiptId,
+ *   receiptNumber, lines, units }`, closed: `{ shortUnits }`, cancelled: `{ reasonGiven }`.
+ * - `shop.inventory_settings_updated` (entity Shop): changed settings before/after.
+ * - `shop.tax_mode_notice_dismissed` (entity Shop): before `{ taxModeChangedAt, pricesEnteredIncludingTax }`.
+ * Sprint 3 `product.updated` gains barcode, tracking, reorder point/qty, supplier, category, kind before/after.
+ */
+export const SPRINT4_AUDIT_ACTIONS = [
+  'product.cost_changed',
+  'products.imported',
+  'product_category.created',
+  'product_category.updated',
+  'product_category.deleted',
+  'stock.adjusted',
+  'stock.received_manual',
+  'stock_count.posted',
+  'stock_count.cancelled',
+  'supplier.created',
+  'supplier.updated',
+  'supplier.archived',
+  'supplier.restored',
+  'purchase_order.created',
+  'purchase_order.ordered',
+  'purchase_order.received',
+  'purchase_order.closed',
+  'purchase_order.cancelled',
+  'shop.inventory_settings_updated',
+  'shop.tax_mode_notice_dismissed',
+] as const;
+
+/** Every audit action (Sprint 1, 2, 3, then 4). */
+export const AUDIT_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3_AUDIT_ACTIONS, ...SPRINT4_AUDIT_ACTIONS] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
 export type AuditAction = z.infer<typeof AuditAction>;
@@ -129,6 +170,11 @@ export const AuditEntityType = z.enum([
   'TicketItem',
   'Attachment',
   'NotificationTemplate',
+  // Sprint 4
+  'ProductCategory',
+  'Supplier',
+  'PurchaseOrder',
+  'StockCount',
 ]);
 export type AuditEntityType = z.infer<typeof AuditEntityType>;
 
@@ -144,6 +190,8 @@ export const AuditActionGroup = z.enum([
   // Sprint 3
   'pricing',
   'notifications',
+  // Sprint 4
+  'inventory',
 ]);
 export type AuditActionGroup = z.infer<typeof AuditActionGroup>;
 
@@ -158,6 +206,7 @@ export const AUDIT_ACTION_GROUP_LABELS: Record<AuditActionGroup, string> = {
   ticket_settings: 'Ticket settings',
   pricing: 'Price list & pricing',
   notifications: 'Notifications',
+  inventory: 'Inventory & purchasing',
 };
 
 export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: AuditActionGroup; entityType: AuditEntityType }> = {
@@ -200,10 +249,10 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'service.archived': { label: 'Archived service', group: 'pricing', entityType: 'Service' },
   'service.restored': { label: 'Restored service', group: 'pricing', entityType: 'Service' },
   'pricelist.imported': { label: 'Imported price list', group: 'pricing', entityType: 'Shop' },
-  'product.created': { label: 'Added part', group: 'pricing', entityType: 'Product' },
-  'product.updated': { label: 'Edited part', group: 'pricing', entityType: 'Product' },
-  'product.archived': { label: 'Archived part', group: 'pricing', entityType: 'Product' },
-  'product.restored': { label: 'Restored part', group: 'pricing', entityType: 'Product' },
+  'product.created': { label: 'Added product', group: 'inventory', entityType: 'Product' },
+  'product.updated': { label: 'Edited product', group: 'inventory', entityType: 'Product' },
+  'product.archived': { label: 'Archived product', group: 'inventory', entityType: 'Product' },
+  'product.restored': { label: 'Restored product', group: 'inventory', entityType: 'Product' },
   'ticket_item.price_overridden': { label: 'Changed a line price', group: 'pricing', entityType: 'TicketItem' },
   'ticket_item.discounted': { label: 'Discounted a line', group: 'pricing', entityType: 'TicketItem' },
   'ticket_item.price_changed': { label: 'Changed a custom line price', group: 'pricing', entityType: 'TicketItem' },
@@ -215,6 +264,26 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'notification_template.updated': { label: 'Edited message template', group: 'notifications', entityType: 'NotificationTemplate' },
   'shop.messaging_settings_updated': { label: 'Changed notification settings', group: 'notifications', entityType: 'Shop' },
   'public_link.revoked': { label: 'Reset status link', group: 'customers', entityType: 'Ticket' },
+  'product.cost_changed': { label: 'Changed average cost', group: 'inventory', entityType: 'Product' },
+  'products.imported': { label: 'Imported products', group: 'inventory', entityType: 'Shop' },
+  'product_category.created': { label: 'Added category', group: 'inventory', entityType: 'ProductCategory' },
+  'product_category.updated': { label: 'Renamed category', group: 'inventory', entityType: 'ProductCategory' },
+  'product_category.deleted': { label: 'Deleted category', group: 'inventory', entityType: 'ProductCategory' },
+  'stock.adjusted': { label: 'Adjusted stock', group: 'inventory', entityType: 'Product' },
+  'stock.received_manual': { label: 'Received stock', group: 'inventory', entityType: 'Product' },
+  'stock_count.posted': { label: 'Posted stock take', group: 'inventory', entityType: 'StockCount' },
+  'stock_count.cancelled': { label: 'Cancelled stock take', group: 'inventory', entityType: 'StockCount' },
+  'supplier.created': { label: 'Added supplier', group: 'inventory', entityType: 'Supplier' },
+  'supplier.updated': { label: 'Edited supplier', group: 'inventory', entityType: 'Supplier' },
+  'supplier.archived': { label: 'Archived supplier', group: 'inventory', entityType: 'Supplier' },
+  'supplier.restored': { label: 'Restored supplier', group: 'inventory', entityType: 'Supplier' },
+  'purchase_order.created': { label: 'Created purchase order', group: 'inventory', entityType: 'PurchaseOrder' },
+  'purchase_order.ordered': { label: 'Marked purchase order as ordered', group: 'inventory', entityType: 'PurchaseOrder' },
+  'purchase_order.received': { label: 'Received delivery', group: 'inventory', entityType: 'PurchaseOrder' },
+  'purchase_order.closed': { label: 'Closed purchase order short', group: 'inventory', entityType: 'PurchaseOrder' },
+  'purchase_order.cancelled': { label: 'Cancelled purchase order', group: 'inventory', entityType: 'PurchaseOrder' },
+  'shop.inventory_settings_updated': { label: 'Changed inventory settings', group: 'inventory', entityType: 'Shop' },
+  'shop.tax_mode_notice_dismissed': { label: 'Dismissed the tax-mode notice', group: 'tax', entityType: 'Shop' },
 };
 
 export function auditActionsInGroup(group: AuditActionGroup): AuditAction[] {

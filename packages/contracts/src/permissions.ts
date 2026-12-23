@@ -53,15 +53,39 @@ export const PERMISSIONS = [
   'pricelist.manage',
   /** Settings → Notifications: channels, templates, quiet hours, usage, shop message log, unmatched inbound (Sprint 3). */
   'notifications.manage',
-  /** Parts in pickers and lists (name, SKU, price; never cost). Sprint 3: minimal `Product` records. */
+  /**
+   * Sprint 4: Inventory list and product detail WITHOUT cost (on-hand, on order, stock status, movement history in
+   * quantities), global search and scan lookup of products, the dashboard low-stock tile, printing product labels.
+   * (Sprint 3: parts in pickers and lists, never cost.)
+   */
   'inventory.view',
-  /** See part cost (price list, part form, line margin hint). */
+  /**
+   * Sprint 4: cost and margin everywhere: average cost, movement cost/value, inventory value, PO amounts, the ticket
+   * line cost snapshot and margin hint, the cost column of the product CSV export. Without it cost fields are absent
+   * from every DTO (C18).
+   */
   'inventory.view_cost',
-  /** Sprint 3: create/edit/archive/restore the minimal part (`Product`, kind PART) records; Sprint 4 adds stock. */
+  /**
+   * Sprint 4: create/edit/archive/restore products (all fields incl. barcode, category, reorder settings, compatible
+   * models, tracking on/off), manage categories, product CSV import/export, edit the average cost by hand (also needs
+   * `inventory.view_cost`).
+   */
   'inventory.manage',
+  /** Sprint 4: single-product adjustment (with reason), set counted quantity, manual receive (no PO), stock take. */
   'inventory.adjust',
+  /** Sprint 4: add, change quantity of and remove STOCKED part lines on a ticket (moves stock). Also needs `tickets.edit`. */
   'inventory.use_parts',
+  /**
+   * Sprint 4: suppliers (CRUD/archive), purchase orders (create, edit, mark ordered, receive, close short, cancel,
+   * print), "Create POs from low stock".
+   */
   'purchasing.manage',
+  /**
+   * Sprint 4 (ruling R1, new key): receive deliveries against an ORDERED / PARTIALLY_RECEIVED PO. Sees the PO list and
+   * detail without costs (unless also `inventory.view_cost`), records received quantities at the line cost, prints
+   * labels for received items. Cannot create, edit, order, close or cancel POs, or receive a DRAFT.
+   */
+  'purchasing.receive',
   'pos.sell',
   /**
    * Sprint 3 (B3): override a ticket line's unit price and give a line discount (with a reason, audited).
@@ -116,6 +140,17 @@ export const SPRINT3_ENFORCED_PERMISSIONS = [
   'inventory.manage',
 ] as const satisfies readonly Permission[];
 
+/**
+ * Keys whose routes/screens are enforced from Sprint 4 (story §0). One new key, `purchasing.receive` (O/M/FD, R1);
+ * no other grant changes. The matrix is code, so existing shops get the key with no data migration.
+ */
+export const SPRINT4_ENFORCED_PERMISSIONS = [
+  'inventory.adjust',
+  'inventory.use_parts',
+  'purchasing.manage',
+  'purchasing.receive',
+] as const satisfies readonly Permission[];
+
 const MANAGER: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'shop.delete');
 
 const FRONT_DESK: readonly Permission[] = [
@@ -129,6 +164,7 @@ const FRONT_DESK: readonly Permission[] = [
   'customers.manage',
   'inventory.view',
   'inventory.use_parts',
+  'purchasing.receive',
   'pos.sell',
   'register.operate',
 ];

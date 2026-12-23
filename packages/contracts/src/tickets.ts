@@ -43,6 +43,7 @@ import {
 } from './ticket-presets';
 import {
   PriceChangeReason,
+  SignatureMode,
   QuoteDecisionChannel,
   QuoteDecisionValue,
   QuoteDecisionVia,
@@ -323,6 +324,11 @@ export const TicketDetail = z.object({
         createdAt: IsoDateTime,
       }),
     ),
+  /**
+   * Sprint 4 BK5: the shop's signature modes (ShopTicketSettings), readable with `tickets.view`, so the Collect dialog
+   * shows "Customer signature required" up front. The API rule (400 SIGNATURE_REQUIRED) is unchanged.
+   */
+  signatureModes: z.object({ intake: SignatureMode, pickup: SignatureMode }),
 });
 export type TicketDetail = z.infer<typeof TicketDetail>;
 
@@ -572,6 +578,11 @@ export const CancelTicketInput = z
       .nullish()
       .transform((v) => (v ? v : null)),
     returnedConfirmed: z.boolean().default(false),
+    /**
+     * Sprint 4 TP3.1 "Parts from stock": the CONSUMED part lines to return (TICKET_RETURN, state RETURNED). Omitted =
+     * every consumed line returns (the checkboxes are ticked by default); [] = none. Ids of other lines → 400.
+     */
+    returnLineIds: z.array(IdParam).max(50).optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -865,6 +876,8 @@ export const TicketTimelineItem = z.discriminatedUnion('type', [
       /** Included part → "Included in {service}". */
       parentItemId: z.string().nullable(),
       isCustom: z.boolean(),
+      /** Sprint 4 TP1.5: "−1 from stock" (negative = taken out). Absent for untracked lines and older events. */
+      stockDelta: z.number().int().optional(),
     }),
   }),
   z.object({
@@ -876,12 +889,24 @@ export const TicketTimelineItem = z.discriminatedUnion('type', [
       description: z.string(),
       changes: z.array(z.object({ field: z.string(), before: z.unknown(), after: z.unknown() })).min(1),
       reason: PriceChangeReason.nullable(),
+      /** Sprint 4 TP2: stock moved by the quantity change (−n out, +n returned); `stockNotReturned` = "not returned". */
+      stockDelta: z.number().int().optional(),
+      stockNotReturned: z.boolean().optional(),
     }),
   }),
   z.object({
     ...base,
     type: z.literal('item_removed'),
-    data: z.object({ itemId: z.string(), kind: TicketItemKind, description: z.string(), total: Money, removedIncludedCount: z.number().int().min(0) }),
+    data: z.object({
+      itemId: z.string(),
+      kind: TicketItemKind,
+      description: z.string(),
+      total: Money,
+      removedIncludedCount: z.number().int().min(0),
+      /** Sprint 4 TP2: units returned to stock by this removal; `stockNotReturned` = consumed parts kept out. */
+      stockDelta: z.number().int().optional(),
+      stockNotReturned: z.boolean().optional(),
+    }),
   }),
   z.object({
     ...base,

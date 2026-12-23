@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IsoDateTime, QueryBoolean, SearchText } from './common';
 import { CustomerKind } from './customers';
 import { DeviceType } from './devices';
+import { SearchProductResult } from './inventory';
 import { StatusRef } from './ticket-statuses';
 
 /**
@@ -68,11 +69,18 @@ export const GlobalSearchResponse = z.object({
   tickets: z.array(SearchTicketResult),
   customers: z.array(SearchCustomerResult),
   devices: z.array(SearchDeviceResult),
+  /**
+   * Sprint 4 BC2.1 (`inventory.view`): exact barcode/SKU hits first (`isExactMatch`), then fuzzy name/SKU matches,
+   * shown below tickets and customers. Absent until the API fills it, and without `inventory.view`.
+   */
+  products: z.array(SearchProductResult).optional(),
   /** Where Enter jumps for an exact ticket number / full IMEI / full serial; null otherwise. */
   exactMatch: z
     .discriminatedUnion('kind', [
       z.object({ kind: z.literal('ticket'), ticketId: z.string() }),
       z.object({ kind: z.literal('device'), deviceId: z.string(), customerId: z.string(), ticketId: z.string().nullable() }),
+      /** Sprint 4: an exact product barcode/SKU (after ticket number, C25). */
+      z.object({ kind: z.literal('product'), productId: z.string() }),
     ])
     .nullable(),
 });

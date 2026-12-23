@@ -73,8 +73,27 @@ export const Shop = z.object({
   pricesIncludeTax: z.boolean(),
   phone: z.string().nullable(),
   createdAt: IsoDateTime,
+  /**
+   * Sprint 4 BK6 (C37): when `pricesIncludeTax` last changed, and the mode prices were entered in BEFORE it
+   * (`pricesEnteredIncludingTax`). Set by PATCH /api/shop/tax-settings, cleared when the mode flips back or on
+   * "Prices are fine". Both null = no notice.
+   */
+  taxModeChangedAt: IsoDateTime.nullable(),
+  pricesEnteredIncludingTax: z.boolean().nullable(),
 });
 export type Shop = z.infer<typeof Shop>;
+
+/**
+ * GET /api/shop/tax-mode-notice · `pricelist.manage` or `inventory.manage` → 200 `TaxModeNotice` (spec G21): the
+ * banner "Prices are not recalculated. 12 services and 40 products were entered excluding tax." Counts = active
+ * services / products with `updatedAt < changedAt`; `null` when no notice is set.
+ * POST /api/shop/tax-mode-notice/dismiss · same permissions → 204; clears both shop fields; audit
+ * `shop.tax_mode_notice_dismissed`.
+ */
+export const TaxModeNotice = z
+  .object({ changedAt: IsoDateTime, enteredIncludingTax: z.boolean(), services: z.number().int().min(0), products: z.number().int().min(0) })
+  .nullable();
+export type TaxModeNotice = z.infer<typeof TaxModeNotice>;
 
 /** Full profile for Settings → General. `phone` is E.164 (display with `formatPhone`). */
 export const ShopProfile = Shop.extend({
@@ -213,7 +232,16 @@ export const MembershipStatus = z.enum(['ACTIVE', 'DEACTIVATED']);
 export type MembershipStatus = z.infer<typeof MembershipStatus>;
 
 /** In `MeResponse.memberships` only ACTIVE memberships are listed (status is always ACTIVE there). */
-export const Membership = z.object({ shopId: z.string(), shopName: z.string(), role: Role, status: MembershipStatus });
+export const Membership = z.object({
+  shopId: z.string(),
+  shopName: z.string(),
+  role: Role,
+  status: MembershipStatus,
+  /** Sprint 4 (LS3.6, G6): the membership id for PATCH /api/me/memberships/:id. */
+  membershipId: z.string(),
+  /** Sprint 4: daily low-stock email for this membership (Owners and Managers only receive it). Default true. */
+  lowStockDigest: z.boolean(),
+});
 export type Membership = z.infer<typeof Membership>;
 
 /**

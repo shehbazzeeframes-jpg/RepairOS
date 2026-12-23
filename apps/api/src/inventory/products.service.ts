@@ -505,6 +505,7 @@ export class ProductsService {
   async setCost(actor: Actor, id: string, input: SetAverageCostInput) {
     if (!hasPermission(actor.role, 'inventory.view_cost')) throw forbidden();
     return this.db(actor).tx(async (tx) => {
+      await lockProductCatalogue(tx, actor.shopId);
       await lockProducts(tx, [id]);
       const shop = await loadShopInfo(tx);
       const p = await tx.product.findFirst({ where: { id } });
@@ -514,6 +515,7 @@ export class ProductsService {
       const cost = input.cost?.amountMinor ?? null;
       if (cost !== p.costMinor) {
         await tx.product.update({ where: { id }, data: { costMinor: cost, version: { increment: 1 } } });
+        await bumpProductCatalogue(tx);
         await writeAudit(tx, { shopId: actor.shopId, actorUserId: actor.userId, action: 'product.cost_changed', entityId: id, before: { costMinor: p.costMinor }, after: { costMinor: cost } });
       }
       return this.detail(tx, actor, id, shop.currency);

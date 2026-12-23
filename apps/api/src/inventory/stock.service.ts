@@ -20,7 +20,7 @@ import {
   type UpdateInventorySettingsInput,
   type UserRef,
 } from '@repairos/contracts';
-import { applyStockMovements, InsufficientStockError, Prisma, type ScopedTx, type StockIntegrityProblem, stockIntegrityCheck, type StockMovement } from '@repairos/db';
+import { applyStockMovements, InsufficientStockError, Prisma, TxRetryError, type ScopedTx, type StockIntegrityProblem, stockIntegrityCheck, type StockMovement } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { changedFields, writeAudit } from '../common/audit';
 import { decodeKeyset, encodeKeyset } from '../common/cursor';
@@ -30,7 +30,7 @@ import { csvDocument } from '../catalog/csv';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockProducts } from '../repair/locks';
 import { loadShopInfo, userRefs } from '../repair/read';
-import { onHandOf } from './inventory-read';
+import { bumpProductCatalogue, lockProductCatalogue, onHandOf } from './inventory-read';
 import { ProductsService } from './products.service';
 import { claimIdempotencyKey, finishIdempotencyKey, rethrowStockRace, turnTrackingOn } from './stock-write';
 
@@ -132,11 +132,25 @@ export class StockService {
     return this.writeResponse(tx, actor, m.productId, prior, []);
   }
 
-  private async lockedProduct(tx: ScopedTx, id: string) {
+  /**
+   * Locks the product (level 4f). An untracked product will have tracking turned on, a catalogue write: the `products`
+   * counter (level 1b) is taken first and bumped (CSV import previews are checked against it). If tracking was switched
+   * off between the unlocked read and the lock, the transaction reruns.
+   */
+  private async lockedProduct(tx: ScopedTx, actor: Actor, id: string) {
+    const before = await tx.product.findFirst({ where: { id }, select: { trackStock: true } });
+    if (!before) throw apiError('PRODUCT_NOT_FOUND');
+    if (!before.trackStock) await lockProductCatalogue(tx, actor.shopId);
     await lockProducts(tx, [id]);
     const p = await tx.product.findFirst({ where: { id }, select: { id: true, name: true, trackStock: true } });
     if (!p) throw apiError('PRODUCT_NOT_FOUND');
+    if (!p.trackStock && before.trackStock) throw new TxRetryError('tracking switched off meanwhile');
     return p;
+  }
+
+  private async trackingOn(tx: ScopedTx, productId: string) {
+    await turnTrackingOn(tx, [productId]);
+    await bumpProductCatalogue(tx);
   }
 
   /** AD1: ADD/REMOVE/SET → ADJUSTMENT (SET as CORRECTION; variance 0 writes nothing). Lock order: key → product → level. */
@@ -144,7 +158,7 @@ export class StockService {
     return this.db(actor).tx(async (tx) => {
       const prior = await claimIdempotencyKey(tx, actor, 'stock.adjust', key);
       if (prior) return this.repeat(tx, actor, prior);
-      const p = await this.lockedProduct(tx, productId);
+      const p = await this.lockedProduct(tx, actor, productId);
       const warnings: StockWarning[] = [];
       const current = (await onHandOf(tx, [productId])).get(productId) ?? 0;
       const quantity = input.mode === 'ADD' ? input.quantity : input.mode === 'REMOVE' ? -input.quantity : input.countedQuantity - current;
@@ -156,7 +170,7 @@ export class StockService {
         throw apiError('ADJUSTMENT_BELOW_ZERO', { available: String(current) }, undefined, { available: current });
       }
       if (!p.trackStock) {
-        await turnTrackingOn(tx, [productId]);
+        await this.trackingOn(tx, productId);
         warnings.push({ code: 'TRACKING_TURNED_ON', productId, name: p.name, onHandAfter: current + quantity });
       }
       let applied;
@@ -207,9 +221,9 @@ export class StockService {
         const s = await tx.supplier.findFirst({ where: { id: input.supplierId }, select: { id: true } });
         if (!s) throw notFound('Supplier not found');
       }
-      const p = await this.lockedProduct(tx, productId);
+      const p = await this.lockedProduct(tx, actor, productId);
       const warnings: StockWarning[] = [];
-      if (!p.trackStock) await turnTrackingOn(tx, [productId]);
+      if (!p.trackStock) await this.trackingOn(tx, productId);
       const cost = hasCost ? input.unitCost!.amountMinor : null;
       const [m] = await applyStockMovements(tx, { shopId: actor.shopId, userId: actor.userId }, [
         { productId, kind: 'MANUAL_RECEIVE', quantity: input.quantity, unitCostMinor: cost, note: input.note ?? null },

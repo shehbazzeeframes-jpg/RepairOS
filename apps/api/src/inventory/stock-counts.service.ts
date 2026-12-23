@@ -20,7 +20,7 @@ import { ApiException, apiError, notFound, validationFailed } from '../common/er
 import { PrismaService } from '../prisma/prisma.service';
 import { lockProducts, lockStockCount, lockStockCountLines } from '../repair/locks';
 import { userRefs } from '../repair/read';
-import { onHandOf } from './inventory-read';
+import { bumpProductCatalogue, lockProductCatalogue, onHandOf } from './inventory-read';
 import { decodeOffset, encodeOffset } from './products.service';
 import { rethrowStockRace } from './stock-write';
 
@@ -234,6 +234,8 @@ export class StockCountsService {
   /** C24: one COUNT per line with counted − expectedAtCount ≠ 0; uncounted lines skipped unless set to 0. */
   async post(actor: Actor, id: string, input: PostData, now = new Date()): Promise<StockCountDetail> {
     return this.db(actor).tx(async (tx) => {
+      // Level 1b first: posting may turn tracking on (a catalogue write, bumps the `products` counter).
+      await lockProductCatalogue(tx, actor.shopId);
       const c = await this.lockedOpen(tx, id);
       if (c.version !== input.version) throw new ApiException(409, 'STALE_RECORD', STALE);
       await lockStockCountLines(tx, id);
@@ -256,7 +258,10 @@ export class StockCountsService {
         varianceUnits += delta;
         moves.push({ productId: l.productId, kind: 'COUNT', quantity: delta, stockCountId: id });
       }
-      if (turnOn.length) await tx.product.updateMany({ where: { id: { in: turnOn } }, data: { trackStock: true } });
+      if (turnOn.length) {
+        await tx.product.updateMany({ where: { id: { in: turnOn } }, data: { trackStock: true } });
+        await bumpProductCatalogue(tx);
+      }
       if (moves.length) await applyStockMovements(tx, { shopId: actor.shopId, userId: actor.userId }, moves).catch(rethrowStockRace);
       await tx.stockCount.update({
         where: { id },

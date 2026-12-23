@@ -226,6 +226,30 @@ describe('categories (PD5)', () => {
   });
 });
 
+describe('catalogue version (products counter, CSV import STALE_RECORD check)', () => {
+  it('every product / category write bumps the shop’s products counter; reads do not', async () => {
+    const version = async () => (await adminDb.shopCounter.findFirst({ where: { shopId: team.owner.shopId, name: 'products' } }))?.value ?? 0;
+    const o = team.owner.agent;
+    let v = await version();
+    const step = async (label: string, fn: () => Promise<unknown>, bumps = true) => {
+      await fn();
+      const now = await version();
+      expect(now, label).toBe(bumps ? v + 1 : v);
+      v = now;
+    };
+    let p = await create({ name: 'Versioned', sku: 'VER-1', price: usd(100), trackStock: false });
+    v = await version();
+    await step('edit', async () => (p = InventoryProductDetail.parse((await o.patch(`/api/products/${p.id}`).send({ version: p.version, name: 'Versioned 2' }).expect(200)).body)));
+    await step('cost', async () => (p = InventoryProductDetail.parse((await o.post(`/api/products/${p.id}/cost`).send({ version: p.version, cost: usd(5), note: 'Invoice' }).expect(200)).body)));
+    await step('tracking on via adjust', () => o.post(`/api/products/${p.id}/adjust`).send({ mode: 'ADD', quantity: 1, reason: 'FOUND' }).expect(200));
+    await step('adjust of a tracked product', () => o.post(`/api/products/${p.id}/adjust`).send({ mode: 'ADD', quantity: 1, reason: 'FOUND' }).expect(200), false);
+    await step('archive', () => o.post(`/api/products/${p.id}/archive`).expect(200));
+    await step('restore', () => o.post(`/api/products/${p.id}/restore`).expect(200));
+    await step('category', () => o.post('/api/product-categories').send({ name: 'Versioned cat' }).expect(201));
+    await step('read', () => o.get(`/api/products/${p.id}`).expect(200), false);
+  });
+});
+
 describe('tenant isolation', () => {
   it('another shop’s product ids are 404 on every product route', async () => {
     const p = await create({ name: 'Mine only', sku: 'ISO-1', price: usd(100) });

@@ -2,12 +2,13 @@ import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common
 import { IDEMPOTENCY_WINDOW_MINUTES, UNMATCHED_INBOUND_RETENTION_DAYS, WEBHOOK_EVENT_RETENTION_DAYS } from '@repairos/contracts';
 import { dueStorageCleanup, finishStorageCleanup, purgeExpiredIdempotencyKeys, sweepUnusedPasscodes } from '@repairos/db';
 import { EMAIL_JOB_OPTIONS, type EmailProvider, type SendEmailJobData } from '@repairos/email';
-import { runSchedulerTick, type SendMessageJob } from '@repairos/notifications';
+import { runLowStockDigests, runSchedulerTick, runStockIntegrityCheck, type SendMessageJob } from '@repairos/notifications';
 import { runStorageCleanup } from '@repairos/storage';
 import { waitUntil } from '@vercel/functions';
 import { CONFIG, type AppConfig } from '../config';
 import { EMAIL_PROVIDER, EmailService } from '../email/email.service';
 import { FileStorageService } from '../files/storage.service';
+import { digestEnqueue, jobsLogger } from '../inventory-io/inventory-jobs';
 import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { JobTransport } from './transport';
@@ -41,9 +42,9 @@ export class JobsService implements OnModuleDestroy {
    * and the job is dropped. `attempt` is 1-based (Vercel: metadata.deliveryCount).
    */
   async runEmail(data: SendEmailJobData, attempt: number): Promise<'sent' | 'failed' | 'retry'> {
-    const { message, track } = data;
+    const { message, track, shopId } = data;
     try {
-      await this.email.send(message, { shopId: track?.shopId ?? null });
+      await this.email.send(message, { shopId: track?.shopId ?? shopId ?? null });
       if (track) await this.emails.markInvite(track, 'SENT');
       return 'sent';
     } catch (err) {
@@ -145,9 +146,21 @@ export class JobsService implements OnModuleDestroy {
       });
       return r.deleted;
     });
+    // Sprint 4 (story §9 LS3, C31/R2): staging has only this daily cron, so it sends the low-stock digest to shops whose
+    // last one is ≥ 20 h old (once per shop-local date; the hourly worker job does the same at 08:00 shop time).
+    await step('lowStockDigest', async () => (await this.runLowStockDigest(now, 'catchup')).sent);
+    await step('stockIntegrityCheck', async () => (await runStockIntegrityCheck({ prisma: db, logger: jobsLogger(this.logger) })).mismatches);
     await step('notifyTick', async () => (await this.runNotifyTick(now)).dispatched);
     this.logger.log(`daily jobs: ${JSON.stringify(out)}`);
     return out;
+  }
+
+  /** Sprint 4 LS3: the low-stock digest over every candidate shop (`catchup` from the daily cron). */
+  runLowStockDigest(now: Date, mode: 'hourly' | 'catchup') {
+    return runLowStockDigests(
+      { prisma: this.prisma.base, appUrl: this.config.appUrl, enqueue: digestEnqueue(this.config, this.transport, this.email), logger: jobsLogger(this.logger) },
+      { now, mode },
+    );
   }
 
   /**

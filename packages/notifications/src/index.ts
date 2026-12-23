@@ -15,3 +15,4 @@ export * from './providers';
 export * from './render';
 export * from './scheduler';
 export * from './dev-activate';
+export * from './inventory-jobs';

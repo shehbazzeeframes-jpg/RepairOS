@@ -54,6 +54,7 @@ import { CUSTOMER_MESSAGING_DATA } from './customers/customer-files.service';
 import { PUBLIC_LINKS, QUOTE_SEND_HOOKS } from './quotes/public-links';
 import { TicketMessagingService } from './notifications/ticket-messaging.service';
 import { WebhooksService } from './notifications/webhooks.service';
+import { INVENTORY_IO_CONTROLLERS, INVENTORY_IO_PROVIDERS } from './inventory-io/inventory-io.controller';
 import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
@@ -84,6 +85,8 @@ export const CONTROLLERS = [
   MessagesController,
   PublicController,
   WebhooksController,
+  // Sprint 4 integrations (labels, product CSV): before Sprint 3 A, whose `GET /products/:id` would take `export.csv`.
+  ...INVENTORY_IO_CONTROLLERS,
   // Sprint 3 A: pricing, lines & quotes, attachments, printing
   ...SPRINT3A_CONTROLLERS,
 ];
@@ -142,6 +145,7 @@ export class AppModule {
         PublicService,
         WebhooksService,
         ...SPRINT3A_PROVIDERS,
+        ...INVENTORY_IO_PROVIDERS,
         // Sprint 3 B implementations of phase A's seams (registered after A's defaults, so these win).
         { provide: PUBLIC_LINKS, useClass: NotificationsPublicLinks },
         { provide: CUSTOMER_MESSAGING_DATA, useClass: NotificationsCustomerMessagingData },

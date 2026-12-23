@@ -2,7 +2,8 @@
  * RepairOS worker: processes the `default` queue (ping), the `email` queue (invites, password resets), the
  * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, scheduled here), the
  * Sprint 3 A `storage-maintenance` queue (daily object-storage clean-up) and the Sprint 3 B `message-scheduler`
- * (outbox consumer + due messages, every 15 s) and `messages` (sending) queues.
+ * (outbox consumer + due messages, every 15 s) and `messages` (sending) queues, and the Sprint 4 `inventory` queue
+ * (hourly low-stock digest, daily stock integrity check).
  */
 import { IDEMPOTENCY_WINDOW_MINUTES } from '@repairos/contracts';
 import {
@@ -17,12 +18,13 @@ import {
 } from '@repairos/db';
 import { createStorageProvider, loadStorageConfig } from '@repairos/storage';
 import { processStorageJob, scheduleStorageJobs, STORAGE_QUEUE } from './storage-jobs';
-import { createEmailProvider, EMAIL_QUEUE, type InviteEmailTracking, type SendEmailJobData } from '@repairos/email';
+import { createEmailProvider, EMAIL_JOB_OPTIONS, EMAIL_QUEUE, type InviteEmailTracking, SEND_EMAIL_JOB, type SendEmailJobData } from '@repairos/email';
 import { Queue, Worker } from 'bullmq';
 import { pino } from 'pino';
 import { loadWorkerConfig } from './config';
 import { processEmailJob } from './email-jobs';
 import { processJob, QUEUE_DEFAULT, redisConnection } from './jobs';
+import { INVENTORY_QUEUE, processInventoryJob, scheduleInventoryJobs } from './inventory-jobs';
 import { MAINTENANCE_QUEUE, processMaintenanceJob, scheduleMaintenance } from './maintenance-jobs';
 import { processSchedulerTick, processSendMessage, scheduleNotificationTicks } from './notification-jobs';
 import { loadMessagingConfig } from '@repairos/messaging';
@@ -32,6 +34,8 @@ import {
   MESSAGE_SCHEDULER_QUEUE,
   MESSAGES_QUEUE,
   NotificationEngine,
+  runLowStockDigests,
+  runStockIntegrityCheck,
   type SendMessageJob,
 } from '@repairos/notifications';
 import { WEBHOOK_EVENT_RETENTION_DAYS, UNMATCHED_INBOUND_RETENTION_DAYS } from '@repairos/contracts';
@@ -117,6 +121,34 @@ async function main() {
     logger.warn('APP_DATABASE_URL is not set: daily maintenance jobs are not scheduled (development/test only)');
   }
 
+  // Sprint 4: hourly low-stock digest (08:00 shop time, once per shop-local date) and the daily stock integrity check.
+  let inventoryQueue: Queue | null = null;
+  let digestEmailQueue: Queue<SendEmailJobData> | null = null;
+  if (prisma) {
+    const db = prisma;
+    const appUrl = loadNotifyConfig().appUrl;
+    const emails = new Queue<SendEmailJobData>(EMAIL_QUEUE, { connection });
+    digestEmailQueue = emails;
+    inventoryQueue = new Queue(INVENTORY_QUEUE, { connection });
+    await scheduleInventoryJobs(inventoryQueue);
+    // The job id dedupes a digest per shop, local date and recipient (a retried run never queues it twice).
+    const enqueue = async (message: SendEmailJobData['message'], meta: { shopId: string; dedupeKey: string }) => {
+      await emails.add(SEND_EMAIL_JOB, { message, shopId: meta.shopId }, { ...EMAIL_JOB_OPTIONS, jobId: meta.dedupeKey });
+    };
+    workers.push(
+      new Worker(
+        INVENTORY_QUEUE,
+        (job) =>
+          processInventoryJob(job, {
+            lowStockDigest: (now) => runLowStockDigests({ prisma: db, appUrl, enqueue, logger }, { now, mode: 'hourly' }),
+            stockIntegrityCheck: () => runStockIntegrityCheck({ prisma: db, logger }),
+            logger,
+          }),
+        { connection, concurrency: 1 },
+      ),
+    );
+  }
+
   // Sprint 3 A: daily object-storage clean-up (expired staged uploads, failed deletes, orphans).
   let storageQueue: Queue | null = null;
   if (prisma) {
@@ -151,6 +183,8 @@ async function main() {
     await messagesQueue?.close();
     await schedulerQueue?.close();
     await storageQueue?.close();
+    await inventoryQueue?.close();
+    await digestEmailQueue?.close();
     await prisma?.$disconnect();
     process.exit(0);
   }

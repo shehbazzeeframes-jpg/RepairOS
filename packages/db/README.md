@@ -352,11 +352,17 @@ part or PO line takes through its FK. Sorted ids in one statement make overlappi
 | Path | Locks |
 |---|---|
 | Ticket part add / qty change / remove | ticket → ticket items → products → levels (helper) |
-| Ticket cancel with "return parts" | statuses → customer → ticket → ticket items → products → levels → device |
+| Ticket cancel with "return parts" | statuses → customer → ticket → device (passcode on close) → products → levels |
+| Ticket reopen (parts taken out again) | statuses → customer → ticket → products → levels |
+| Check-in with part lines | … → device → ticket number → ticket insert/lines → products → levels (one helper call for all lines) |
 | Adjust / manual receive | key → products → levels |
 | PO receipt | key → PO → PO lines → receipt insert → products → levels (helper) |
 | PO create | (supplier `FOR SHARE`) → settings (number, last) |
 | Count post | count → count lines → products → levels |
+
+Implementation note (Sprint 4 API): on every ticket path products and levels are taken **last**, after the device lock
+(cancel) and the device/ticket-number locks (check-in). The earlier draft of the cancel row put products before the
+device; the API never takes a device after a product, so the order above is the one enforced.
 
 Grants: `stock_movements` and `purchase_order_receipts` are SELECT/INSERT only, and a trigger refuses any UPDATE of a
 movement (owner role included); `stock_levels`, `stock_counts`, `suppliers`, `purchase_orders` and

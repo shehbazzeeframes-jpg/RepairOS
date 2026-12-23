@@ -25,7 +25,7 @@ const LEGACY_KEYS = ['deviceType', 'brand', 'model'] as const;
 
 /**
  * Sprint 3 bodies (price list "Parts" editor): `deviceType`/`brand`/`model` (one compatible device) and, on PATCH,
- * `cost`. They are taken out of the body before the Sprint 4 schema validates it (contracts Sprint 3
+ * `cost` (+ required `costNote`, review S4-9: applied like POST /:id/cost). They are taken out of the body before the Sprint 4 schema validates it (contracts Sprint 3
  * `CreateProductInput`/`UpdateProductInput` stay accepted until the web moves to Inventory).
  */
 function splitLegacy(body: unknown, allowCost: boolean): { rest: Record<string, unknown>; legacy: LegacyProductFields } {
@@ -51,6 +51,11 @@ function splitLegacy(body: unknown, allowCost: boolean): { rest: Record<string, 
   if (allowCost && 'cost' in rest) {
     const c = rest.cost;
     delete rest.cost;
+    // Review S4-9: a cost change is a hand correction of the average cost (POST /:id/cost rules): note required.
+    const note = SetAverageCostInput.shape.note.safeParse(rest.costNote);
+    delete rest.costNote;
+    if (!note.success) throw validationFailed(note.error.issues.map((i) => ({ path: ['costNote'], message: rest.costNote === undefined ? 'Add a note for the cost change' : i.message })));
+    legacy.costNote = note.data;
     if (c === null) legacy.cost = null;
     else {
       const parsed = PriceInput.safeParse(c);

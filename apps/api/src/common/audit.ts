@@ -37,6 +37,22 @@ export async function writeAudit(tx: ScopedTx, e: AuditEvent): Promise<void> {
   });
 }
 
+/** Several audit events in one INSERT (bulk writes such as the product CSV import). Same rules as `writeAudit`. */
+export async function writeAudits(tx: ScopedTx, events: readonly AuditEvent[]): Promise<void> {
+  if (events.length === 0) return;
+  await tx.auditLog.createMany({
+    data: events.map((e) => ({
+      shopId: e.shopId,
+      actorUserId: e.actorUserId,
+      action: e.action,
+      entityType: AUDIT_ACTION_META[e.action].entityType,
+      entityId: e.entityId,
+      before: toJson(e.before),
+      after: toJson(e.after),
+    })),
+  });
+}
+
 /** Fields of `after` whose value differs from `before`, as { before, after } holding only those fields. */
 export function changedFields<T extends AuditValues>(before: T, after: Partial<T>): { before: AuditValues; after: AuditValues } | null {
   const b: AuditValues = {};

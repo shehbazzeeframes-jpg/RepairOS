@@ -1,35 +1,27 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   buildSearchText,
-  type CreateProductInput,
   type CreateServiceInput,
-  CreateProductInput as CreateProductSchema,
   CreateServiceInput as CreateServiceSchema,
   hasPermission,
   normaliseModelKey,
-  type Product as ProductDto,
-  type ProductListQuery,
-  type ProductListResponse,
   type Service as ServiceDto,
   type ServiceListQuery,
   type ServiceListResponse,
   type ServiceSuggestionsQuery,
   type TaxClass,
-  UpdateProductInput as UpdateProductSchema,
   UpdateServiceInput as UpdateServiceSchema,
 } from '@repairos/contracts';
 import { Prisma, type ScopedTx, type Service } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { changedFields, isUniqueViolation, writeAudit } from '../common/audit';
-import { ApiException, apiError, forbidden, notFound, validationFailed } from '../common/errors';
+import { ApiException, apiError, notFound, validationFailed } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { loadShopInfo, type ShopInfo } from '../repair/read';
 import {
   bumpPriceList,
   lockPriceList,
   pageOf,
-  productDto,
-  productSearchDto,
   rankDevice,
   rankRows,
   serviceAppliesTo,
@@ -40,9 +32,7 @@ import {
 
 export type CreateServiceData = ReturnType<typeof CreateServiceSchema.parse>;
 export type UpdateServiceData = ReturnType<typeof UpdateServiceSchema.parse>;
-export type CreateProductData = ReturnType<typeof CreateProductSchema.parse>;
-export type UpdateProductData = ReturnType<typeof UpdateProductSchema.parse>;
-export type { CreateProductInput, CreateServiceInput };
+export type { CreateServiceInput };
 
 const STALE = 'This record was changed by someone else. Reload and try again.';
 
@@ -312,141 +302,5 @@ export class CatalogService {
       })
       .catch((e: unknown) => this.mapUniqueViolation(e));
   }
-
-  // ---------- Parts (Product, B11) ----------
-
-  async listProducts(actor: Actor, q: ProductListQuery): Promise<ProductListResponse> {
-    const canViewCost = hasPermission(actor.role, 'inventory.view_cost');
-    return this.db(actor).tx(async (tx) => {
-      const shop = await loadShopInfo(tx);
-      const device = await rankDevice(tx, q.deviceId);
-      const where: Prisma.Sql[] = [Prisma.sql`p."shopId" = ${actor.shopId}`, q.archived ? Prisma.sql`p."archivedAt" IS NOT NULL` : Prisma.sql`p."archivedAt" IS NULL`];
-      where.push(...wordsFilter(Prisma.sql`p."searchText"`, q.q));
-      const rows = await tx.$queryRaw<Parameters<typeof productSearchDto>[0][]>`SELECT p.* FROM "products" p WHERE ${Prisma.join(where, ' AND ')}`;
-      const ranked = rankRows(rows, device, q.q);
-      const page = pageOf(ranked, q.cursor, q.limit);
-      return { items: page.items.map((p) => productSearchDto(p, shop.currency, canViewCost)), nextCursor: page.nextCursor };
-    });
-  }
-
-  async getProduct(actor: Actor, id: string): Promise<ProductDto> {
-    return this.db(actor).tx(async (tx) => {
-      const shop = await loadShopInfo(tx);
-      const p = await tx.product.findFirst({ where: { id } });
-      if (!p) throw notFound();
-      return productDto(p, shop.currency, hasPermission(actor.role, 'inventory.view_cost'));
-    });
-  }
-
-  private async checkSku(tx: ScopedTx, sku: string, exceptId?: string) {
-    const taken = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "products" WHERE lower("sku") = lower(${sku}) AND "id" <> ${exceptId ?? ''} AND "shopId" = app_current_shop_id() LIMIT 1`;
-    if (taken.length) throw apiError('PRODUCT_SKU_TAKEN', { sku });
-  }
-
-  private mapSkuViolation(err: unknown, sku: string | undefined): never {
-    if (isUniqueViolation(err)) throw apiError('PRODUCT_SKU_TAKEN', { sku: sku ?? '' });
-    throw err;
-  }
-
-  async createProduct(actor: Actor, input: CreateProductData): Promise<ProductDto> {
-    const canViewCost = hasPermission(actor.role, 'inventory.view_cost');
-    if (input.cost && !canViewCost) throw new ApiException(403, 'FORBIDDEN', 'You can’t set the cost of a part.', [{ path: ['cost'], message: 'Needs inventory.view_cost' }]);
-    return this.db(actor)
-      .tx(async (tx) => {
-        const shop = await loadShopInfo(tx);
-        this.checkCurrency(shop, 'price', input.price.currency);
-        this.checkCurrency(shop, 'cost', input.cost?.currency);
-        await this.checkSku(tx, input.sku);
-        const p = await tx.product.create({
-          data: {
-            shopId: actor.shopId,
-            kind: 'PART',
-            name: input.name,
-            sku: input.sku,
-            costMinor: input.cost?.amountMinor ?? null,
-            priceMinor: input.price.amountMinor,
-            taxClass: input.taxClass,
-            deviceType: input.deviceType ?? null,
-            brand: input.brand,
-            model: input.model,
-            modelKey: normaliseModelKey(input.model),
-            createdByUserId: actor.userId,
-            searchText: buildSearchText([input.name, input.sku, input.brand, input.model]),
-          },
-        });
-        await writeAudit(tx, {
-          shopId: actor.shopId,
-          actorUserId: actor.userId,
-          action: 'product.created',
-          entityId: p.id,
-          after: { name: p.name, sku: p.sku, priceMinor: p.priceMinor, costMinor: p.costMinor, taxClass: p.taxClass },
-        });
-        return productDto(p, shop.currency, canViewCost);
-      })
-      .catch((e: unknown) => this.mapSkuViolation(e, input.sku));
-  }
-
-  async updateProduct(actor: Actor, id: string, input: UpdateProductData): Promise<ProductDto> {
-    const canViewCost = hasPermission(actor.role, 'inventory.view_cost');
-    if (input.cost !== undefined && !canViewCost) throw new ApiException(403, 'FORBIDDEN', 'You can’t set the cost of a part.', [{ path: ['cost'], message: 'Needs inventory.view_cost' }]);
-    return this.db(actor)
-      .tx(async (tx) => {
-        const shop = await loadShopInfo(tx);
-        const p = await tx.product.findFirst({ where: { id } });
-        if (!p) throw notFound();
-        if (p.archivedAt) throw apiError('PRODUCT_ARCHIVED');
-        if (p.version !== input.version) throw new ApiException(409, 'STALE_RECORD', STALE);
-        this.checkCurrency(shop, 'price', input.price?.currency);
-        this.checkCurrency(shop, 'cost', input.cost?.currency ?? undefined);
-        if (input.sku && input.sku.toLowerCase() !== p.sku.toLowerCase()) await this.checkSku(tx, input.sku, id);
-        const next = {
-          name: input.name ?? p.name,
-          sku: input.sku ?? p.sku,
-          priceMinor: input.price?.amountMinor ?? p.priceMinor,
-          costMinor: input.cost === undefined ? p.costMinor : (input.cost?.amountMinor ?? null),
-          taxClass: input.taxClass ?? p.taxClass,
-          deviceType: input.deviceType === undefined ? p.deviceType : input.deviceType,
-          brand: input.brand === undefined ? p.brand : input.brand,
-          model: input.model === undefined ? p.model : input.model,
-        };
-        if (next.model && (!next.deviceType || !next.brand)) throw validationFailed([{ path: ['model'], message: 'Choose a device type and brand for a model' }]);
-        const updated = await tx.product.updateMany({
-          where: { id, version: input.version },
-          data: { ...next, modelKey: normaliseModelKey(next.model), version: { increment: 1 }, searchText: buildSearchText([next.name, next.sku, next.brand, next.model]) },
-        });
-        if (updated.count !== 1) throw new ApiException(409, 'STALE_RECORD', STALE);
-        const keys = ['name', 'sku', 'priceMinor', 'costMinor', 'taxClass'] as const;
-        const pick = (r: Record<string, unknown>) => Object.fromEntries(keys.map((k) => [k, r[k] ?? null]));
-        const diff = changedFields(pick(p as unknown as Record<string, unknown>), pick(next));
-        if (diff) await writeAudit(tx, { shopId: actor.shopId, actorUserId: actor.userId, action: 'product.updated', entityId: id, ...diff });
-        return productDto((await tx.product.findFirst({ where: { id } }))!, shop.currency, canViewCost);
-      })
-      .catch((e: unknown) => this.mapSkuViolation(e, input.sku));
-  }
-
-  async setProductArchived(actor: Actor, id: string, archived: boolean, now = new Date()): Promise<ProductDto> {
-    return this.db(actor).tx(async (tx) => {
-      const shop = await loadShopInfo(tx);
-      const p = await tx.product.findFirst({ where: { id } });
-      if (!p) throw notFound();
-      if ((p.archivedAt !== null) !== archived) {
-        await tx.product.update({ where: { id }, data: { archivedAt: archived ? now : null, version: { increment: 1 } } });
-        await writeAudit(tx, {
-          shopId: actor.shopId,
-          actorUserId: actor.userId,
-          action: archived ? 'product.archived' : 'product.restored',
-          entityId: id,
-          before: { archivedAt: p.archivedAt?.toISOString() ?? null },
-          after: { archivedAt: archived ? now.toISOString() : null },
-        });
-      }
-      return productDto((await tx.product.findFirst({ where: { id } }))!, shop.currency, hasPermission(actor.role, 'inventory.view_cost'));
-    });
-  }
-
-  /** 403 helper for routes whose extra permission depends on the body. */
-  static requireCostPermission(actor: Actor): void {
-    if (!hasPermission(actor.role, 'inventory.view_cost')) throw forbidden();
-  }
+  // Sprint 4 review S4-8: the Sprint 3 product list/get/create/update/archive moved to inventory/products.service.ts.
 }

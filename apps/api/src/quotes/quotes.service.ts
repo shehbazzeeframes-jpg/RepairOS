@@ -48,7 +48,7 @@ import {
   stripUndef,
 } from './lines';
 import { PUBLIC_LINKS, type PublicLinkProvider, QUOTE_SEND_HOOKS, type QuoteSendHooks, fallbackApprovalUrl } from './public-links';
-import { applyTicketStock, preventNegativeStock } from '../inventory/ticket-stock';
+import { applyTicketStock, preventNegativeStock, requireUseParts } from '../inventory/ticket-stock';
 import { lineViewer, quoteSummary, revisionDtos, snapshotLine, ticketItems, totalsOf } from './quote-read';
 
 export type AddItemData = ReturnType<typeof import('@repairos/contracts').AddTicketItemInput.parse>;
@@ -286,6 +286,7 @@ export class QuotesService {
   ): Promise<{ stockedQuantity: number; delta: number; notReturned: boolean; warnings: StockWarning[] }> {
     const none = { stockedQuantity: item.stockedQuantity, delta: 0, notReturned: false, warnings: [] };
     if (!item.productId || item.stockState !== 'CONSUMED' || quantity === item.quantity) return none;
+    requireUseParts(actor);
     const ctx = { shopId: actor.shopId, userId: actor.userId, ticketId: t.id };
     const names = new Map([[item.productId, item.description]]);
     if (quantity > item.quantity) {
@@ -295,7 +296,9 @@ export class QuotesService {
       const { warnings } = await applyTicketStock(tx, { ...ctx, preventNegative: await preventNegativeStock(tx), allowUntracked: false }, [{ itemId: item.id, productId: item.productId, quantity: -more }], names);
       return { stockedQuantity: item.stockedQuantity + more, delta: -more, notReturned: false, warnings };
     }
-    const back = Math.min(item.quantity - quantity, item.stockedQuantity);
+    // Review S4-1: return only what the line holds beyond the new quantity. A line whose increase did not take stock
+    // (tracking off by then) holds fewer units than its quantity; those units were never taken, so they never return.
+    const back = Math.max(0, item.stockedQuantity - quantity);
     if (back <= 0) return none;
     if (!returnToStock) return { stockedQuantity: item.stockedQuantity - back, delta: 0, notReturned: true, warnings: [] };
     await applyTicketStock(tx, { ...ctx, preventNegative: false, allowUntracked: true }, [{ itemId: item.id, productId: item.productId, quantity: back }], names);
@@ -322,6 +325,7 @@ export class QuotesService {
       if (strays.length) throw validationFailed([{ path: ['returnLineIds'], message: 'Only lines being removed can be returned to stock' }]);
       const holds = (r: TicketItem) => !!r.productId && r.stockState === 'CONSUMED' && r.stockedQuantity > 0;
       const returns = (r: TicketItem) => (stockChoice.returnLineIds ? stockChoice.returnLineIds.includes(r.id) : stockChoice.returnToStock);
+      if (removed.some(holds)) requireUseParts(actor);
       const back = removed.filter((r) => holds(r) && returns(r));
       await tx.ticketItem.deleteMany({ where: { id: { in: removed.map((r) => r.id) } } });
       if (back.length) {

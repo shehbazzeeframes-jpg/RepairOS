@@ -8,10 +8,7 @@
  *   them) or FOR NO KEY UPDATE (tracking / preferred supplier / stock helper) → 4g stock_levels (helper) → 6b
  *   shop_inventory_settings (PO number, last).
  */
-import { IDEMPOTENCY_WINDOW_MINUTES } from '@repairos/contracts';
 import type { ScopedTx } from '@repairos/db';
-import type { Actor } from '../auth/auth-context';
-import { apiError, validationFailed } from '../common/errors';
 
 const sortedIds = (ids: Iterable<string | null | undefined>): string[] =>
   [...new Set([...ids].filter((x): x is string => typeof x === 'string' && x.length > 0))].sort();
@@ -55,36 +52,5 @@ export async function shareProducts(tx: ScopedTx, productIds: Iterable<string>):
     ORDER BY "id" COLLATE "C" FOR SHARE`;
 }
 
-export type StockKeyScope = 'po.receipt' | 'po.from_low_stock';
-
-/** Idempotency-Key header: 8–128 URL-safe characters (a UUID per dialog, C26). */
-const KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
-
-export function checkIdempotencyKey(key: string | undefined): string | undefined {
-  if (key === undefined || key === '') return undefined;
-  if (!KEY_PATTERN.test(key)) throw validationFailed([{ path: ['Idempotency-Key'], message: 'Use a UUID' }]);
-  return key;
-}
-
-/**
- * Level 0b, the FIRST statement of the write: claims (shop, user, scope, key). A concurrent request with the same key
- * waits on the unique index, then sees the committed row. Returns the earlier `resultId` for a repeat, or null when
- * this request owns the key (set it with `finishIdempotencyKey` before commit). A row older than the window is
- * replaced (Sprint 2 rule).
- */
-export async function claimIdempotencyKey(tx: ScopedTx, actor: Actor, scope: StockKeyScope, key: string, now = new Date()): Promise<string | null> {
-  const windowStart = new Date(now.getTime() - IDEMPOTENCY_WINDOW_MINUTES * 60_000);
-  await tx.stockIdempotencyKey.deleteMany({ where: { userId: actor.userId, scope, key, createdAt: { lt: windowStart } } });
-  const inserted = await tx.$queryRaw<{ id: string }[]>`
-    INSERT INTO "stock_idempotency_keys" ("id", "shopId", "userId", "scope", "key")
-    VALUES (gen_random_uuid()::text, ${actor.shopId}, ${actor.userId}, ${scope}, ${key})
-    ON CONFLICT ("shopId", "userId", "scope", "key") DO NOTHING RETURNING "id"`;
-  if (inserted.length > 0) return null;
-  const prior = await tx.stockIdempotencyKey.findFirst({ where: { userId: actor.userId, scope, key } });
-  if (!prior?.resultId) throw apiError('CONFLICT', undefined, 'This request is already being processed.');
-  return prior.resultId;
-}
-
-export async function finishIdempotencyKey(tx: ScopedTx, actor: Actor, scope: StockKeyScope, key: string, resultId: string): Promise<void> {
-  await tx.stockIdempotencyKey.updateMany({ where: { userId: actor.userId, scope, key }, data: { resultId } });
-}
+// Review S4-8: the Idempotency-Key check/claim is shared with inventory writes (one pattern, one expiry window).
+export { checkIdempotencyKey, claimIdempotencyKey, finishIdempotencyKey, type StockKeyScope } from '../inventory/stock-write';

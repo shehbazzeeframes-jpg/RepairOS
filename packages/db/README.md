@@ -359,6 +359,18 @@ part or PO line takes through its FK. Sorted ids in one statement make overlappi
 | PO receipt | key → PO → PO lines → receipt insert → products → levels (helper) |
 | PO create | (supplier `FOR SHARE`) → settings (number, last) |
 | Count post | count → count lines → products → levels |
+| Product archive (review S4-5) | `products` counter (1b) → the product (4f, `lockProducts`) → open-PO check. A PO line add holds the product `FOR SHARE`, so the archive either sees its line or the add sees the archive |
+| Product CSV import commit (review S4-2/S4-3) | `products` counter (1b) → every Update row's product in ONE sorted statement (4f) → inserts (suppliers, categories, products, models) → one `UPDATE … FROM (VALUES …)` per 500 rows → levels (helper) → SKU counter (6b). At most one retry |
+
+Review S4-6: PO receipts (tracking on), "Create POs from low stock" (`makePreferred`) and receipts' average cost change
+products without the `products` counter (taking it there would put 1b after 4d). Instead the CSV commit re-reads, under
+its 4f lock, the fields each Update row writes (`track_stock`, `supplier`, `cost`, and `active=no` vs open PO lines)
+and fails just those rows (they land in the error CSV) when they moved since the preview.
+
+Review S4-8: the on-order / "covered by PO" rule is `poCoverageByProduct` (`src/po-coverage.ts`; open = DRAFT,
+ORDERED, PARTIALLY_RECEIVED, a closed-short PO is RECEIVED), used by the API (via `purchasing/po-read.ts`) and the
+low-stock digest. On-hand everywhere is the primary location's level. `app_stock_integrity_check(p_shop_id)` is forced
+to `app_current_shop_id()` when a tenant context is set (migration `20261224090000_stock_integrity_tenant_scope`).
 
 Implementation note (Sprint 4 API): on every ticket path products and levels are taken **last**, after the device lock
 (cancel) and the device/ticket-number locks (check-in). The earlier draft of the cancel row put products before the

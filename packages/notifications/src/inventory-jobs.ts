@@ -20,7 +20,7 @@ import {
   isLowStock,
   lowStockDigestHash,
 } from '@repairos/contracts';
-import { lowStockDigestShopIds, type PrismaClient, type ScopedTx, stockIntegrityCheck, tenantDb } from '@repairos/db';
+import { lowStockDigestShopIds, poCoverageByProduct, type PrismaClient, type ScopedTx, stockIntegrityCheck, tenantDb } from '@repairos/db';
 import { type EmailMessage, lowStockDigestEmail, type LowStockDigestRow } from '@repairos/email';
 
 export interface InventoryJobsLogger {
@@ -77,28 +77,27 @@ export function digestDateText(now: Date, locale: string, timeZone: string): str
 
 /**
  * The shop's low list (LS3 sections): tracked, active, and negative or at/below the reorder point. No cost columns are
- * read. On order = open PO quantities (DRAFT/ORDERED/PARTIALLY_RECEIVED, not closed short). Sorted: negative first
- * (most negative first), then low by name.
+ * read. On-hand is the primary location's level and on order is the shared rule (`poCoverageByProduct`, open POs),
+ * the same numbers the Inventory low-stock list shows (review S4-8). Sorted: negative first (most negative first), then
+ * low by name.
  */
 export async function lowStockRows(tx: ScopedTx, shopId: string): Promise<{ negative: LowRow[]; low: LowRow[] }> {
-  const rows = await tx.$queryRaw<{ productId: string; name: string; sku: string; reorderPoint: number | null; onHand: number; onOrder: number; supplierName: string | null }[]>`
+  const found = await tx.$queryRaw<{ productId: string; name: string; sku: string; reorderPoint: number | null; onHand: number; supplierName: string | null }[]>`
     SELECT p."id" AS "productId", p."name", p."sku", p."reorderPoint",
            COALESCE(l."onHand", 0)::int AS "onHand",
-           COALESCE(o."onOrder", 0)::int AS "onOrder",
            s."name" AS "supplierName"
       FROM "products" p
-      LEFT JOIN (SELECT "productId", sum("onHand") AS "onHand" FROM "stock_levels" WHERE "shopId" = ${shopId} GROUP BY 1) l
-             ON l."productId" = p."id"
-      LEFT JOIN (
-        SELECT pl."productId", sum(GREATEST(pl."qtyOrdered" - pl."qtyReceived", 0)) AS "onOrder"
-          FROM "purchase_order_lines" pl
-          JOIN "purchase_orders" po ON po."id" = pl."purchaseOrderId" AND po."shopId" = pl."shopId"
-         WHERE pl."shopId" = ${shopId} AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND NOT po."closedShort"
-         GROUP BY 1
-      ) o ON o."productId" = p."id"
+      LEFT JOIN "stock_levels" l
+             ON l."shopId" = p."shopId" AND l."productId" = p."id"
+            AND l."locationId" = (SELECT "id" FROM "locations" WHERE "shopId" = p."shopId" AND "isPrimary" ORDER BY "createdAt" LIMIT 1)
       LEFT JOIN "suppliers" s ON s."shopId" = p."shopId" AND s."id" = p."preferredSupplierId"
      WHERE p."shopId" = ${shopId} AND p."trackStock" AND p."archivedAt" IS NULL
        AND (COALESCE(l."onHand", 0) < 0 OR (p."reorderPoint" IS NOT NULL AND COALESCE(l."onHand", 0) <= p."reorderPoint"))`;
+  const coverage = await poCoverageByProduct(
+    tx,
+    found.map((r) => r.productId),
+  );
+  const rows = found.map((r) => ({ ...r, onOrder: coverage.get(r.productId)?.onOrder ?? 0 }));
   const low: LowRow[] = [];
   const negative: LowRow[] = [];
   const byName = (a: LowRow, b: LowRow) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.sku.localeCompare(b.sku);

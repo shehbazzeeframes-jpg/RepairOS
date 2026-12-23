@@ -13,7 +13,7 @@ import type { ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { PrismaService } from '../prisma/prisma.service';
 import { loadShopInfo } from '../repair/read';
-import { firstOpenPoByProduct, onOrderByProduct } from './po-read';
+import { poCoverageByProduct } from './po-read';
 
 interface StockRow {
   id: string;
@@ -78,9 +78,8 @@ export class LowStockService {
       const rows = (await this.lowRows(tx)).filter((r) => isLowStock({ trackStock: true, onHand: r.onHand, reorderPoint: r.reorderPoint }));
       const ids = rows.map((r) => r.id);
       const supplierIds = [...new Set(rows.map((r) => r.preferredSupplierId).filter((x): x is string => !!x))];
-      const [onOrder, firstPo, suppliers, drafts] = await Promise.all([
-        onOrderByProduct(tx, ids),
-        firstOpenPoByProduct(tx, ids),
+      const [coverage, suppliers, drafts] = await Promise.all([
+        poCoverageByProduct(tx, ids),
         supplierIds.length ? tx.supplier.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true, archivedAt: true } }) : Promise.resolve([]),
         canManage && supplierIds.length
           ? tx.$queryRaw<{ supplierId: string; id: string; number: number }[]>`
@@ -94,9 +93,9 @@ export class LowStockService {
 
       const groups = new Map<string | null, LowStockItem[]>();
       for (const r of rows) {
-        const oo = onOrder.get(r.id) ?? 0;
+        const oo = coverage.get(r.id)?.onOrder ?? 0;
         const s = suggestReorderQty({ onHand: r.onHand, onOrder: oo, reorderPoint: r.reorderPoint, reorderQty: r.reorderQty });
-        const cover = s.covered ? (firstPo.get(r.id) ?? null) : null;
+        const cover = s.covered ? (coverage.get(r.id)?.firstOpenPo ?? null) : null;
         const supplier = r.preferredSupplierId ? (supplierById.get(r.preferredSupplierId) ?? null) : null;
         const item: LowStockItem = {
           productId: r.id,
@@ -109,7 +108,7 @@ export class LowStockService {
           suggestedQty: s.quantity,
           covered: s.covered,
           coveredByPoId: cover?.id ?? null,
-          coveredByPoNumber: cover?.numberLabel ?? null,
+          coveredByPoNumber: cover ? formatPoNumber(cover.number) : null,
           preferredSupplier: supplier,
         };
         const key = supplier?.id ?? null;

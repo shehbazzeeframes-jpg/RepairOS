@@ -111,6 +111,14 @@ export class StockProductError extends Error {
 }
 export class InvalidStockMoveError extends Error {
   override name = 'InvalidStockMoveError';
+  constructor(
+    message: string,
+    /** `overflow`: the move is valid but on-hand would leave ±MAX_STOCK_QUANTITY_DB (a user error, API 400). */
+    readonly reason: 'invalid' | 'overflow' = 'invalid',
+    readonly productId: string | null = null,
+  ) {
+    super(message);
+  }
 }
 /** `preventNegative` refused the moves; nothing was written. Map to 409 INSUFFICIENT_STOCK / ADJUSTMENT_BELOW_ZERO. */
 export class InsufficientStockError extends Error {
@@ -198,7 +206,7 @@ export async function applyStockMovements(tx: RawSqlTx, opts: ApplyStockOptions,
   for (const m of moves) {
     const before = onHand.get(m.productId) ?? 0;
     const after = before + m.quantity;
-    if (Math.abs(after) > MAX_STOCK_QUANTITY_DB) throw new InvalidStockMoveError(`On-hand for ${m.productId} would be ${after}`);
+    if (Math.abs(after) > MAX_STOCK_QUANTITY_DB) throw new InvalidStockMoveError(`On-hand for ${m.productId} would be ${after}`, 'overflow', m.productId);
     if (opts.preventNegative && m.quantity < 0 && after < 0) shortIds.add(m.productId);
     const avgBefore = avg.get(m.productId) ?? null;
     let avgAfter = avgBefore;

@@ -26,7 +26,7 @@ import type { ScopedTx, Ticket, TicketItem } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { ApiException, apiError, notFound, validationFailed } from '../common/errors';
-import { applyTicketStock, preventNegativeStock, type TicketStockMove } from '../inventory/ticket-stock';
+import { applyTicketStock, preventNegativeStock, requireUseParts, type TicketStockMove } from '../inventory/ticket-stock';
 
 export type ParsedSource = ReturnType<typeof import('@repairos/contracts').TicketItemSource.parse>;
 type ParsedDiscount = { amountMinor?: number; percentBp?: number; reason: { code: PriceChangeReason; note: string | null } };
@@ -296,6 +296,7 @@ export async function addLines(
 export async function applyLineStock(tx: ScopedTx, ctx: LineContext, results: readonly AddResult[]): Promise<StockWarning[]> {
   const moves = results.flatMap((r) => r.stockMoves);
   if (moves.length === 0) return [];
+  requireUseParts(ctx.actor);
   const names = new Map(results.flatMap((r) => [...r.productNames]));
   const { warnings } = await applyTicketStock(
     tx,

@@ -29,6 +29,7 @@ import {
 } from '@repairos/contracts';
 import { Prisma, type Product, type ScopedTx } from '@repairos/db';
 import type { RankDevice } from '../catalog/catalog-read';
+import { poCoverageByProduct } from '../purchasing/po-read';
 
 const iso = (d: Date) => d.toISOString();
 const isoOrNull = (d: Date | null) => (d ? d.toISOString() : null);
@@ -45,8 +46,17 @@ export async function lockProductCatalogue(tx: ScopedTx, shopId: string): Promis
   return Number(rows[0]!.value);
 }
 
-export async function bumpProductCatalogue(tx: ScopedTx): Promise<void> {
-  await tx.$executeRaw`UPDATE "shop_counters" SET "value" = "value" + 1 WHERE "name" = ${PRODUCTS_COUNTER} AND "shopId" = app_current_shop_id()`;
+/** Bumps the `products` counter (held since `lockProductCatalogue`); returns the new catalogue version. */
+export async function bumpProductCatalogue(tx: ScopedTx): Promise<number> {
+  const rows = await tx.$queryRaw<{ value: number }[]>`
+    UPDATE "shop_counters" SET "value" = "value" + 1 WHERE "name" = ${PRODUCTS_COUNTER} AND "shopId" = app_current_shop_id() RETURNING "value"`;
+  return Number(rows[0]?.value ?? 0);
+}
+
+/** The catalogue version without a lock (CSV import previews are computed against it). */
+export async function productCatalogueVersion(tx: ScopedTx): Promise<number> {
+  const row = await tx.shopCounter.findFirst({ where: { name: PRODUCTS_COUNTER }, select: { value: true } });
+  return row?.value ?? 0;
 }
 
 /** A compatible-model row as stored (brand may be null only for a migrated Sprint 3 "any brand" part). */
@@ -90,33 +100,6 @@ export async function onHandOf(tx: ScopedTx, productIds: readonly string[]): Pro
       JOIN "locations" loc ON loc."id" = l."locationId" AND loc."shopId" = l."shopId" AND loc."isPrimary"
      WHERE l."shopId" = app_current_shop_id() AND l."productId" = ANY(${[...productIds]}::text[])`;
   return new Map(rows.map((r) => [r.productId, Number(r.onHand)]));
-}
-
-/** Σ open quantities on DRAFT/ORDERED/PARTIALLY_RECEIVED POs and the oldest such PO with an unreceived line. */
-/**
- * On order and the oldest open PO per product (LS1.3 "Covered by PO-0007"). Same logic as the purchasing module's
- * `onOrderByProduct` / `firstOpenPoByProduct` (po-read.ts, other branch); to be deduplicated on merge.
- */
-export async function poCoverageByProduct(tx: ScopedTx, productIds: readonly string[]): Promise<Map<string, { onOrder: number; firstOpenPo: { id: string; number: number } | null }>> {
-  if (productIds.length === 0) return new Map();
-  const ids = [...productIds];
-  const [sums, firsts] = await Promise.all([
-    tx.$queryRaw<{ productId: string; onOrder: bigint }[]>`
-      SELECT l."productId", sum(GREATEST(l."qtyOrdered" - l."qtyReceived", 0))::bigint AS "onOrder"
-        FROM "purchase_order_lines" l JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
-       WHERE l."shopId" = app_current_shop_id() AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND l."productId" = ANY(${ids}::text[])
-       GROUP BY l."productId"`,
-    tx.$queryRaw<{ productId: string; id: string; number: number }[]>`
-      SELECT DISTINCT ON (l."productId") l."productId", po."id", po."number"
-        FROM "purchase_order_lines" l JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
-       WHERE l."shopId" = app_current_shop_id() AND l."productId" = ANY(${ids}::text[])
-         AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND l."qtyOrdered" > l."qtyReceived"
-       ORDER BY l."productId", po."createdAt", po."id"`,
-  ]);
-  const firstBy = new Map(firsts.map((r) => [r.productId, { id: r.id, number: Number(r.number) }]));
-  const out = new Map<string, { onOrder: number; firstOpenPo: { id: string; number: number } | null }>();
-  for (const r of sums) out.set(r.productId, { onOrder: Number(r.onOrder), firstOpenPo: firstBy.get(r.productId) ?? null });
-  return out;
 }
 
 async function lastMovementOf(tx: ScopedTx, productIds: readonly string[]): Promise<Map<string, Date>> {

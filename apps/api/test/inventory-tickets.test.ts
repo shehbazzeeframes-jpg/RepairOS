@@ -4,7 +4,7 @@
  * 20 parallel adds), STOCK_NEGATIVE warnings, cost snapshot and margin only for cost roles, timeline stock deltas.
  */
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { InventoryProductDetail, TicketDetail, TicketItemsResponse, TimelineResponse } from '@repairos/contracts';
+import { hasPermission, InventoryProductDetail, type Permission, ROLE_PERMISSIONS, TicketDetail, TicketItemsResponse, TimelineResponse } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp } from './helpers';
@@ -217,5 +217,84 @@ describe('cost snapshot and margin (TP4) only for cost roles', () => {
     const t = await checkInNew(team.frontDesk.agent, { extra: { items: [{ item: { kind: 'PART', productId: p.id }, quantity: 2 }] } });
     const u = (await team.tech.agent.get(`/api/products/${p.id}/tickets`).expect(200)).body;
     expect(u.items).toEqual([expect.objectContaining({ ticket: expect.objectContaining({ id: t.id, closed: false }), netQuantity: 2 })]);
+  });
+});
+
+describe('review S4-1: a line that grew while its product was untracked', () => {
+  async function untrack(productId: string) {
+    const v = (await adminDb.product.findUniqueOrThrow({ where: { id: productId } })).version;
+    await team.owner.agent.patch(`/api/products/${productId}`).send({ version: v, trackStock: false }).expect(200);
+  }
+  const patchQty = (ticketId: string, itemId: string, itemsVersion: number, body: Record<string, unknown>) =>
+    team.tech.agent.patch(`/api/tickets/${ticketId}/items/${itemId}`).send({ itemsVersion, ...body }).expect(200);
+
+  it('decreasing returns only units the line took beyond the new quantity (return and write-off)', async () => {
+    for (const returnToStock of [true, false]) {
+      const p = await part({ openingStock: 5 });
+      const t = await checkInNew(team.frontDesk.agent);
+      const r = TicketItemsResponse.parse(await added(t.id, { item: { kind: 'PART', productId: p.id }, quantity: 1 }));
+      const line = r.items[0]!;
+      expect(await onHand(p.id)).toBe(4);
+      await untrack(p.id);
+      // Tracking off: the increase takes nothing, so the line still holds 1 unit for 3.
+      const up = TicketItemsResponse.parse((await patchQty(t.id, line.id, (await items(team.tech.agent, t.id)).itemsVersion, { quantity: 3 })).body);
+      expect(up.items[0]!.stock.stockedQuantity).toBe(1);
+      expect(await onHand(p.id)).toBe(4);
+      // 3 → 1: the line still uses the one unit it took; nothing goes back (or is written off).
+      const down = TicketItemsResponse.parse((await patchQty(t.id, line.id, up.itemsVersion, { quantity: 1, returnToStock })).body);
+      expect(down.items[0]!.stock.stockedQuantity).toBe(1);
+      expect(await onHand(p.id)).toBe(4);
+      const tl = TimelineResponse.parse((await team.tech.agent.get(`/api/tickets/${t.id}/timeline`).expect(200)).body);
+      const last = tl.items.filter((e) => e.type === 'item_changed').map((e) => (e as { data: { stockDelta?: number; stockNotReturned?: boolean } }).data);
+      expect(last.some((d) => d.stockDelta !== undefined || d.stockNotReturned)).toBe(false);
+      await ledgerMatches(p.id);
+    }
+  });
+});
+
+describe('review S4-7: inventory.use_parts is enforced on ticket writes that move stock', () => {
+  /** Temporarily takes `inventory.use_parts` away from FD and T (no fixed role lacks it today; the matrix is code). */
+  async function withoutUseParts<T>(fn: () => Promise<T>): Promise<T> {
+    const lists = [ROLE_PERMISSIONS.FRONT_DESK, ROLE_PERMISSIONS.TECHNICIAN] as Permission[][];
+    for (const l of lists) l.splice(l.indexOf('inventory.use_parts'), 1);
+    try {
+      expect(hasPermission('TECHNICIAN', 'inventory.use_parts')).toBe(false);
+      return await fn();
+    } finally {
+      for (const l of lists) l.push('inventory.use_parts');
+    }
+  }
+
+  it('role × stock action matrix: 403 without the key, allowed with it; writes that move no stock stay allowed', async () => {
+    const tracked = await part({ openingStock: 50 });
+    const untracked = await part({ trackStock: false });
+    for (const m of [team.frontDesk, team.tech]) {
+      const t = await checkInNew(team.frontDesk.agent);
+      const r = TicketItemsResponse.parse(await added(t.id, { item: { kind: 'PART', productId: tracked.id } }));
+      const consumed = r.items[0]!;
+      const before = await onHand(tracked.id);
+      await withoutUseParts(async () => {
+        const v = (await items(m.agent, t.id)).itemsVersion;
+        // add a tracked part / change quantity / remove a consumed line → 403, nothing moves
+        expect((await add(t.id, { item: { kind: 'PART', productId: tracked.id } }, m.agent)).status).toBe(403);
+        await m.agent.patch(`/api/tickets/${t.id}/items/${consumed.id}`).send({ itemsVersion: v, quantity: 2 }).expect(403);
+        await m.agent.delete(`/api/tickets/${t.id}/items/${consumed.id}`).send({ itemsVersion: v }).expect(403);
+        await m.agent.delete(`/api/tickets/${t.id}/items/${consumed.id}`).send({ itemsVersion: v, returnToStock: false }).expect(403);
+        // check-in with a tracked part → 403 (FD only: technicians cannot check in)
+        if (m === team.frontDesk) await expect(checkInNew(m.agent, { extra: { items: [{ item: { kind: 'PART', productId: tracked.id } }] } })).rejects.toThrow(/403/);
+        expect(await onHand(tracked.id)).toBe(before);
+        // untracked parts and price edits of a consumed line move nothing: allowed
+        expect((await add(t.id, { item: { kind: 'PART', productId: untracked.id } }, m.agent)).status).toBe(201);
+        const v2 = (await items(m.agent, t.id)).itemsVersion;
+        await m.agent.patch(`/api/tickets/${t.id}/items/${consumed.id}`).send({ itemsVersion: v2, description: 'Renamed part' }).expect(200);
+      });
+      // With the key (the real matrix: O, M, FD, T all have it) the same writes go through.
+      const v = (await items(m.agent, t.id)).itemsVersion;
+      const up = TicketItemsResponse.parse((await m.agent.patch(`/api/tickets/${t.id}/items/${consumed.id}`).send({ itemsVersion: v, quantity: 2 }).expect(200)).body);
+      await m.agent.delete(`/api/tickets/${t.id}/items/${consumed.id}`).send({ itemsVersion: up.itemsVersion }).expect(200);
+      expect(await onHand(tracked.id)).toBe(before + 1);
+      await ledgerMatches(tracked.id);
+    }
+    for (const role of ['OWNER', 'MANAGER', 'FRONT_DESK', 'TECHNICIAN'] as const) expect(hasPermission(role, 'inventory.use_parts')).toBe(true);
   });
 });

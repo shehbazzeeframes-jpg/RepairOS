@@ -25,6 +25,7 @@ import { changedFields, isUniqueViolation, writeAudit } from '../common/audit';
 import { ApiException, apiError, forbidden, notFound, validationFailed } from '../common/errors';
 import { pageOf, rankDevice, wordsFilter } from '../catalog/catalog-read';
 import { PrismaService } from '../prisma/prisma.service';
+import { poCoverageByProduct } from '../purchasing/po-read';
 import { lockProducts } from '../repair/locks';
 import { loadShopInfo, type ShopInfo } from '../repair/read';
 import {
@@ -49,8 +50,10 @@ export type UpdateProductData = ReturnType<typeof UpdateSchema.parse>;
 export interface LegacyProductFields {
   /** Sprint 3 single compatible device → compatible model row 0 (`null` = clear; undefined = not sent). */
   compat?: CompatRow | null;
-  /** Sprint 3 PATCH `cost`: a hand correction of the average cost (`product.cost_changed`, no note). */
+  /** Sprint 3 PATCH `cost`: a hand correction of the average cost, applied exactly like `setCost` (review S4-9). */
   cost?: { amountMinor: number; currency: string } | null;
+  /** Required with `cost` (the controller refuses it otherwise); same rules as `SetAverageCostInput.note`. */
+  costNote?: string;
 }
 
 const STALE = 'This record was changed by someone else. Reload and try again.';
@@ -71,7 +74,6 @@ const PRODUCT_AUDIT_FIELDS = [
   'preferredSupplierId',
 ] as const;
 
-const OPEN_PO_STATUSES = Prisma.sql`('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED')`;
 
 /** Products / catalogue (story §1, §5 lookup, spec G7 "Used on tickets"). */
 @Injectable()
@@ -305,6 +307,8 @@ export class ProductsService {
   async create(actor: Actor, input: CreateProductData, legacy: LegacyProductFields, idempotencyKey: string | undefined, now = new Date()) {
     const canViewCost = hasPermission(actor.role, 'inventory.view_cost');
     if (input.cost && !canViewCost) throw new ApiException(403, 'FORBIDDEN', 'You can’t set the cost of a product.', [{ path: ['cost'], message: 'Needs inventory.view_cost' }]);
+    // Review S4-9: opening stock needs tracking (the contract refuses it too; defence for service callers).
+    if (input.openingStock && !input.trackStock) throw validationFailed([{ path: ['openingStock'], message: 'Turn on stock tracking to enter opening stock' }]);
     const key = input.openingStock ? idempotencyKey : undefined;
     return this.db(actor)
       .tx(async (tx) => {
@@ -439,12 +443,10 @@ export class ProductsService {
           supplierSku: input.supplierSku === undefined ? p.supplierSku : input.supplierSku,
           notes: input.notes === undefined ? p.notes : input.notes,
         };
-        const costChanged = legacy.cost !== undefined && (legacy.cost?.amountMinor ?? null) !== p.costMinor;
         const updated = await tx.product.updateMany({
           where: { id, version: input.version },
           data: {
             ...next,
-            ...(costChanged ? { costMinor: legacy.cost?.amountMinor ?? null } : {}),
             ...(models
               ? {
                   deviceType: first?.deviceType ?? null,
@@ -486,15 +488,10 @@ export class ProductsService {
             after: { ...(diff?.after ?? {}), ...(models ? { compatibleModelCount: models.length } : {}), ...(movementId ? { movementId } : {}) },
           });
         }
-        if (costChanged) {
-          await writeAudit(tx, {
-            shopId: actor.shopId,
-            actorUserId: actor.userId,
-            action: 'product.cost_changed',
-            entityId: id,
-            before: { costMinor: p.costMinor },
-            after: { costMinor: legacy.cost?.amountMinor ?? null },
-          });
+        if (legacy.cost !== undefined) {
+          // Review S4-9: the legacy cost goes through the same path as POST /:id/cost (note checked by the
+          // controller, version already checked above, `product.cost_changed` audited; the catalogue is bumped).
+          await this.applyCost(tx, actor, p, legacy.cost?.amountMinor ?? null, false);
         }
         return this.detail(tx, actor, id, shop.currency);
       })
@@ -512,19 +509,29 @@ export class ProductsService {
       if (!p) throw notFound();
       if (p.version !== input.version) throw stale();
       this.checkCurrency(shop, 'cost', input.cost?.currency);
-      const cost = input.cost?.amountMinor ?? null;
-      if (cost !== p.costMinor) {
-        await tx.product.update({ where: { id }, data: { costMinor: cost, version: { increment: 1 } } });
-        await bumpProductCatalogue(tx);
-        await writeAudit(tx, { shopId: actor.shopId, actorUserId: actor.userId, action: 'product.cost_changed', entityId: id, before: { costMinor: p.costMinor }, after: { costMinor: cost } });
-      }
+      await this.applyCost(tx, actor, p, input.cost?.amountMinor ?? null, true);
       return this.detail(tx, actor, id, shop.currency);
     });
+  }
+
+  /**
+   * The average-cost correction shared by POST /:id/cost and the legacy PATCH `cost` (caller holds the counter and
+   * product locks and has checked the version). `bumpVersion` false: the PATCH already moved `version` once.
+   */
+  private async applyCost(tx: ScopedTx, actor: Actor, p: Pick<Product, 'id' | 'costMinor'>, cost: number | null, bumpVersion: boolean): Promise<void> {
+    if (cost === p.costMinor) return;
+    await tx.product.update({ where: { id: p.id }, data: { costMinor: cost, ...(bumpVersion ? { version: { increment: 1 } } : {}) } });
+    if (bumpVersion) await bumpProductCatalogue(tx);
+    await writeAudit(tx, { shopId: actor.shopId, actorUserId: actor.userId, action: 'product.cost_changed', entityId: p.id, before: { costMinor: p.costMinor }, after: { costMinor: cost } });
   }
 
   async setArchived(actor: Actor, id: string, archived: boolean, version: number | undefined, now = new Date()) {
     return this.db(actor).tx(async (tx) => {
       await lockProductCatalogue(tx, actor.shopId);
+      // Review S4-5: the product row (4f) before the open-PO check. A PO line add takes it FOR SHARE (po-locks
+      // `shareProducts`), so it either committed before this lock (its line is seen below) or waits for the archive
+      // and then sees the product archived.
+      await lockProducts(tx, [id]);
       const shop = await loadShopInfo(tx);
       const p = await tx.product.findFirst({ where: { id } });
       if (!p) throw notFound();
@@ -532,13 +539,8 @@ export class ProductsService {
       if ((p.archivedAt !== null) !== archived) {
         if (archived) {
           // PD2.5: not while an open PO still expects it.
-          const open = await tx.$queryRaw<{ number: number }[]>`
-            SELECT po."number" FROM "purchase_order_lines" l
-              JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
-             WHERE l."shopId" = app_current_shop_id() AND l."productId" = ${id} AND l."qtyOrdered" > l."qtyReceived"
-               AND po."status" IN ${OPEN_PO_STATUSES}
-             ORDER BY po."createdAt" LIMIT 1`;
-          if (open[0]) throw apiError('PRODUCT_ON_OPEN_PO', { numberLabel: formatPoNumber(Number(open[0].number)) });
+          const open = (await poCoverageByProduct(tx, [id])).get(id)?.firstOpenPo;
+          if (open) throw apiError('PRODUCT_ON_OPEN_PO', { numberLabel: formatPoNumber(open.number) });
         }
         await tx.product.update({ where: { id }, data: { archivedAt: archived ? now : null, version: { increment: 1 } } });
         await bumpProductCatalogue(tx);

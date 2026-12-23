@@ -4,9 +4,19 @@
  * and the ticket-number counter at check-in, after the device on cancel), so ticket and inventory paths never form
  * a cycle (packages/db/README.md "Sprint 4 lock order additions").
  */
-import type { StockWarning } from '@repairos/contracts';
+import { hasPermission, type Role, type StockWarning } from '@repairos/contracts';
 import { type AppliedStockMovement, applyStockMovements, InsufficientStockError, type ScopedTx } from '@repairos/db';
+import { forbidden } from '../common/errors';
 import { insufficientStock, rethrowStockRace } from './stock-write';
+
+/**
+ * Review S4-7 (story §0, C17): a ticket write that moves stock (adding a tracked part, check-in with parts, changing
+ * the quantity of or removing a line that took stock) needs `inventory.use_parts` on top of `tickets.edit`.
+ * Cancel/reopen returning or re-taking parts are governed by `tickets.cancel` / reopen and are not checked here.
+ */
+export function requireUseParts(actor: { role: Role | null }): void {
+  if (!hasPermission(actor.role, 'inventory.use_parts')) throw forbidden('Your role does not allow using stocked parts on tickets.');
+}
 
 export interface TicketStockMove {
   itemId: string;

@@ -21,4 +21,5 @@ export function createPrismaClient(url?: string, options: { log?: ('query' | 'in
 }
 export * from './database-url';
 export * from './stock';
+export * from './po-coverage';
 export * from './inventory-jobs';

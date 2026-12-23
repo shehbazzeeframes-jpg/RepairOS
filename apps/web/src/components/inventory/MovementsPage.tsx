@@ -10,6 +10,7 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Pagination } from '@astryxdesign/core/Pagination';
 import { Selector } from '@astryxdesign/core/Selector';
+import { useToast } from '@astryxdesign/core/Toast';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { ArrowDownTrayIcon } from '@heroicons/react/24/outline';
@@ -23,6 +24,7 @@ import { useState } from 'react';
 import { LoadError, RowsSkeleton } from '@/components/PageStates';
 import { useCan } from '@/components/RequirePermission';
 import { downloadFile } from '@/lib/download';
+import { errorMessage } from '@/lib/errors';
 import { useMovements, useProduct } from '@/lib/inventory-queries';
 import { useSession } from '@/lib/shop-context';
 import { todayInZone } from '@/lib/timezone';
@@ -35,6 +37,7 @@ const KINDS: StockMovementKind[] = ['RECEIVE_PO', 'MANUAL_RECEIVE', 'TICKET_USE'
 
 export function MovementsPage() {
   const { shop } = useSession();
+  const showToast = useToast();
   const can = useCan();
   const router = useRouter();
   const pathname = usePathname();
@@ -80,7 +83,12 @@ export function MovementsPage() {
           <Button
             label="Export CSV"
             icon={<Icon icon={ArrowDownTrayIcon} />}
-            onClick={() => void downloadFile(`${INVENTORY_PATHS.movementsExport}${exportQs ? `?${exportQs}` : ''}`, `stock-movements-${todayInZone(shop.timezone)}.csv`)}
+            onClick={() =>
+              // Review S4-4: over 15,000 rows the API answers 422 EXPORT_TOO_LARGE ("Choose a shorter date range").
+              void downloadFile(`${INVENTORY_PATHS.movementsExport}${exportQs ? `?${exportQs}` : ''}`, `stock-movements-${todayInZone(shop.timezone)}.csv`).catch((e) =>
+                showToast({ body: errorMessage(e), type: 'error' }),
+              )
+            }
           />
           {can('inventory.adjust') ? <Button label="Adjust stock…" onClick={() => setPickingAdjust((v) => !v)} /> : null}
         </HStack>

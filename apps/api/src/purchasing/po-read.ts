@@ -16,7 +16,7 @@ import {
   type Role,
   type Supplier as SupplierDto,
 } from '@repairos/contracts';
-import { Prisma, type PurchaseOrder, type ScopedTx, type Supplier } from '@repairos/db';
+import { OPEN_PURCHASE_ORDER_STATUSES, type PurchaseOrder, type ScopedTx, type Supplier } from '@repairos/db';
 import { notFound } from '../common/errors';
 import { type ShopInfo, userRefs } from '../repair/read';
 
@@ -35,7 +35,7 @@ export function poViewer(role: Role): PoViewer {
   return { canManage, canViewCost: hasPermission(role, 'inventory.view_cost'), canReceive: canManage || hasPermission(role, 'purchasing.receive') };
 }
 
-export const OPEN_STATUSES: readonly PurchaseOrderStatus[] = ['DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED'];
+export const OPEN_STATUSES: readonly PurchaseOrderStatus[] = OPEN_PURCHASE_ORDER_STATUSES;
 
 const iso = (d: Date) => d.toISOString();
 const isoOrNull = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -228,29 +228,12 @@ export async function poDetail(tx: ScopedTx, id: string, shop: ShopInfo, viewer:
 
 // ---------- On order, cover and default costs ----------
 
-/** Σ max(qtyOrdered − qtyReceived, 0) over lines of open POs, per product (story §2.4; closed-short POs are RECEIVED). */
-export async function onOrderByProduct(tx: ScopedTx, productIds?: readonly string[]): Promise<Map<string, number>> {
-  if (productIds && productIds.length === 0) return new Map();
-  const filter = productIds ? Prisma.sql`AND l."productId" = ANY(${[...productIds]}::text[])` : Prisma.empty;
-  const rows = await tx.$queryRaw<{ productId: string; onOrder: bigint }[]>`
-    SELECT l."productId", sum(GREATEST(l."qtyOrdered" - l."qtyReceived", 0))::bigint AS "onOrder"
-      FROM "purchase_order_lines" l JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
-     WHERE l."shopId" = app_current_shop_id() AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') ${filter}
-     GROUP BY l."productId"`;
-  return new Map(rows.map((r) => [r.productId, Number(r.onOrder)]));
-}
-
-/** The oldest open PO with an unreceived line per product (LS1.3 "Covered by PO-0007"). */
-export async function firstOpenPoByProduct(tx: ScopedTx, productIds: readonly string[]): Promise<Map<string, { id: string; numberLabel: string }>> {
-  if (productIds.length === 0) return new Map();
-  const rows = await tx.$queryRaw<{ productId: string; id: string; number: number }[]>`
-    SELECT DISTINCT ON (l."productId") l."productId", po."id", po."number"
-      FROM "purchase_order_lines" l JOIN "purchase_orders" po ON po."id" = l."purchaseOrderId" AND po."shopId" = l."shopId"
-     WHERE l."shopId" = app_current_shop_id() AND l."productId" = ANY(${[...productIds]}::text[])
-       AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND l."qtyOrdered" > l."qtyReceived"
-     ORDER BY l."productId", po."createdAt", po."id"`;
-  return new Map(rows.map((r) => [r.productId, { id: r.id, numberLabel: formatPoNumber(Number(r.number)) }]));
-}
+/**
+ * On order + the oldest open PO with an unreceived line, per product (story §2.4, LS1.3). Review S4-8: the single rule
+ * lives in @repairos/db (the low-stock digest in packages/notifications uses it too); every API reader imports it from
+ * here.
+ */
+export { type PoCoverage, poCoverageByProduct } from '@repairos/db';
 
 /**
  * PO1.2 default unit cost of a new line: the product's last PO unit cost from this supplier (newest non-cancelled PO,

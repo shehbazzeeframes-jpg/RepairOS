@@ -710,7 +710,7 @@ export class TicketsService {
       SELECT DISTINCT ON ("ticketItemId") "ticketItemId", "quantity" FROM "stock_movements"
        WHERE "shopId" = app_current_shop_id() AND "ticketId" = ${ticketId} AND "kind" = 'TICKET_RETURN'
          AND "ticketItemId" = ANY(${returned.map((i) => i.id)}::text[])
-       ORDER BY "ticketItemId", "createdAt" DESC, "seq" DESC`;
+       ORDER BY "ticketItemId", "seq" DESC`;
     const qtyBy = new Map(last.map((r) => [r.ticketItemId, Number(r.quantity)]));
     const moves = returned.map((i) => ({ item: i, qty: qtyBy.get(i.id) ?? i.quantity })).filter((m) => m.qty > 0);
     if (moves.length) {

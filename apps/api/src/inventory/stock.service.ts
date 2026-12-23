@@ -38,7 +38,12 @@ type AdjustData = ReturnType<typeof import('@repairos/contracts').AdjustStockInp
 type ReceiveData = ReturnType<typeof import('@repairos/contracts').ManualReceiveInput.parse>;
 export type { AdjustStockInput, ManualReceiveInput };
 
-const MAX_EXPORT_ROWS = 50_000;
+/**
+ * Review S4-4: the movement CSV is answered in one response, which must stay under the host's ~4.5 MB body limit
+ * (Vercel functions). ~300 bytes a row → 15,000 rows ≈ 4.5 MB at worst with long notes; a typical row is ~120 bytes.
+ * Above it the export is refused with 422 EXPORT_TOO_LARGE (narrow the date range) rather than silently cut.
+ */
+export const MAX_MOVEMENT_EXPORT_ROWS = 15_000;
 const NO_MOVEMENT = 'none:';
 
 /** Movement DTOs (cost fields only with `inventory.view_cost`), refs resolved in batches. */
@@ -284,7 +289,8 @@ export class StockService {
       const where = await this.movementWhere(tx, q);
       const rows = await tx.$queryRaw<StockMovement[]>`
         SELECT m.* FROM "stock_movements" m WHERE ${Prisma.join(where, ' AND ')}
-         ORDER BY m."createdAt" DESC, m."seq" DESC LIMIT ${MAX_EXPORT_ROWS}`;
+         ORDER BY m."createdAt" DESC, m."seq" DESC LIMIT ${MAX_MOVEMENT_EXPORT_ROWS + 1}`;
+      if (rows.length > MAX_MOVEMENT_EXPORT_ROWS) throw apiError('EXPORT_TOO_LARGE', { limit: MAX_MOVEMENT_EXPORT_ROWS.toLocaleString('en-US') });
       const dtos = await movementDtos(tx, rows, canViewCost, shop.prefix);
       const header = [...STOCK_MOVEMENT_CSV_COLUMNS, ...(canViewCost ? STOCK_MOVEMENT_CSV_COST_COLUMNS : [])];
       const money = (v: number | null | undefined) => (v === null || v === undefined ? '' : (v / 100).toFixed(2));

@@ -12,6 +12,7 @@ import {
 } from '@repairos/contracts';
 import { PrismaClient } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { whileLocked } from './concurrency';
 import { auditOf } from './fixtures';
 import { createTestApp } from './helpers';
 import { newKey } from './s2';
@@ -44,6 +45,25 @@ async function create(body: Record<string, unknown>, agent = team.owner.agent) {
 }
 
 describe('create / edit / archive (PD2–PD4)', () => {
+  it('archive vs a concurrent PO line add (review S4-5): the archive waits for the product lock and then refuses', async () => {
+    const p = await create({ name: 'Racing part', sku: 'RACE-ARCH-1', price: usd(100) });
+    const shopId = team.owner.shopId;
+    const sup = await adminDb.supplier.create({ data: { shopId, name: 'Race supplier', createdByUserId: team.owner.userId } });
+    const res = await whileLocked(
+      adminDb,
+      async (tx) => {
+        // What a PO line add does (po-locks shareProducts → insert the line), left uncommitted for a moment.
+        await tx.$queryRaw`SELECT "id" FROM "products" WHERE "id" = ${p.id} FOR SHARE`;
+        const po = await tx.purchaseOrder.create({ data: { shopId, number: 9001, supplierId: sup.id, status: 'ORDERED', createdByUserId: team.owner.userId } });
+        await tx.purchaseOrderLine.create({ data: { shopId, purchaseOrderId: po.id, position: 0, productId: p.id, description: p.name, qtyOrdered: 2, unitCostMinor: 100, lineTotalMinor: 200 } });
+      },
+      () => team.owner.agent.post(`/api/products/${p.id}/archive`).send({ version: p.version }),
+    );
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('PRODUCT_ON_OPEN_PO');
+    expect((await adminDb.product.findUniqueOrThrow({ where: { id: p.id } })).archivedAt).toBeNull();
+  });
+
   it('suggests SKUs per kind, creates with opening stock (IMPORT), counter moves on', async () => {
     const s1 = (await team.manager.agent.get('/api/products/sku-suggestion?kind=PART').expect(200)).body.sku as string;
     const p = await create({ name: 'Screen X', price: usd(5000), cost: usd(2000), openingStock: 4 }, team.manager.agent);
@@ -70,7 +90,16 @@ describe('create / edit / archive (PD2–PD4)', () => {
     const b = await team.owner.agent.post('/api/products').set('Idempotency-Key', key).send(body).expect(201);
     expect(b.body.id).toBe(a.body.id);
     expect(await adminDb.stockMovement.count({ where: { productId: a.body.id } })).toBe(1);
-    await team.owner.agent.post('/api/products').set('Idempotency-Key', 'not-a-uuid').send({ ...body, sku: 'IDEM-2' }).expect(400);
+    // Review S4-8: one key rule for every stock write (UUID or 8–128 URL-safe characters, as on PO receipts).
+    await team.owner.agent.post('/api/products').set('Idempotency-Key', 'bad key!').send({ ...body, sku: 'IDEM-2' }).expect(400);
+    await team.owner.agent.post('/api/products').set('Idempotency-Key', 'short').send({ ...body, sku: 'IDEM-2' }).expect(400);
+    await team.owner.agent.post('/api/products').set('Idempotency-Key', 'dialog-key_0001').send({ ...body, sku: 'IDEM-2' }).expect(201);
+  });
+
+  it('opening stock on an untracked product is 400 VALIDATION_FAILED (review S4-9)', async () => {
+    const res = await team.owner.agent.post('/api/products').send({ name: 'Untracked open', sku: 'UNTR-1', price: usd(100), trackStock: false, openingStock: 3 }).expect(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', issues: [expect.objectContaining({ path: ['openingStock'] })] });
+    expect(await adminDb.product.count({ where: { shopId: team.owner.shopId, sku: 'UNTR-1' } })).toBe(0);
   });
 
   it('SKU and barcode uniqueness; cost on create needs view_cost; supplier needs purchasing.manage', async () => {
@@ -169,9 +198,17 @@ describe('reads: cost visibility, filters, lookup, search', () => {
       (await team.owner.agent.post('/api/products').send({ name: 'Legacy glass', sku: 'LEG-1', price: usd(100), deviceType: 'PHONE', brand: 'Apple', model: 'iPhone 13' }).expect(201)).body,
     );
     expect(p.compatibleModels).toEqual([{ deviceType: 'PHONE', brand: 'Apple', model: 'iPhone 13' }]);
-    const e = (await team.owner.agent.patch(`/api/products/${p.id}`).send({ version: p.version, cost: usd(120) }).expect(200)).body;
+    // Review S4-9: the legacy PATCH `cost` is a hand correction like POST /:id/cost: note required, version checked,
+    // `product.cost_changed` audited.
+    const noNote = await team.owner.agent.patch(`/api/products/${p.id}`).send({ version: p.version, cost: usd(120) }).expect(400);
+    expect(noNote.body).toMatchObject({ code: 'VALIDATION_FAILED', issues: [{ path: ['costNote'], message: 'Add a note for the cost change' }] });
+    await team.owner.agent.patch(`/api/products/${p.id}`).send({ version: p.version + 5, cost: usd(120), costNote: 'Supplier invoice' }).expect(409);
+    const e = (await team.owner.agent.patch(`/api/products/${p.id}`).send({ version: p.version, cost: usd(120), costNote: 'Supplier invoice' }).expect(200)).body;
     expect(e.costMinor).toBe(120);
-    await team.frontDesk.agent.patch(`/api/products/${p.id}`).send({ version: e.version, cost: usd(1) }).expect(403);
+    expect(e.version).toBe(p.version + 1);
+    const audits = (await auditOf(adminDb, team.owner.shopId, 'product.cost_changed')).filter((a) => a.entityId === p.id);
+    expect(audits).toEqual([expect.objectContaining({ before: { costMinor: null }, after: { costMinor: 120 } })]);
+    await team.frontDesk.agent.patch(`/api/products/${p.id}`).send({ version: e.version, cost: usd(1), costNote: 'Nope nope' }).expect(403);
   });
 
   it('lookup by barcode variants and SKU (case-insensitive), archived flagged; unknown → null', async () => {

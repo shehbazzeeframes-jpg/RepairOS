@@ -118,6 +118,8 @@ export const ApiErrorCode = z.enum([
   'PO_LINE_LIMIT',
   'PO_LINE_DUPLICATE',
   'IMPORT_MAPPING_INVALID',
+  // review S4-4: a CSV export over the row cap (the response must stay under the hosting limit)
+  'EXPORT_TOO_LARGE',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
@@ -220,6 +222,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   PO_LINE_LIMIT: 409,
   PO_LINE_DUPLICATE: 409,
   IMPORT_MAPPING_INVALID: 400,
+  EXPORT_TOO_LARGE: 422,
 };
 
 /** Default user-facing messages (the API may substitute {placeholders} with real values). */
@@ -316,6 +319,7 @@ export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   PO_LINE_LIMIT: 'A purchase order can have up to 200 lines.',
   PO_LINE_DUPLICATE: 'This product is already on the order.',
   IMPORT_MAPPING_INVALID: 'Match a column to Name and Price to continue.',
+  EXPORT_TOO_LARGE: 'This export has more than {limit} rows. Choose a shorter date range and export again.',
 };
 
 /** Message for 409 TRANSITION_NOT_ALLOWED when trying to collect an open/waiting ticket (§5.4). */

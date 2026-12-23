@@ -20,13 +20,14 @@ import {
   type ProductLabelsData,
   zonedParts,
 } from '@repairos/contracts';
-import { applyStockMovements, PrismaClient, type StockMove, tenantDb } from '@repairos/db';
+import { applyStockMovements, type Prisma, PrismaClient, type StockMove, tenantDb } from '@repairos/db';
 import type { EmailMessage } from '@repairos/email';
-import { runLowStockDigestForShop, runStockIntegrityCheck } from '@repairos/notifications';
+import { lowStockRows, runLowStockDigestForShop, runStockIntegrityCheck } from '@repairos/notifications';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Actor } from '../src/auth/auth-context';
 import { ProductCsvService } from '../src/inventory-io/product-csv.service';
+import { whileLockedThen } from './concurrency';
 import { JobsService } from '../src/jobs/jobs.service';
 import type { InlineTransport } from '../src/jobs/transport';
 import { addMember, auditOf, emailsTo, type Member, ownerWithShop, type OwnerWithShop } from './fixtures';
@@ -334,6 +335,173 @@ describe('product CSV import / export (§10)', () => {
     expect(noCost.body).toMatch(/^\uFEFFsku,name,kind,category,barcode,price,tax_class,/);
     expect(noCost.body).not.toContain('58.00');
     expect(csv.templateCsv(actor('TECHNICIAN'))).not.toContain(',cost,');
+  });
+});
+
+describe('product CSV commit: review S4-2 / S4-3 / S4-6 / S4-9', () => {
+  let shop: OwnerWithShop;
+  beforeAll(async () => {
+    shop = await ownerWithShop(app, { country: 'US', shopName: 'CSV Review' });
+  });
+  const commit = async (previewId: string) => (await shop.agent.post(`/api/products/import/${previewId}/commit`).expect(200)).body as ProductImportCommitResponse;
+  const preview = async (lines: string[]) => (await previewOf(shop.agent, csvFile(lines)).expect(200)).body as ProductImportPreviewResponse;
+
+  it('S4-6: purchasing changes after the preview (tracking on, preferred supplier, average cost, open PO line) fail those rows only', async () => {
+    const sup = await adminDb.supplier.create({ data: { shopId: shop.shopId, name: 'Rev Supplier', createdByUserId: shop.userId } });
+    const sup2 = await adminDb.supplier.create({ data: { shopId: shop.shopId, name: 'Rev Supplier 2', createdByUserId: shop.userId } });
+    const untracked = await product(shop, { trackStock: false });
+    const supplied = await product(shop, { preferredSupplierId: sup.id });
+    const costed = await product(shop, { costMinor: 500 });
+    const archived = await product(shop);
+    const fine = await product(shop);
+    const p = await preview([
+      'sku,name,price,track_stock,supplier,cost,active',
+      `${untracked.sku},${untracked.name},20.00,no,,,`,
+      `${supplied.sku},${supplied.name},20.00,,Rev Supplier,,`,
+      `${costed.sku},${costed.name},20.00,,,6.00,`,
+      `${archived.sku},${archived.name},19.99,,,,no`,
+      `${fine.sku},${fine.name},21.00,,,,`,
+    ]);
+    expect(p.counts).toMatchObject({ update: 5, error: 0 });
+    // What a PO receipt / "Create POs from low stock" / a new PO line do, without moving the catalogue counter.
+    await adminDb.product.update({ where: { id: untracked.id }, data: { trackStock: true } });
+    await adminDb.product.update({ where: { id: supplied.id }, data: { preferredSupplierId: sup2.id } });
+    await adminDb.product.update({ where: { id: costed.id }, data: { costMinor: 650 } });
+    const po = await adminDb.purchaseOrder.create({ data: { shopId: shop.shopId, number: 501, supplierId: sup.id, status: 'DRAFT', createdByUserId: shop.userId } });
+    await adminDb.purchaseOrderLine.create({ data: { shopId: shop.shopId, purchaseOrderId: po.id, position: 0, productId: archived.id, description: 'x', qtyOrdered: 1, unitCostMinor: 100, lineTotalMinor: 100 } });
+    const out = await commit(p.previewId);
+    expect(out).toMatchObject({ updated: 1, errors: 4 });
+    expect(await adminDb.product.findUniqueOrThrow({ where: { id: untracked.id } })).toMatchObject({ trackStock: true, priceMinor: 1999 });
+    expect(await adminDb.product.findUniqueOrThrow({ where: { id: supplied.id } })).toMatchObject({ preferredSupplierId: sup2.id });
+    expect(await adminDb.product.findUniqueOrThrow({ where: { id: costed.id } })).toMatchObject({ costMinor: 650 });
+    expect(await adminDb.product.findUniqueOrThrow({ where: { id: archived.id } })).toMatchObject({ archivedAt: null });
+    expect(await adminDb.product.findUniqueOrThrow({ where: { id: fine.id } })).toMatchObject({ priceMinor: 2100 });
+    const errs = ((await shop.agent.get(`/api/products/import/${p.previewId}/errors.csv`).buffer(true).parse(csvParser).expect(200)).body as string).replace(/^\uFEFF/, '');
+    expect(errs).toContain(`Row 2: stock tracking of ${untracked.name} changed since the preview`);
+    expect(errs).toContain(`Row 3: the preferred supplier of ${supplied.name} changed since the preview`);
+    expect(errs).toContain(`Row 4: the average cost of ${costed.name} changed since the preview`);
+    expect(errs).toContain(`Row 5: ${archived.name} is on an open purchase order`);
+  });
+
+  it('S4-9: cost changes on Update rows write one product.cost_changed audit per product (with the batch id)', async () => {
+    const a = await product(shop, { costMinor: 100 });
+    const b = await product(shop, { costMinor: 200 });
+    const p = await preview(['sku,name,price,cost', `${a.sku},${a.name},19.99,1.50`, `${b.sku},${b.name},25.00,2.00`]);
+    const out = await commit(p.previewId);
+    expect(out.updated).toBe(2);
+    const audits = (await auditOf(adminDb, shop.shopId, 'product.cost_changed')).filter((x) => x.entityId === a.id || x.entityId === b.id);
+    expect(audits).toEqual([expect.objectContaining({ entityId: a.id, actorUserId: shop.userId, before: { costMinor: 100 }, after: { costMinor: 150, importBatchId: out.importBatchId } })]);
+  });
+
+  it('S4-2: Update rows lock their products once, sorted, so a sorted writer cannot deadlock with a file in reverse order', async () => {
+    const [x, y] = await Promise.all([product(shop), product(shop)]);
+    const [low, high] = [x, y].sort((m, n) => (m.id < n.id ? -1 : 1));
+    const p = await preview(['sku,name,price', `${high!.sku},${high!.name},30.00`, `${low!.sku},${low!.name},31.00`]);
+    const lock = (tx: Prisma.TransactionClient, id: string) => tx.$queryRaw`SELECT "id" FROM "products" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+    // A stock writer (sorted ids): low, then — while the import waits — high. File order would take high first.
+    const res = await whileLockedThen(
+      adminDb,
+      (tx) => lock(tx, low!.id),
+      () => shop.agent.post(`/api/products/import/${p.previewId}/commit`),
+      (tx) => lock(tx, high!.id),
+      { waitMs: 500, holdMs: 200 },
+    );
+    expect(res.status).toBe(200);
+    expect((res.body as ProductImportCommitResponse).updated).toBe(2);
+  });
+
+  it('S4-3: a 5,000-row file (2,500 creates with opening stock and models, 2,500 updates) commits set-based in < 20 s', async () => {
+    const big = await ownerWithShop(app, { country: 'US', shopName: 'CSV Big' });
+    await adminDb.product.createMany({
+      data: Array.from({ length: 2500 }, (_, i) => ({ shopId: big.shopId, name: `Bulk old ${i}`, sku: `BULK-OLD-${i}`, priceMinor: 1000, createdByUserId: big.userId, searchText: `bulk old ${i}` })),
+    });
+    const lines = ['sku,name,price,cost,opening_stock,compatible_models,supplier,category'];
+    for (let i = 0; i < 2500; i++) lines.push(`BULK-NEW-${i},Bulk new ${i},9.99,4.00,3,PHONE:Apple:iPhone ${i % 20},Bulk Co,Bulk cat`);
+    for (let i = 0; i < 2500; i++) lines.push(`BULK-OLD-${i},Bulk old ${i},12.00,,,PHONE:Samsung:Galaxy S${i % 10},,`);
+    const p = (await previewOf(big.agent, csvFile(lines)).expect(200)).body as ProductImportPreviewResponse;
+    expect(p.counts).toMatchObject({ create: 2500, update: 2500, error: 0 });
+    const started = Date.now();
+    const out = (await big.agent.post(`/api/products/import/${p.previewId}/commit`).expect(200)).body as ProductImportCommitResponse;
+    const ms = Date.now() - started;
+    expect(ms).toBeLessThan(20_000);
+    expect(out).toMatchObject({ created: 2500, updated: 2500, errors: 0, movements: 2500, newSuppliers: 1, newCategories: 1 });
+    expect(await adminDb.product.count({ where: { shopId: big.shopId } })).toBe(5000);
+    expect(await adminDb.productCompatibleModel.count({ where: { shopId: big.shopId } })).toBe(5000);
+    const sample = await adminDb.product.findFirstOrThrow({ where: { shopId: big.shopId, sku: 'BULK-OLD-7' } });
+    expect(sample).toMatchObject({ priceMinor: 1200, version: 2, deviceType: 'PHONE', brand: 'Samsung', model: 'Galaxy S7' });
+    expect(sample.searchText).toContain('galaxy');
+    const fresh = await adminDb.product.findFirstOrThrow({ where: { shopId: big.shopId, sku: 'BULK-NEW-7' } });
+    expect(fresh).toMatchObject({ costMinor: 400, trackStock: true });
+    expect((await adminDb.stockLevel.findFirstOrThrow({ where: { productId: fresh.id } })).onHand).toBe(3);
+    const ledger = await adminDb.stockMovement.aggregate({ where: { shopId: big.shopId }, _sum: { quantity: true } });
+    expect(ledger._sum.quantity).toBe(7500);
+  }, 120_000);
+});
+
+describe('review S4-4 / S4-9: movement export cap, integrity check scope, on-hand overflow', () => {
+  it('S4-4: more than 15,000 matching movements → 422 EXPORT_TOO_LARGE; a narrower date range exports', async () => {
+    const o = await ownerWithShop(app, { country: 'US', shopName: 'Export Cap' });
+    const p = await product(o);
+    const loc = await adminDb.location.findFirstOrThrow({ where: { shopId: o.shopId, isPrimary: true } });
+    await adminDb.$executeRaw`
+      INSERT INTO "stock_movements" ("id", "shopId", "locationId", "productId", "kind", "quantity", "onHandAfter", "createdAt")
+      SELECT 'cap-' || g, ${o.shopId}, ${loc.id}, ${p.id}, 'IMPORT', 1, g, TIMESTAMP '2025-03-01 12:00:00' + g * INTERVAL '1 second'
+        FROM generate_series(1, 15001) g`;
+    const res = await o.agent.get('/api/stock-movements/export.csv').expect(422);
+    expect(res.body).toMatchObject({ code: 'EXPORT_TOO_LARGE', message: 'This export has more than 15,000 rows. Choose a shorter date range and export again.' });
+    const ok = await o.agent.get('/api/stock-movements/export.csv?from=2025-03-02').buffer(true).parse(csvParser).expect(200);
+    expect((ok.body as string).replace(/^\uFEFF/, '').trim().split(/\r?\n/)).toHaveLength(1);
+  });
+
+  it('S4-9: app_stock_integrity_check is forced to the tenant shop inside a tenant transaction', async () => {
+    const a = await ownerWithShop(app, { country: 'US', shopName: 'Integrity A' });
+    const b = await ownerWithShop(app, { country: 'US', shopName: 'Integrity B' });
+    const pb = await product(b);
+    const locB = await adminDb.location.findFirstOrThrow({ where: { shopId: b.shopId, isPrimary: true } });
+    const level = await adminDb.stockLevel.create({ data: { shopId: b.shopId, productId: pb.id, locationId: locB.id, onHand: 5 } });
+    try {
+      const asA = (shopId: string | null) =>
+        tenantDb(appDb, { shopId: a.shopId, userId: a.userId }).tx((tx) => tx.$queryRaw<{ shopId: string }[]>`SELECT "shopId" FROM app_stock_integrity_check(${shopId}::text)`);
+      expect(await asA(b.shopId)).toEqual([]);
+      expect((await asA(null)).filter((r) => r.shopId === b.shopId)).toEqual([]);
+      // Without a tenant context (the nightly worker) the requested shop, or every shop, is checked.
+      expect(await appDb.$queryRaw<{ productId: string }[]>`SELECT "productId" FROM app_stock_integrity_check(${b.shopId}::text)`).toEqual([{ productId: pb.id }]);
+    } finally {
+      await adminDb.stockLevel.delete({ where: { id: level.id } });
+    }
+  });
+
+  it('S4-9: a stock write that would take on-hand past 99,999 is 400 VALIDATION_FAILED, not 500', async () => {
+    const p = await product(us);
+    await move(us, [{ productId: p.id, kind: 'IMPORT', quantity: 99_000 }]);
+    const res = await us.agent.post(`/api/products/${p.id}/adjust`).send({ mode: 'ADD', quantity: 5_000, reason: 'FOUND' }).expect(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED', issues: [{ path: ['quantity'], message: 'Stock on hand must stay between -99,999 and 99,999' }] });
+  });
+});
+
+describe('review S4-8: one on-order / covered-by-PO rule everywhere', () => {
+  it('product detail, low-stock list, CSV export and the digest agree (open POs only; closed short and cancelled ignored)', async () => {
+    const o = await ownerWithShop(app, { country: 'US', shopName: 'Coverage' });
+    const p = await product(o, { name: 'Covered part', reorderPoint: 3, reorderQty: 2 });
+    const sup = await adminDb.supplier.create({ data: { shopId: o.shopId, name: 'Cov Co', createdByUserId: o.userId } });
+    const at = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m));
+    const po = async (number: number, status: string, qtyOrdered: number, qtyReceived: number, createdAt: Date, closedShort = false) => {
+      const row = await adminDb.purchaseOrder.create({ data: { shopId: o.shopId, number, supplierId: sup.id, status, closedShort, createdByUserId: o.userId, createdAt } });
+      await adminDb.purchaseOrderLine.create({ data: { shopId: o.shopId, purchaseOrderId: row.id, position: 0, productId: p.id, description: 'x', qtyOrdered, qtyReceived, unitCostMinor: 100, lineTotalMinor: 100 * qtyOrdered } });
+      return row;
+    };
+    await po(1, 'RECEIVED', 4, 1, at(1), true);
+    await po(2, 'CANCELLED', 9, 0, at(2));
+    const ordered = await po(3, 'ORDERED', 3, 1, at(3));
+    await po(4, 'DRAFT', 2, 0, at(4));
+    const detail = (await o.agent.get(`/api/products/${p.id}`).expect(200)).body as { stock: { onOrder: number; coveredByPoId: string | null; coveredByPoNumber: string | null } };
+    expect(detail.stock).toMatchObject({ onOrder: 4, coveredByPoId: ordered.id, coveredByPoNumber: 'PO-0003' });
+    const low = (await o.agent.get('/api/inventory/low-stock').expect(200)).body as { groups: { items: { productId: string; onOrder: number; coveredByPoId: string | null }[] }[] };
+    expect(low.groups.flatMap((g) => g.items).find((i) => i.productId === p.id)).toMatchObject({ onOrder: 4, coveredByPoId: ordered.id });
+    const csv = ((await o.agent.get('/api/products/export.csv').buffer(true).parse(csvParser).expect(200)).body as string).replace(/^\uFEFF/, '');
+    expect(csv.split(/\r?\n/).find((l) => l.startsWith(`${p.sku},`))!.endsWith(',0,4')).toBe(true);
+    const digest = await tenantDb(appDb, { shopId: o.shopId, userId: o.userId }).tx((tx) => lowStockRows(tx, o.shopId));
+    expect(digest.low.find((r) => r.productId === p.id)).toMatchObject({ onHand: 0, onOrder: 4 });
   });
 });
 

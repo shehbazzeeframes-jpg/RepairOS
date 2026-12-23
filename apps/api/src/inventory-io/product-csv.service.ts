@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   autoMapProductCsv,
-  buildSearchText,
   type CurrencyCode,
   DEFAULT_SKU_PREFIX_ACCESSORY,
   DEFAULT_SKU_PREFIX_PART,
@@ -28,20 +27,23 @@ import {
   productsCsvFilename,
   suggestSku,
 } from '@repairos/contracts';
-import { applyStockMovements, Prisma, type ScopedTx, type StockMove } from '@repairos/db';
+import { applyStockMovements, Prisma, type Product, type ScopedTx, type StockMove } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
-import { writeAudit } from '../common/audit';
+import { type AuditEvent, writeAudit, writeAudits } from '../common/audit';
 import { ApiException, apiError, notFound } from '../common/errors';
 import { localDateOf } from '../common/time';
 import { CsvError, csvDocument, decodeCsv, detectSeparator, parseCsv, unescapeCell } from '../catalog/csv';
 import { RedisService } from '../files/redis.service';
+import { bumpProductCatalogue, type CompatRow, lockProductCatalogue, productCatalogueVersion, productSearchText } from '../inventory/inventory-read';
 import { PrismaService } from '../prisma/prisma.service';
+import { poCoverageByProduct } from '../purchasing/po-read';
+import { lockProducts } from '../repair/locks';
 import { loadShopInfo } from '../repair/read';
 
-/** `ShopCounter` name of the product catalogue version (story §10 IM1.9). */
-export const PRODUCTS_COUNTER = 'products';
 const OPENING_STOCK_NOTE = 'Opening stock (import)';
 const STALE_MESSAGE = 'Products changed since this preview. Upload the file again.';
+/** Rows per multi-row INSERT / UPDATE statement of the commit (well under Postgres' 65,535 bind parameters). */
+const CHUNK = 500;
 
 type Fieldable = Exclude<ProductCsvColumn, 'opening_stock'>;
 
@@ -75,6 +77,12 @@ interface StoredRow {
   present: ProductCsvColumn[];
   changedFields: string[];
   applyOpeningStock: boolean;
+  /**
+   * Review S4-6: the matched product's fields that purchasing changes WITHOUT moving the catalogue counter (tracking
+   * on at a PO receipt, preferred supplier from "Create POs from low stock", average cost at a receipt). The commit
+   * fails a row that writes one of them when it moved since the preview.
+   */
+  base?: { trackStock: boolean; preferredSupplierId: string | null; costMinor: number | null } | null;
   errors: ProductCsvCellMessage[];
   warnings: ProductCsvCellMessage[];
   raw: string[];
@@ -98,31 +106,6 @@ interface StoredPreview {
 const key = (shopId: string, previewId: string) => `products:import:${shopId}:${previewId}`;
 const TTL = IMPORT_PREVIEW_TTL_MINUTES * 60;
 const lc = (s: string) => s.trim().toLowerCase();
-
-export async function productsVersion(tx: ScopedTx): Promise<number> {
-  const row = await tx.shopCounter.findFirst({ where: { name: PRODUCTS_COUNTER }, select: { value: true } });
-  return row?.value ?? 0;
-}
-
-/** Takes the `products` counter row lock (level 1b, first) and returns the version before the bump. */
-export async function lockProducts(tx: ScopedTx, shopId: string): Promise<number> {
-  const rows = await tx.$queryRaw<{ value: number }[]>`
-    INSERT INTO "shop_counters" ("id", "shopId", "name", "value") VALUES (gen_random_uuid()::text, ${shopId}, ${PRODUCTS_COUNTER}, 0)
-    ON CONFLICT ("shopId", "name") DO UPDATE SET "value" = "shop_counters"."value"
-    RETURNING "value"`;
-  return Number(rows[0]!.value);
-}
-
-async function bumpProducts(tx: ScopedTx): Promise<number> {
-  const rows = await tx.$queryRaw<{ value: number }[]>`
-    UPDATE "shop_counters" SET "value" = "value" + 1 WHERE "name" = ${PRODUCTS_COUNTER} AND "shopId" = app_current_shop_id() RETURNING "value"`;
-  return Number(rows[0]!.value);
-}
-
-/** Search text of a product (name, SKU, barcode, supplier SKU, compatible brands/models). */
-export function productSearchText(p: { name: string; sku: string; barcode: string | null; supplierSku: string | null; compatibleModels: { brand: string | null; model: string | null }[] }): string {
-  return buildSearchText([p.name, p.sku, p.barcode, p.supplierSku, ...p.compatibleModels.flatMap((m) => [m.brand, m.model])]);
-}
 
 /**
  * Product CSV import / export (story §10 IM1, IM2; C9, C34, C35). Same file rules and preview/commit flow as the price
@@ -162,7 +145,10 @@ export class ProductCsvService {
         tx.productCategory.findMany({ select: { id: true, name: true } }),
         tx.supplier.findMany({ select: { id: true, name: true } }),
         tx.productCompatibleModel.findMany({ orderBy: [{ productId: 'asc' }, { position: 'asc' }] }),
-        tx.$queryRaw<{ productId: string; onHand: number }[]>`SELECT "productId", sum("onHand")::int AS "onHand" FROM "stock_levels" GROUP BY 1`,
+        tx.$queryRaw<{ productId: string; onHand: number }[]>`
+          SELECT l."productId", l."onHand" FROM "stock_levels" l
+            JOIN "locations" loc ON loc."id" = l."locationId" AND loc."shopId" = l."shopId" AND loc."isPrimary"
+           WHERE l."shopId" = app_current_shop_id()`,
       ]);
       const cat = new Map(cats.map((c) => [c.id, c.name]));
       const sup = new Map(sups.map((s) => [s.id, s.name]));
@@ -200,21 +186,18 @@ export class ProductCsvService {
   }
 
   private async loadProducts(tx: ScopedTx, shopId: string): Promise<Map<string, ExistingProduct>> {
-    const rows = await tx.$queryRaw<(Omit<ExistingProduct, 'compat' | 'onOrder'> & { onOrder: number })[]>`
+    const rows = await tx.$queryRaw<Omit<ExistingProduct, 'compat' | 'onOrder'>[]>`
       SELECT p."id", p."sku", p."name", p."kind"::text AS "kind", p."categoryId", p."barcode", p."priceMinor", p."costMinor",
              p."taxClass"::text AS "taxClass", p."trackStock", p."reorderPoint", p."reorderQty", p."preferredSupplierId",
              p."supplierSku", p."archivedAt",
-             EXISTS (SELECT 1 FROM "stock_movements" m WHERE m."shopId" = p."shopId" AND m."productId" = p."id") AS "hasMovements",
-             COALESCE((SELECT sum(GREATEST(pl."qtyOrdered" - pl."qtyReceived", 0))
-                         FROM "purchase_order_lines" pl
-                         JOIN "purchase_orders" po ON po."id" = pl."purchaseOrderId" AND po."shopId" = pl."shopId"
-                        WHERE pl."shopId" = p."shopId" AND pl."productId" = p."id"
-                          AND po."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED') AND NOT po."closedShort"), 0)::int AS "onOrder"
+             EXISTS (SELECT 1 FROM "stock_movements" m WHERE m."shopId" = p."shopId" AND m."productId" = p."id") AS "hasMovements"
         FROM "products" p WHERE p."shopId" = ${shopId}`;
+    // Review S4-8: on order through the shared rule (po-read `poCoverageByProduct`).
+    const coverage = await poCoverageByProduct(tx);
     const models = await tx.productCompatibleModel.findMany({ orderBy: [{ productId: 'asc' }, { position: 'asc' }] });
     const compat = new Map<string, { deviceType: string; brand: string | null; model: string | null }[]>();
     for (const m of models) compat.set(m.productId, [...(compat.get(m.productId) ?? []), m]);
-    return new Map(rows.map((r) => [r.id, { ...r, onOrder: Number(r.onOrder), compat: compatKey(compat.get(r.id) ?? []) }]));
+    return new Map(rows.map((r) => [r.id, { ...r, onOrder: coverage.get(r.id)?.onOrder ?? 0, compat: compatKey(compat.get(r.id) ?? []) }]));
   }
 
   // ---------- Preview ----------
@@ -245,7 +228,7 @@ export class ProductCsvService {
     const importBatchId = randomUUID();
 
     const stored: StoredPreview = await this.db(actor).tx(async (tx) => {
-      const version = await productsVersion(tx);
+      const version = await productCatalogueVersion(tx);
       const base = { shopId: actor.shopId, userId: actor.userId, version, importBatchId, header, mappingProblems, existing: fields.existing, newSuppliers: [], newCategories: [], result: null };
       if (mappingProblems.length) return { ...base, rows: [] };
       const shop = await loadShopInfo(tx);
@@ -408,6 +391,7 @@ export class ProductCsvService {
         continue;
       }
       row.productId = match.id;
+      row.base = { trackStock: match.trackStock, preferredSupplierId: match.preferredSupplierId, costMinor: match.costMinor };
       row.changedFields = changedColumns(match, v, row.present, {
         supplierChanged: v.supplier ? (supplierId ?? null) !== match.preferredSupplierId : false,
         categoryChanged: v.category ? (categoryId ?? null) !== match.categoryId : false,
@@ -438,17 +422,22 @@ export class ProductCsvService {
   // ---------- Commit ----------
 
   /**
-   * IM1.9: applies the preview in one transaction. Lock order: `products` counter (1b) → suppliers / categories →
-   * products → stock levels (`applyStockMovements`) → inventory settings (SKU counter, 6b). A repeated commit of the
-   * same preview returns the first result; a concurrent one gets 409 STALE_RECORD (the counter moved).
+   * IM1.9: applies the preview in one transaction. Lock order: `products` counter (1b) → every Update row's product
+   * (4f, one sorted statement, review S4-2) → stock levels (`applyStockMovements`, 4g) → inventory settings (SKU
+   * counter, 6b). New suppliers / categories / products are inserts (no lock waits). A repeated commit of the same
+   * preview returns the first result; a concurrent one gets 409 STALE_RECORD (the counter moved).
+   *
+   * Review S4-3: set-based (a 5,000-row file is a few dozen statements, not ~15k), one retry at most.
    */
   async commit(actor: Actor, previewId: string): Promise<ProductImportCommitResponse> {
     const p = await this.load(actor, previewId);
     if (p.result) return p.result;
     if (p.mappingProblems.length) throw apiError('IMPORT_MAPPING_INVALID');
-    let result: ProductImportCommitResponse;
+    let out: { result: ProductImportCommitResponse; rows: StoredRow[] };
     try {
-      result = await this.db(actor).tx((tx) => this.apply(tx, actor, p, previewId), { timeout: 60_000, maxWait: 10_000 });
+      out = await this.prisma
+        .forShop({ shopId: actor.shopId, userId: actor.userId }, { maxRetries: 1 })
+        .tx((tx) => this.apply(tx, actor, p, previewId), { timeout: 55_000, maxWait: 10_000 });
     } catch (err) {
       if (err instanceof ApiException && err.code === 'STALE_RECORD') {
         const again = await this.load(actor, previewId);
@@ -457,39 +446,65 @@ export class ProductCsvService {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ApiException(409, 'STALE_RECORD', STALE_MESSAGE);
       throw err;
     }
-    await this.redis.setJson(key(actor.shopId, previewId), { ...p, result }, TTL);
-    return result;
+    // Rows failed at commit (S4-6) join the error CSV.
+    await this.redis.setJson(key(actor.shopId, previewId), { ...p, rows: out.rows, result: out.result }, TTL);
+    return out.result;
   }
 
-  private async apply(tx: ScopedTx, actor: Actor, p: StoredPreview, previewId: string): Promise<ProductImportCommitResponse> {
-    const before = await lockProducts(tx, actor.shopId);
+  private async apply(tx: ScopedTx, actor: Actor, p: StoredPreview, previewId: string): Promise<{ result: ProductImportCommitResponse; rows: StoredRow[] }> {
+    const before = await lockProductCatalogue(tx, actor.shopId);
     if (before !== p.version) throw new ApiException(409, 'STALE_RECORD', STALE_MESSAGE);
+    const rows: StoredRow[] = p.rows.map((r) => ({ ...r, errors: [...r.errors] }));
+
+    // Level 4f, once and sorted (S4-2): every product an Update row writes. Then read them under the lock.
+    const updateIds = [...new Set(rows.filter((r) => r.outcome === 'UPDATE' && r.value && r.productId).map((r) => r.productId!))];
+    await lockProducts(tx, updateIds);
+    const current = new Map<string, Product>();
+    for (const ids of chunks(updateIds, 5_000)) for (const row of await tx.product.findMany({ where: { id: { in: ids } } })) current.set(row.id, row);
+    if (current.size !== updateIds.length) throw new ApiException(409, 'STALE_RECORD', STALE_MESSAGE);
+
+    // S4-6: purchasing writes that do not move the counter. Re-check what they change for the rows that write it.
+    const fail = (row: StoredRow, column: ProductCsvColumn, message: string) => {
+      row.outcome = 'ERROR';
+      row.errors.push({ column, message: `Row ${row.rowNumber}: ${message}` });
+    };
+    const archives = (row: StoredRow) => row.present.includes('active') && !row.value!.active && !current.get(row.productId!)!.archivedAt;
+    const updates = rows.filter((r) => r.outcome === 'UPDATE' && r.value);
+    const onOpenPo = await poCoverageByProduct(
+      tx,
+      updates.filter(archives).map((r) => r.productId!),
+    );
+    for (const row of updates) {
+      const cur = current.get(row.productId!)!;
+      const b = row.base;
+      if (archives(row) && onOpenPo.get(cur.id)?.firstOpenPo) fail(row, 'active', `${cur.name} is on an open purchase order – receive or remove it before archiving`);
+      else if (b && row.present.includes('track_stock') && cur.trackStock !== b.trackStock) fail(row, 'track_stock', `stock tracking of ${cur.name} changed since the preview – upload the file again`);
+      else if (b && row.present.includes('supplier') && cur.preferredSupplierId !== b.preferredSupplierId) fail(row, 'supplier', `the preferred supplier of ${cur.name} changed since the preview – upload the file again`);
+      else if (b && row.present.includes('cost') && cur.costMinor !== b.costMinor) fail(row, 'cost', `the average cost of ${cur.name} changed since the preview – upload the file again`);
+    }
+
     const counts = { created: 0, updated: 0, unchanged: 0, skipped: 0, errors: 0 };
-    const work = p.rows.filter((r) => {
+    for (const r of rows) {
       if (r.outcome === 'ERROR') counts.errors++;
       else if (r.outcome === 'SKIP') counts.skipped++;
       else if (r.outcome === 'UNCHANGED') counts.unchanged++;
-      return (r.outcome === 'CREATE' || r.outcome === 'UPDATE') && r.value;
-    });
+    }
+    const work = rows.filter((r) => (r.outcome === 'CREATE' || r.outcome === 'UPDATE') && r.value);
 
     // Suppliers and categories (created when missing; names as first written in the file).
     const sups = await tx.supplier.findMany({ select: { id: true, name: true, archivedAt: true } });
     const supByName = new Map(sups.filter((s) => !s.archivedAt).map((s) => [lc(s.name), s.id]));
     const supName = new Map(sups.map((s) => [s.id, s.name]));
-    let newSuppliers = 0;
-    for (const name of p.newSuppliers) {
-      if (supByName.has(lc(name))) continue;
-      const s = await tx.supplier.create({ data: { shopId: actor.shopId, name, createdByUserId: actor.userId }, select: { id: true } });
-      supByName.set(lc(name), s.id);
-      newSuppliers++;
+    const missingSups = [...new Map(p.newSuppliers.filter((n) => !supByName.has(lc(n))).map((n) => [lc(n), n])).values()];
+    if (missingSups.length) {
+      const made = await tx.supplier.createManyAndReturn({ data: missingSups.map((name) => ({ shopId: actor.shopId, name, createdByUserId: actor.userId })), select: { id: true, name: true } });
+      for (const s of made) supByName.set(lc(s.name), s.id);
     }
     const catByName = new Map((await tx.productCategory.findMany({ select: { id: true, name: true } })).map((c) => [lc(c.name), c.id]));
-    let newCategories = 0;
-    for (const name of p.newCategories) {
-      if (catByName.has(lc(name))) continue;
-      const c = await tx.productCategory.create({ data: { shopId: actor.shopId, name }, select: { id: true } });
-      catByName.set(lc(name), c.id);
-      newCategories++;
+    const missingCats = [...new Map(p.newCategories.filter((n) => !catByName.has(lc(n))).map((n) => [lc(n), n])).values()];
+    if (missingCats.length) {
+      const made = await tx.productCategory.createManyAndReturn({ data: missingCats.map((name) => ({ shopId: actor.shopId, name })), select: { id: true, name: true } });
+      for (const c of made) catByName.set(lc(c.name), c.id);
     }
 
     // Auto SKUs for new rows without one (PD3: the shared counter skips taken values; stored last).
@@ -499,22 +514,40 @@ export class ProductCsvService {
     for (const r of work) if (r.value?.sku) taken.add(lc(r.value.sku));
     let skuCounterUsed = false;
 
-    const moves: StockMove[] = [];
+    // A ticket or receipt may have moved an Update row's product since the preview (movements do not move the
+    // counter): its opening stock is then ignored (one query for all of them).
+    const openingIds = work.filter((r) => r.outcome === 'UPDATE' && r.applyOpeningStock).map((r) => r.productId!);
+    const moved = new Set(
+      openingIds.length
+        ? (await tx.$queryRaw<{ productId: string }[]>`
+            SELECT DISTINCT "productId" FROM "stock_movements" WHERE "shopId" = app_current_shop_id() AND "productId" = ANY(${openingIds}::text[])`).map((r) => r.productId)
+        : [],
+    );
+    // Compatible models of Update rows that keep theirs (for the search text).
+    const keepModelsIds = work.filter((r) => r.outcome === 'UPDATE' && !r.present.includes('compatible_models')).map((r) => r.productId!);
+    const keptModels = new Map<string, CompatRow[]>();
+    for (const ids of chunks(keepModelsIds, 5_000)) {
+      for (const m of await tx.productCompatibleModel.findMany({ where: { productId: { in: ids } }, orderBy: [{ productId: 'asc' }, { position: 'asc' }] })) {
+        keptModels.set(m.productId, [...(keptModels.get(m.productId) ?? []), { deviceType: m.deviceType as CompatRow['deviceType'], brand: m.brand, model: m.model }]);
+      }
+    }
+
     const now = new Date();
+    const creates: { row: StoredRow; data: Prisma.ProductCreateManyInput }[] = [];
+    const updated: UpdateRow[] = [];
+    const compatWrites: { productId: string | null; sku: string; models: ProductCsvValue['compatibleModels'] }[] = [];
+    const costAudits: AuditEvent[] = [];
+    const moves: (StockMove & { sku: string })[] = [];
     for (const row of work) {
       const v = row.value!;
-      const cur = row.outcome === 'UPDATE' ? await tx.product.findFirst({ where: { id: row.productId! } }) : null;
-      if (row.outcome === 'UPDATE' && !cur) throw new ApiException(409, 'STALE_RECORD', STALE_MESSAGE);
+      const cur = row.outcome === 'UPDATE' ? current.get(row.productId!)! : null;
       // The product's current supplier is kept when the row names it (even archived: an export re-imports unchanged).
       const keep = cur?.preferredSupplierId && v.supplier && lc(supName.get(cur.preferredSupplierId) ?? '') === lc(v.supplier) ? cur.preferredSupplierId : null;
       const supplierId = v.supplier ? (keep ?? supByName.get(lc(v.supplier)) ?? null) : null;
       const categoryId = v.category ? (catByName.get(lc(v.category)) ?? null) : null;
-      const compatibleModels = v.compatibleModels.map((m, position) => ({ shopId: actor.shopId, deviceType: m.deviceType, brand: m.brand, model: m.model, modelKey: normaliseModelKey(m.model), position }));
-      const first = compatibleModels[0];
-      const single = { deviceType: first?.deviceType ?? null, brand: first?.brand ?? null, model: first?.model ?? null, modelKey: first?.modelKey ?? null };
-      let productId: string;
-      let openingAllowed = row.applyOpeningStock;
-      if (row.outcome === 'CREATE') {
+      const first = v.compatibleModels[0];
+      const single = { deviceType: first?.deviceType ?? null, brand: first?.brand ?? null, model: first?.model ?? null, modelKey: normaliseModelKey(first?.model ?? null) };
+      if (!cur) {
         let sku = v.sku;
         if (!sku) {
           const s = suggestSku(v.kind === 'ACCESSORY' ? (settings?.skuPrefixAccessory ?? DEFAULT_SKU_PREFIX_ACCESSORY) : (settings?.skuPrefixPart ?? DEFAULT_SKU_PREFIX_PART), nextSku, (k) => taken.has(k));
@@ -523,7 +556,8 @@ export class ProductCsvService {
           skuCounterUsed = true;
           taken.add(lc(sku));
         }
-        const created = await tx.product.create({
+        creates.push({
+          row,
           data: {
             shopId: actor.shopId,
             kind: v.kind,
@@ -542,72 +576,96 @@ export class ProductCsvService {
             archivedAt: v.active ? null : now,
             createdByUserId: actor.userId,
             ...single,
-            searchText: productSearchText({ name: v.name, sku, barcode: v.barcode, supplierSku: v.supplierSku, compatibleModels: v.compatibleModels }),
-          },
-          select: { id: true },
-        });
-        productId = created.id;
-        if (compatibleModels.length) await tx.productCompatibleModel.createMany({ data: compatibleModels.map((m) => ({ ...m, productId })) });
-        counts.created++;
-      } else {
-        if (!cur) throw new ApiException(409, 'STALE_RECORD', STALE_MESSAGE);
-        productId = cur.id;
-        const has = (c: ProductCsvColumn) => row.present.includes(c);
-        // A ticket may have used the product since the preview (movements do not move the counter).
-        if (openingAllowed) openingAllowed = !(await tx.stockMovement.findFirst({ where: { productId }, select: { id: true } }));
-        const data: Prisma.ProductUncheckedUpdateInput = {
-          ...(has('name') ? { name: v.name } : {}),
-          ...(has('kind') ? { kind: v.kind } : {}),
-          ...(has('barcode') ? { barcode: v.barcode } : {}),
-          ...(has('category') ? { categoryId } : {}),
-          ...(has('price') ? { priceMinor: v.priceMinor } : {}),
-          ...(has('cost') && !openingAllowed ? { costMinor: v.costMinor } : {}),
-          ...(has('tax_class') ? { taxClass: v.taxClass } : {}),
-          ...(has('track_stock') ? { trackStock: v.trackStock } : {}),
-          ...(openingAllowed ? { trackStock: true } : {}),
-          ...(has('reorder_point') ? { reorderPoint: v.reorderPoint } : {}),
-          ...(has('reorder_qty') ? { reorderQty: v.reorderQty } : {}),
-          ...(has('supplier') ? { preferredSupplierId: supplierId } : {}),
-          ...(has('supplier_sku') ? { supplierSku: v.supplierSku } : {}),
-          ...(has('active') ? { archivedAt: v.active ? null : (cur.archivedAt ?? now) } : {}),
-          ...(has('compatible_models') ? single : {}),
-        };
-        const models = has('compatible_models') ? v.compatibleModels : (await tx.productCompatibleModel.findMany({ where: { productId }, orderBy: { position: 'asc' } })).map((m) => ({ brand: m.brand, model: m.model }));
-        await tx.product.update({
-          where: { id: productId },
-          data: {
-            ...data,
-            version: { increment: 1 },
-            searchText: productSearchText({
-              name: has('name') ? v.name : cur.name,
-              sku: cur.sku,
-              barcode: has('barcode') ? v.barcode : cur.barcode,
-              supplierSku: has('supplier_sku') ? v.supplierSku : cur.supplierSku,
-              compatibleModels: models,
-            }),
+            searchText: productSearchText({ name: v.name, sku, barcode: v.barcode, supplierSku: v.supplierSku }, v.compatibleModels),
           },
         });
-        if (has('compatible_models')) {
-          await tx.productCompatibleModel.deleteMany({ where: { productId } });
-          if (compatibleModels.length) await tx.productCompatibleModel.createMany({ data: compatibleModels.map((m) => ({ ...m, productId })) });
+        if (v.compatibleModels.length) compatWrites.push({ productId: null, sku, models: v.compatibleModels });
+        if (row.applyOpeningStock && (v.openingStock ?? 0) > 0) {
+          moves.push({ sku, productId: '', kind: 'IMPORT', quantity: v.openingStock!, unitCostMinor: v.costMinor, note: OPENING_STOCK_NOTE, importBatchId: p.importBatchId });
         }
-        counts.updated++;
+        counts.created++;
+        continue;
+      }
+      const has = (c: ProductCsvColumn) => row.present.includes(c);
+      const openingAllowed = row.applyOpeningStock && !moved.has(cur.id);
+      const next: UpdateRow = {
+        id: cur.id,
+        name: has('name') ? v.name : cur.name,
+        kind: has('kind') ? v.kind : cur.kind,
+        barcode: has('barcode') ? v.barcode : cur.barcode,
+        categoryId: has('category') ? categoryId : cur.categoryId,
+        priceMinor: has('price') ? v.priceMinor : cur.priceMinor,
+        costMinor: has('cost') && !openingAllowed ? v.costMinor : cur.costMinor,
+        taxClass: has('tax_class') ? v.taxClass : cur.taxClass,
+        trackStock: openingAllowed ? true : has('track_stock') ? v.trackStock : cur.trackStock,
+        reorderPoint: has('reorder_point') ? v.reorderPoint : cur.reorderPoint,
+        reorderQty: has('reorder_qty') ? v.reorderQty : cur.reorderQty,
+        preferredSupplierId: has('supplier') ? supplierId : cur.preferredSupplierId,
+        supplierSku: has('supplier_sku') ? v.supplierSku : cur.supplierSku,
+        archivedAt: has('active') ? (v.active ? null : (cur.archivedAt ?? now)) : cur.archivedAt,
+        ...(has('compatible_models') ? single : { deviceType: cur.deviceType, brand: cur.brand, model: cur.model, modelKey: cur.modelKey }),
+        searchText: '',
+      };
+      next.searchText = productSearchText(
+        { name: next.name, sku: cur.sku, barcode: next.barcode, supplierSku: next.supplierSku },
+        has('compatible_models') ? v.compatibleModels : (keptModels.get(cur.id) ?? []),
+      );
+      updated.push(next);
+      if (has('compatible_models')) compatWrites.push({ productId: cur.id, sku: cur.sku, models: v.compatibleModels });
+      // Review S4-9: a cost changed by the file is audited like a hand correction, one `product.cost_changed` per
+      // product (the `products.imported` summary below carries the batch id).
+      if (next.costMinor !== cur.costMinor) {
+        costAudits.push({
+          shopId: actor.shopId,
+          actorUserId: actor.userId,
+          action: 'product.cost_changed',
+          entityId: cur.id,
+          before: { costMinor: cur.costMinor },
+          after: { costMinor: next.costMinor, importBatchId: p.importBatchId },
+        });
       }
       if (openingAllowed && (v.openingStock ?? 0) > 0) {
-        moves.push({ productId, kind: 'IMPORT', quantity: v.openingStock!, unitCostMinor: v.costMinor, note: OPENING_STOCK_NOTE, importBatchId: p.importBatchId });
+        moves.push({ sku: cur.sku, productId: cur.id, kind: 'IMPORT', quantity: v.openingStock!, unitCostMinor: v.costMinor, note: OPENING_STOCK_NOTE, importBatchId: p.importBatchId });
       }
+      counts.updated++;
     }
 
+    // Inserts (multi-row), then the set-based update of every Update row.
+    const idBySku = new Map<string, string>();
+    for (const part of chunks(creates, CHUNK)) {
+      const made = await tx.product.createManyAndReturn({ data: part.map((c) => c.data), select: { id: true, sku: true } });
+      for (const m of made) idBySku.set(lc(m.sku), m.id);
+    }
+    for (const part of chunks(updated, CHUNK)) await updateProducts(tx, part, now);
+    const replaced = compatWrites.filter((c) => c.productId).map((c) => c.productId!);
+    for (const ids of chunks(replaced, 5_000)) await tx.productCompatibleModel.deleteMany({ where: { productId: { in: ids } } });
+    const compatRows = compatWrites.flatMap((c) => {
+      const productId = c.productId ?? idBySku.get(lc(c.sku))!;
+      return c.models.map((m, position) => ({ shopId: actor.shopId, productId, deviceType: m.deviceType, brand: m.brand, model: m.model, modelKey: normaliseModelKey(m.model), position }));
+    });
+    for (const part of chunks(compatRows, 2_000)) await tx.productCompatibleModel.createMany({ data: part });
+
     // Stock levels (level 4g), then the SKU counter (6b, last).
-    const applied = moves.length ? await applyStockMovements(tx, { shopId: actor.shopId, userId: actor.userId }, moves) : [];
+    const stockMoves: StockMove[] = moves.map(({ sku, ...m }) => ({ ...m, productId: m.productId || idBySku.get(lc(sku))! }));
+    const applied = stockMoves.length ? await applyStockMovements(tx, { shopId: actor.shopId, userId: actor.userId }, stockMoves) : [];
     if (skuCounterUsed) await tx.$executeRaw`UPDATE "shop_inventory_settings" SET "nextSkuNumber" = GREATEST("nextSkuNumber", ${nextSku}) WHERE "shopId" = ${actor.shopId}`;
-    const version = await bumpProducts(tx);
-    const summary = { ...counts, movements: applied.length, newSuppliers, newCategories, importBatchId: p.importBatchId };
+    const version = await bumpProductCatalogue(tx);
+    const summary = {
+      ...counts,
+      movements: applied.length,
+      newSuppliers: missingSups.length,
+      newCategories: missingCats.length,
+      importBatchId: p.importBatchId,
+    };
+    await writeAudits(tx, costAudits);
     await writeAudit(tx, { shopId: actor.shopId, actorUserId: actor.userId, action: 'products.imported', entityId: actor.shopId, after: summary });
     return {
-      ...summary,
-      errorCsvUrl: counts.errors > 0 ? `/api/products/import/${previewId}/errors.csv` : null,
-      catalogueVersion: version,
+      rows,
+      result: {
+        ...summary,
+        errorCsvUrl: counts.errors > 0 ? `/api/products/import/${previewId}/errors.csv` : null,
+        catalogueVersion: version,
+      },
     };
   }
 
@@ -662,4 +720,56 @@ function changedColumns(p: ExistingProduct, v: ProductCsvValue, present: Product
     active: () => (p.archivedAt === null) !== v.active,
   };
   return present.filter((c): c is Fieldable => c !== 'opening_stock').filter((c) => checks[c]());
+}
+
+/** The full next state of an Update row's product (every column the import may write). */
+interface UpdateRow {
+  id: string;
+  name: string;
+  kind: string;
+  barcode: string | null;
+  categoryId: string | null;
+  priceMinor: number;
+  costMinor: number | null;
+  taxClass: string;
+  trackStock: boolean;
+  reorderPoint: number | null;
+  reorderQty: number | null;
+  preferredSupplierId: string | null;
+  supplierSku: string | null;
+  archivedAt: Date | null;
+  deviceType: string | null;
+  brand: string | null;
+  model: string | null;
+  modelKey: string | null;
+  searchText: string;
+}
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/** One UPDATE … FROM (VALUES …) for these rows (their product rows are already locked); `version` +1 each. */
+async function updateProducts(tx: ScopedTx, rows: readonly UpdateRow[], now: Date): Promise<void> {
+  if (rows.length === 0) return;
+  const values = rows.map(
+    (r) => Prisma.sql`(${r.id}::text, ${r.name}::text, ${r.kind}::"ProductKind", ${r.barcode}::text, ${r.categoryId}::text, ${r.priceMinor}::int,
+      ${r.costMinor}::int, ${r.taxClass}::"TaxClass", ${r.trackStock}::boolean, ${r.reorderPoint}::int, ${r.reorderQty}::int,
+      ${r.preferredSupplierId}::text, ${r.supplierSku}::text, ${iso(r.archivedAt)}::timestamp, ${r.deviceType}::"DeviceType", ${r.brand}::text,
+      ${r.model}::text, ${r.modelKey}::text, ${r.searchText}::text)`,
+  );
+  await tx.$executeRaw`
+    UPDATE "products" AS p SET
+      "name" = v."name", "kind" = v."kind", "barcode" = v."barcode", "categoryId" = v."categoryId", "priceMinor" = v."priceMinor",
+      "costMinor" = v."costMinor", "taxClass" = v."taxClass", "trackStock" = v."trackStock", "reorderPoint" = v."reorderPoint",
+      "reorderQty" = v."reorderQty", "preferredSupplierId" = v."preferredSupplierId", "supplierSku" = v."supplierSku",
+      "archivedAt" = v."archivedAt", "deviceType" = v."deviceType", "brand" = v."brand", "model" = v."model", "modelKey" = v."modelKey",
+      "searchText" = v."searchText", "version" = p."version" + 1, "updatedAt" = ${now.toISOString()}::timestamp
+    FROM (VALUES ${Prisma.join(values)}) AS v("id", "name", "kind", "barcode", "categoryId", "priceMinor", "costMinor", "taxClass", "trackStock",
+      "reorderPoint", "reorderQty", "preferredSupplierId", "supplierSku", "archivedAt", "deviceType", "brand", "model", "modelKey", "searchText")
+    WHERE p."id" = v."id" AND p."shopId" = app_current_shop_id()`;
+}
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
 }

@@ -55,6 +55,7 @@ import { PUBLIC_LINKS, QUOTE_SEND_HOOKS } from './quotes/public-links';
 import { TicketMessagingService } from './notifications/ticket-messaging.service';
 import { WebhooksService } from './notifications/webhooks.service';
 import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
+import { INVENTORY_CONTROLLERS, INVENTORY_PROVIDERS } from './inventory/inventory.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
@@ -86,6 +87,8 @@ export const CONTROLLERS = [
   WebhooksController,
   // Sprint 3 A: pricing, lines & quotes, attachments, printing
   ...SPRINT3A_CONTROLLERS,
+  // Sprint 4: inventory
+  ...INVENTORY_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -147,6 +150,8 @@ export class AppModule {
         { provide: CUSTOMER_MESSAGING_DATA, useClass: NotificationsCustomerMessagingData },
         { provide: QUOTE_SEND_HOOKS, useClass: NotificationsQuoteSendHooks },
         QuoteSendPreviewService,
+        // Sprint 4: inventory
+        ...INVENTORY_PROVIDERS,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

@@ -13,8 +13,9 @@ export class ApiException extends HttpException {
     readonly code: ApiErrorCode,
     message: string,
     readonly issues?: ApiIssue[],
+    readonly details?: Record<string, unknown>,
   ) {
-    super({ statusCode, code, message, ...(issues ? { issues } : {}) } satisfies ApiError, statusCode);
+    super({ statusCode, code, message, ...(issues ? { issues } : {}), ...(details ? { details } : {}) } satisfies ApiError, statusCode);
   }
 }
 
@@ -32,9 +33,9 @@ export function fillMessage(template: string, vars: Record<string, string> = {})
 }
 
 /** A domain error with the contracts status and default message (placeholders filled from `vars`). */
-export function apiError(code: ApiErrorCode, vars?: Record<string, string>, message?: string): ApiException {
+export function apiError(code: ApiErrorCode, vars?: Record<string, string>, message?: string, details?: Record<string, unknown>): ApiException {
   const template = message ?? API_ERROR_MESSAGES[code] ?? code;
-  return new ApiException(API_ERROR_STATUS[code], code, fillMessage(template, vars));
+  return new ApiException(API_ERROR_STATUS[code], code, fillMessage(template, vars), undefined, details);
 }
 
 export const STATUS_TO_CODE: Record<number, ApiErrorCode> = {

@@ -148,8 +148,21 @@ export const SPRINT4_AUDIT_ACTIONS = [
   'shop.tax_mode_notice_dismissed',
 ] as const;
 
+/**
+ * Sprint 4 system audit actions (no user: `actorUserId` null = "System"), written by the daily jobs.
+ * - `stock.integrity_mismatch` (entity Product): the nightly SL2 check found Σ movements ≠ on-hand; after
+ *   `{ locationId, onHand, ledger }`. Logged as `ALERT stock-integrity-mismatch` too.
+ */
+export const SPRINT4_SYSTEM_AUDIT_ACTIONS = ['stock.integrity_mismatch'] as const;
+
 /** Every audit action (Sprint 1, 2, 3, then 4). */
-export const AUDIT_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3_AUDIT_ACTIONS, ...SPRINT4_AUDIT_ACTIONS] as const;
+export const AUDIT_ACTIONS = [
+  ...SPRINT1_AUDIT_ACTIONS,
+  ...SPRINT2_AUDIT_ACTIONS,
+  ...SPRINT3_AUDIT_ACTIONS,
+  ...SPRINT4_AUDIT_ACTIONS,
+  ...SPRINT4_SYSTEM_AUDIT_ACTIONS,
+] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
 export type AuditAction = z.infer<typeof AuditAction>;
@@ -284,6 +297,7 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'purchase_order.cancelled': { label: 'Cancelled purchase order', group: 'inventory', entityType: 'PurchaseOrder' },
   'shop.inventory_settings_updated': { label: 'Changed inventory settings', group: 'inventory', entityType: 'Shop' },
   'shop.tax_mode_notice_dismissed': { label: 'Dismissed the tax-mode notice', group: 'tax', entityType: 'Shop' },
+  'stock.integrity_mismatch': { label: 'Stock check found a mismatch', group: 'inventory', entityType: 'Product' },
 };
 
 export function auditActionsInGroup(group: AuditActionGroup): AuditAction[] {

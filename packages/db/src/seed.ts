@@ -7,6 +7,8 @@
  *  - "Lahore Mobile Clinic" (PK), owner owner.pk@demo.test (second tenant for isolation testing)
  *  - Sprint 3: "Camden Phone Fix" (GB), owner owner.uk@demo.test; every shop gets a price list, parts, quote/print
  *    settings, sample terms v1 and lines on some open tickets (see seed-pricing.ts).
+ *  - Sprint 4: every shop gets three suppliers (one archived), tracked parts with reorder points, and PO-0001..0004
+ *    (received, partly received, ordered + overdue, draft) with real RECEIVE_PO movements (see seed-purchasing.ts).
  *  - Sprint 2: default ticket statuses + settings for both shops, and demo customers, devices and tickets across
  *    every status (about three dozen customers for the US shop, eight for the PK shop). See seed-tickets.ts.
  * Every password is Password123! in development/test. On staging (a production build) the seed runs only with
@@ -20,6 +22,7 @@ import { hashPassword } from 'better-auth/crypto';
 import { DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS } from '@repairos/contracts';
 import { resolveSeedMode } from './seed-guard';
 import { seedPricing } from './seed-pricing';
+import { seedPurchasing } from './seed-purchasing';
 import { seedCustomersAndTickets } from './seed-tickets';
 
 interface SeedUser {
@@ -353,6 +356,9 @@ async function main() {
       }
       // Sprint 3 A: price list, parts, quote/print settings, sample terms, lines on open tickets.
       await seedPricing(prisma, { id: s.id, name: s.name, country: s.country, currency: MARKET_DEFAULTS[s.country].currency, ownerId: owner.id });
+      // Sprint 4: suppliers, purchase orders (one received, one partly received, one overdue, one draft), low stock.
+      const receiverId = s.country === 'US' ? (await prisma.user.findUnique({ where: { email: 'frontdesk@demo.test' } }))?.id : undefined;
+      await seedPurchasing(prisma, { id: s.id, country: s.country, ownerId: owner.id, receiverId });
     }
     if (staging) {
       // Defence in depth: the outbox trigger already skips writes without a shop context (B33), so this normally

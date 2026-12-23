@@ -271,8 +271,9 @@ export type CreateInventoryProductInput = z.input<typeof CreateInventoryProductI
 /**
  * PATCH /api/products/:id · `inventory.manage` → 200 `InventoryProductDetail`. Partial; `version` required.
  * - The average cost is NOT editable here (use POST /api/products/:id/cost).
- * - `trackStock: true` on an untracked product may carry `currentStock` (PD4.2 "Enter current stock"): a COUNT
- *   movement to that quantity. `trackStock: false` freezes on-hand (PD4.3).
+ * - `trackStock: true` on an untracked product may carry `currentStock` (PD4.2 "Enter current stock"): an
+ *   ADJUSTMENT (reason CORRECTION, note `MOVEMENT_NOTES.trackingOn`) to that quantity. (COUNT rows need a stock take:
+ *   `stock_movements_count_check`.) `trackStock: false` freezes on-hand (PD4.3).
  * - Price/tax class changes never touch existing ticket lines (B8). Audits `product.updated` (before/after of price,
  *   tax class, barcode, SKU, tracking, reorder point/qty, supplier; no free text).
  * Errors: as create, plus 409 STALE_RECORD, 409 PRODUCT_ARCHIVED.
@@ -558,8 +559,9 @@ export type QuoteMargin = z.infer<typeof QuoteMargin>;
 
 /**
  * POST /api/products/:id/adjust · `inventory.adjust` · `Idempotency-Key` → 200 `StockWriteResponse`.
- * ADD/REMOVE write an ADJUSTMENT (REMOVE never below zero → 409 ADJUSTMENT_BELOW_ZERO `{ available }`); SET writes a
- * COUNT of counted − current (variance 0 → no movement, `movement: null`, "Stock already matches"). Audits
+ * ADD/REMOVE write an ADJUSTMENT (REMOVE never below zero → 409 ADJUSTMENT_BELOW_ZERO `{ available }`); SET writes an
+ * ADJUSTMENT (reason CORRECTION) of counted − current (variance 0 → no movement, `movement: null`, "Stock already
+ * matches"). COUNT movements belong to stock takes only (`stock_movements_count_check` needs `stockCountId`). Audits
  * `stock.adjusted` (product, kind, quantity, reason code). Errors: 400, 403, 404 PRODUCT_NOT_FOUND, 409.
  */
 export const AdjustStockInput = z

@@ -44,8 +44,39 @@ export function subjectSafe(value: string, fallback: string, max = 80): string {
   return cleaned || fallback;
 }
 
-function layout(opts: { preheader: string; bodyHtml: string; button: { label: string; url: string }; footerHtml: string }): string {
-  const url = escapeHtml(opts.button.url);
+export interface EmailButton {
+  label: string;
+  url: string;
+  /** primary (filled, default) or secondary (outlined in the brand colour). */
+  variant?: 'primary' | 'secondary';
+}
+
+function buttonHtml(b: EmailButton): string {
+  const style =
+    b.variant === 'secondary'
+      ? `display:inline-block;background:#ffffff;color:${BRAND};border:2px solid ${BRAND};text-decoration:none;font-weight:600;font-size:15px;padding:10px 18px;border-radius:6px;`
+      : `display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 20px;border-radius:6px;`;
+  return `<a href="${escapeHtml(b.url)}" style="${style}">${escapeHtml(b.label)}</a>`;
+}
+
+/**
+ * The shared shell. One button (invites, resets) also prints "Or copy this link" under it; several buttons (Sprint 4
+ * low-stock digest, spec G19) sit side by side and wrap on narrow screens, without the copy-link line.
+ */
+function layout(opts: { preheader: string; bodyHtml: string; button?: EmailButton; buttons?: EmailButton[]; footerHtml: string }): string {
+  const buttons = opts.buttons ?? (opts.button ? [opts.button] : []);
+  const single = buttons.length === 1 ? buttons[0]! : null;
+  const url = single ? escapeHtml(single.url) : '';
+  const buttonRow = single
+    ? `<tr><td style="padding:24px 32px;">
+${buttonHtml(single)}
+</td></tr>
+<tr><td style="padding:0 32px 8px 32px;font-size:13px;line-height:1.5;color:#5b6475;">Or copy this link into your browser:<br><a href="${url}" style="color:${BRAND};word-break:break-all;">${url}</a></td></tr>`
+    : buttons.length
+      ? `<tr><td style="padding:20px 32px 8px 32px;">
+${buttons.map((b) => `<span style="display:inline-block;margin:0 8px 8px 0;">${buttonHtml(b)}</span>`).join('\n')}
+</td></tr>`
+      : '';
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RepairOS</title></head>
@@ -56,10 +87,7 @@ function layout(opts: { preheader: string; bodyHtml: string; button: { label: st
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:8px;border:1px solid #e3e6eb;">
 <tr><td style="padding:24px 32px 8px 32px;font-size:18px;font-weight:700;color:${BRAND};">RepairOS</td></tr>
 <tr><td style="padding:8px 32px 0 32px;font-size:15px;line-height:1.5;">${opts.bodyHtml}</td></tr>
-<tr><td style="padding:24px 32px;">
-<a href="${url}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 20px;border-radius:6px;">${escapeHtml(opts.button.label)}</a>
-</td></tr>
-<tr><td style="padding:0 32px 8px 32px;font-size:13px;line-height:1.5;color:#5b6475;">Or copy this link into your browser:<br><a href="${url}" style="color:${BRAND};word-break:break-all;">${url}</a></td></tr>
+${buttonRow}
 <tr><td style="padding:16px 32px 24px 32px;font-size:13px;line-height:1.5;color:#5b6475;">${opts.footerHtml}</td></tr>
 </table>
 </td></tr>
@@ -155,3 +183,6 @@ export function passwordResetEmail(i: PasswordResetEmailInput): RenderedEmail {
   ].join('\n');
   return { subject, html, text };
 }
+
+/** The shared layout for templates in other files (Sprint 4 `lowStockDigestEmail`). */
+export const emailLayout = layout;

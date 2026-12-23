@@ -6,6 +6,7 @@
  * `['shop', id, 'inventory', …]` so one invalidation after a stock write refreshes every view of it
  * (product, lists, summary, low stock, movements, counts, purchase orders).
  */
+import { newIdempotencyKey } from './check-in';
 import {
   INVENTORY_PATHS,
   TaxModeNotice,
@@ -80,11 +81,8 @@ export function useIdempotencyKey(): { key: string; renew: () => void } {
   return { key, renew: () => setKey(newIdempotencyKey()) };
 }
 
-export function newIdempotencyKey(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
+/** The API requires a UUID `Idempotency-Key` (400 otherwise); `randomUUID` is missing outside secure contexts. */
+export { newIdempotencyKey };
 
 export function useInventorySummary(enabled = true) {
   const shopId = useShopId();

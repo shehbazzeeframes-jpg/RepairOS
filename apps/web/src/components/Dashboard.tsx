@@ -28,9 +28,15 @@ import {
   InboxStackIcon,
   PlusIcon,
 } from '@heroicons/react/24/outline';
-import { TicketDetail, ticketPath, type InventorySummary, type TicketListItem } from '@repairos/contracts';
+import {
+  TicketDetail,
+  ticketPath,
+  type InventorySummary,
+  type TicketListItem,
+} from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { ComponentType, ReactNode, SVGProps } from 'react';
+import { useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
+import { FromLowStockDialog } from './inventory/FromLowStockDialog';
 import { useCan } from './RequirePermission';
 import { TicketTable } from './tickets/TicketTable';
 import { ShortcutHint } from './ui/ShortcutHint';
@@ -57,6 +63,7 @@ function Tile({
   onRetry,
   isAlert,
   ariaLabel,
+  action,
 }: {
   label: string;
   value: number | undefined;
@@ -69,6 +76,8 @@ function Tile({
   isAlert?: boolean;
   /** Accessible name; defaults to "{label}: {value}". */
   ariaLabel?: string;
+  /** A nested small button (Astryx ClickableCardWithNestedButton pattern), e.g. Low stock → "Create orders". */
+  action?: ReactNode;
 }) {
   const body: ReactNode = isLoading ? (
     <Skeleton width={56} height={40} />
@@ -105,6 +114,7 @@ function Tile({
       <Text type="supporting" color="secondary">
         {hint}
       </Text>
+      {action && !isLoading && !isError ? <HStack>{action}</HStack> : null}
     </VStack>
   );
   if (isError)
@@ -114,36 +124,68 @@ function Tile({
       </Card>
     );
   return (
-    <ClickableCard label={ariaLabel ?? `${label}: ${value ?? ''}`} href={href} padding={5} height="100%">
+    <ClickableCard
+      label={ariaLabel ?? `${label}: ${value ?? ''}`}
+      href={href}
+      padding={5}
+      height="100%"
+    >
       {content}
     </ClickableCard>
   );
 }
 
 /** LS2 (spec sprint4 §15.1): low stock count; hidden when the shop tracks nothing. */
-export function lowStockTileValues(s: InventorySummary): { value: number; hint: string; ariaLabel: string } {
+export function lowStockTileValues(s: InventorySummary): {
+  value: number;
+  hint: string;
+  ariaLabel: string;
+} {
   const value = s.byStatus.low + s.byStatus.out + s.byStatus.negative;
-  const parts = [s.byStatus.out ? `${s.byStatus.out} out of stock` : null, s.byStatus.negative ? `${s.byStatus.negative} owed to tickets` : null].filter(Boolean);
-  const hint = value === 0 ? 'Nothing is low' : parts.join(' · ') || 'At or below the reorder point';
-  return { value, hint, ariaLabel: `Low stock: ${value}${parts.length ? `, ${parts.join(', ')}` : ''}` };
+  const parts = [
+    s.byStatus.out ? `${s.byStatus.out} out of stock` : null,
+    s.byStatus.negative ? `${s.byStatus.negative} owed to tickets` : null,
+  ].filter(Boolean);
+  const hint =
+    value === 0 ? 'Nothing is low' : parts.join(' · ') || 'At or below the reorder point';
+  return {
+    value,
+    hint,
+    ariaLabel: `Low stock: ${value}${parts.length ? `, ${parts.join(', ')}` : ''}`,
+  };
 }
 
 function LowStockTile() {
   const q = useInventorySummary();
+  const can = useCan();
+  const [isOrdering, setIsOrdering] = useState(false);
   if (q.data && q.data.trackedCount === 0) return null;
   const v = q.data ? lowStockTileValues(q.data) : null;
   return (
-    <Tile
-      label="Low stock"
-      value={v?.value}
-      href="/inventory/products?stock=low"
-      icon={ArrowTrendingDownIcon}
-      hint={v?.hint ?? ''}
-      ariaLabel={v?.ariaLabel}
-      isLoading={q.isPending}
-      isError={q.isError}
-      onRetry={() => void q.refetch()}
-    />
+    <>
+      {isOrdering ? <FromLowStockDialog onClose={() => setIsOrdering(false)} /> : null}
+      <Tile
+        action={
+          can('purchasing.manage') && (v?.value ?? 0) > 0 ? (
+            <Button
+              label="Create orders"
+              size="sm"
+              variant="ghost"
+              onClick={() => setIsOrdering(true)}
+            />
+          ) : undefined
+        }
+        label="Low stock"
+        value={v?.value}
+        href="/inventory/products?stock=low"
+        icon={ArrowTrendingDownIcon}
+        hint={v?.hint ?? ''}
+        ariaLabel={v?.ariaLabel}
+        isLoading={q.isPending}
+        isError={q.isError}
+        onRetry={() => void q.refetch()}
+      />
+    </>
   );
 }
 

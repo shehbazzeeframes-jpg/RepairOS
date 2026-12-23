@@ -229,7 +229,6 @@ export function PurchaseOrderDetailPage({ id }: { id: string }) {
   if (q.isPending) return <RowsSkeleton rows={6} label="Loading purchase order" />;
   if (hasErrorCode(q.error, 'NOT_FOUND')) return <EmptyState headingLevel={1} title="This purchase order doesn't exist" actions={<Button label="Back to purchase orders" href="/inventory/purchase-orders" />} />;
   if (q.isError || !po) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
-  if (!isManager && po.status === 'DRAFT') return <EmptyState headingLevel={1} title="This order hasn't been placed yet." actions={<Button label="Back to purchase orders" href="/inventory/purchase-orders" />} />;
 
   const remaining = (l: PurchaseOrderLine) => Math.max(0, l.qtyOrdered - l.qtyReceived);
   const short = po.lines.filter((l) => remaining(l) > 0);

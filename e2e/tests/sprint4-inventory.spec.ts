@@ -210,7 +210,8 @@ test('print labels: the dialog saves a job and the print page renders barcodes',
   await print.reload();
   await expect(print.getByRole('heading', { level: 1, name: 'Labels · 3' })).toBeVisible();
   const frame = print.frameLocator('[data-testid="print-frame"]');
-  await expect(frame.locator('[data-barcode-value="5012345678900"]').first()).toBeAttached();
+  await expect(frame.locator('.plabel[data-fits="yes"]')).toHaveCount(3);
+  await expect(frame.locator('.psku').first()).toHaveText('A-00001');
   const req = api.s4.writes.find((w) => w.path === '/api/products/labels/print-data');
   expect(req?.body).toMatchObject({ items: [{ productId: 'prd_usbc', quantity: 3 }] });
 });
@@ -227,4 +228,78 @@ test('inventory at 1024 px and the missing product state', async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   await page.goto('/inventory/products/prd_none');
   await expect(page.getByRole('heading', { name: "This product doesn't exist" })).toBeVisible();
+});
+
+test('stock take: count a category, review the difference and post it', async ({ page }) => {
+  const api = await mockSprint4(page, { me: ME_WITH_SHOP });
+  await page.goto('/inventory/stock-take');
+  await page.getByRole('button', { name: 'New count' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'New stock take' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Screens shelf');
+  await dialog.getByRole('radio', { name: 'One category' }).click();
+  await selectOption(dialog, 'Category', 'Screens (1)');
+  await axe(page);
+  await dialog.getByRole('button', { name: 'Start counting' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Screens shelf' })).toBeVisible();
+  expect(api.s4.writes.find((w) => w.method === 'POST' && w.path === '/api/stock-counts')?.body).toEqual({ name: 'Screens shelf', scope: 'CATEGORY', categoryId: 'cat_screens' });
+
+  const counted = page.getByRole('spinbutton', { name: 'Counted for iPhone 13 screen (OLED)' });
+  await counted.fill('3');
+  await counted.press('Tab');
+  await expect.poll(() => api.s4.writes.find((w) => w.method === 'PUT')?.body).toEqual({ countedQty: 3 });
+  await expect(page.getByRole('img', { name: /^Saved .* by Alex$/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Review and post' }).click();
+  const review = page.getByRole('table', { name: 'Count review' });
+  await expect(review.getByText('iPhone 13 screen (OLED)')).toBeVisible();
+  await axe(page);
+  await page.getByRole('button', { name: 'Post count' }).click();
+  await page.getByRole('alertdialog', { name: 'Post this count?' }).getByRole('button', { name: 'Post count' }).click();
+  await expect.poll(() => api.s4.writes.find((w) => w.path.endsWith('/post'))?.body).toEqual({ version: 1, setUncountedToZero: false });
+  expect(api.s4.products.find((p) => p.id === 'prd_lcd13')?.stock.onHand).toBe(3);
+});
+
+test('suppliers: add one, then edit its lead time', async ({ page }) => {
+  const api = await mockSprint4(page, { me: ME_WITH_SHOP });
+  await page.goto('/inventory/suppliers');
+  await expect(page.getByRole('link', { name: 'Mobile Parts Co' })).toBeVisible();
+  await page.getByRole('button', { name: 'New supplier' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'New supplier' });
+  await dialog.getByRole('textbox', { name: /^Name/ }).fill('Parts Hub');
+  await dialog.getByRole('textbox', { name: /^Email/ }).fill('sales@partshub.test');
+  await axe(page);
+  await dialog.getByRole('button', { name: 'Save supplier' }).click();
+  await expect(toast(page, 'Supplier added')).toBeVisible();
+  expect(api.s4.writes.find((w) => w.method === 'POST' && w.path === '/api/suppliers')?.body).toMatchObject({ name: 'Parts Hub', email: 'sales@partshub.test' });
+
+  await page.getByRole('link', { name: 'Parts Hub' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Parts Hub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit Parts Hub' });
+  await edit.getByRole('spinbutton', { name: /^Lead time \(days\)/ }).fill('3');
+  await edit.getByRole('spinbutton', { name: /^Lead time \(days\)/ }).press('Tab');
+  await edit.getByRole('button', { name: 'Save supplier' }).click();
+  await expect(toast(page, 'Supplier saved')).toBeVisible();
+  expect(api.s4.writes.find((w) => w.method === 'PATCH')?.body).toMatchObject({ version: 1, leadTimeDays: 3 });
+});
+
+test('dashboard Low stock tile: Create orders opens the grouped dialog', async ({ page }) => {
+  await mockSprint4(page, { me: ME_WITH_SHOP });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create orders' }).click();
+  await expect(page.getByRole('dialog', { name: 'Create purchase orders' }).getByText('Mobile Parts Co')).toBeVisible();
+});
+
+test('scan anywhere: an unknown code offers Create product with the code filled in', async ({ page }) => {
+  await mockSprint4(page, { me: ME_WITH_SHOP });
+  await page.goto('/customers');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  // A scanner burst (keydowns well under the typing threshold), as sprint3-photos-print.spec.ts.
+  await page.evaluate((value) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    for (const key of [...value, 'Enter']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  }, '4006381333931');
+  await expect(toast(page, 'Nothing found for 4006381333931')).toBeVisible();
+  await page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Create product' }).click();
+  await expect(page.getByRole('dialog', { name: /New product/ }).getByRole('textbox', { name: 'Barcode' })).toHaveValue('4006381333931');
 });

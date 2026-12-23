@@ -25,8 +25,15 @@ import {
   StockMovement,
   StockMovementListResponse,
   StockWriteResponse,
+  CreateStockCountInput,
+  CreateSupplierInput,
+  PostStockCountInput,
+  SaveStockCountLineInput,
+  StockCountDetail,
+  StockCountListResponse,
   Supplier,
   SupplierListResponse,
+  UpdateSupplierInput,
   SupplierNamesResponse,
   AdjustStockInput,
   isLowStock,
@@ -54,6 +61,7 @@ export interface Sprint4World {
   pos: PurchaseOrderDetail[];
   movements: StockMovement[];
   settings: InventorySettings;
+  counts: StockCountDetail[];
   writes: { method: string; path: string; body: unknown; idempotencyKey: string | null }[];
   seq: number;
 }
@@ -159,9 +167,20 @@ export function newSprint4World(): Sprint4World {
     pos: [],
     movements: [],
     settings: InventorySettings.parse({ preventNegativeStock: false, lowStockDigestEnabled: true, skuPrefixPart: 'P-', skuPrefixAccessory: 'A-', version: 1, updatedAt: T0 }),
+    counts: [],
     writes: [],
     seq: 10,
   };
+}
+
+function countDetail(c: Omit<StockCountDetail, 'lineCount' | 'countedCount' | 'totals'> & Partial<StockCountDetail>): StockCountDetail {
+  const counted = c.lines.filter((l) => l.countedQty !== null);
+  return StockCountDetail.parse({
+    ...c,
+    lineCount: c.lines.length,
+    countedCount: counted.length,
+    totals: { counted: counted.length, uncounted: c.lines.length - counted.length, varianceUnits: counted.reduce((n, l) => n + (l.variance ?? 0), 0) },
+  });
 }
 
 const COST_FIELDS = ['costMinor', 'stockValueMinor'] as const;
@@ -184,7 +203,8 @@ function poWithoutCost(po: PurchaseOrderDetail, perms: readonly Permission[]): P
     allowed: {
       edit: canManage && open,
       order: canManage && po.status === 'DRAFT' && po.lines.length > 0,
-      receive: open && (canManage || perms.includes('purchasing.receive')),
+      // As apps/api po-read: receive-only users never receive (or see) DRAFTs; no lines → nothing to receive.
+      receive: open && perms.includes('purchasing.receive') && (canManage || po.status !== 'DRAFT') && po.lines.length > 0,
       close: canManage && po.status === 'PARTIALLY_RECEIVED',
       cancel: canManage && ['DRAFT', 'ORDERED'].includes(po.status) && !anyReceived,
       print: canManage,
@@ -491,7 +511,8 @@ export async function mockSprint4(page: Page, options: Sprint4Options): Promise<
       if (body.mode === 'REMOVE' && after < 0) return json(route, 409, { ...apiError(409, 'ADJUSTMENT_BELOW_ZERO', `Only ${before} in stock`), details: { available: before } });
       setOnHand(s4, p.id, after);
       const next = find(p.id)!;
-      const mv = after === before ? null : movement(s4, next, body.mode === 'SET' ? 'COUNT' : 'ADJUSTMENT', after - before, { reason: body.mode === 'SET' ? null : body.reason, note: body.note ?? null });
+      // As the API: SET writes an ADJUSTMENT (reason CORRECTION); COUNT movements belong to stock takes.
+      const mv = after === before ? null : movement(s4, next, 'ADJUSTMENT', after - before, { reason: body.mode === 'SET' ? 'CORRECTION' : body.reason, note: body.note ?? null });
       if (mv) s4.movements.unshift(mv);
       return json(route, 200, StockWriteResponse.parse({ product: productOut(next), movement: mv ? withoutCost(mv, perms()) : null, warnings: [] }));
     },
@@ -500,7 +521,98 @@ export async function mockSprint4(page: Page, options: Sprint4Options): Promise<
       const items = s4.movements.filter((m) => !productId || m.product.id === productId).map((m) => withoutCost(m, perms()));
       return json(route, 200, StockMovementListResponse.parse({ items, nextCursor: null }));
     },
-    'GET /api/stock-counts': (route) => json(route, 200, { items: [], nextCursor: null }),
+    // Stock takes (as apps/api stock-counts.service: one OPEN count, lines snapshot expected at save, COUNT movements on post).
+    'GET /api/stock-counts': (route) =>
+      json(route, 200, StockCountListResponse.parse({ items: s4.counts.map(({ lines: _l, totals: _t, ...c }) => c), nextCursor: null })),
+    'POST /api/stock-counts': (route, req) => {
+      const body = CreateStockCountInput.parse(record(req));
+      const open = s4.counts.find((c) => c.status === 'OPEN');
+      if (open) return json(route, 409, { ...apiError(409, 'STOCK_COUNT_OPEN', 'A stock take is already open.'), details: { countId: open.id } });
+      const tracked = s4.products.filter((p) => !p.archivedAt && p.stock.trackStock);
+      const inScope =
+        body.scope === 'LOW'
+          ? tracked.filter((p) => p.stock.isLow)
+          : body.scope === 'CATEGORY'
+            ? tracked.filter((p) => p.category?.id === body.categoryId)
+            : body.scope === 'SELECTED'
+              ? s4.products.filter((p) => body.productIds?.includes(p.id))
+              : tracked;
+      const c = countDetail({
+        id: `cnt_${++s4.seq}`,
+        label: body.name ?? `Count #${s4.counts.length + 1}`,
+        name: body.name ?? null,
+        scope: body.scope,
+        categoryId: body.categoryId ?? null,
+        status: 'OPEN',
+        createdBy: USER_REF,
+        postedBy: null,
+        postedAt: null,
+        cancelledAt: null,
+        version: 1,
+        createdAt: new Date().toISOString(),
+        lines: inScope.map((p) => ({
+          productId: p.id,
+          name: p.name,
+          sku: p.sku,
+          barcode: p.barcode,
+          category: p.category?.name ?? null,
+          archived: false,
+          expectedAtCount: null,
+          countedQty: null,
+          countedAt: null,
+          countedBy: null,
+          variance: null,
+          currentOnHand: p.stock.onHand ?? 0,
+          changedSinceCount: null,
+        })),
+      });
+      s4.counts.unshift(c);
+      return json(route, 201, c);
+    },
+    'GET /api/stock-counts/:id': (route, req) => {
+      const c = s4.counts.find((x) => x.id === idAt(req, 3));
+      return c ? json(route, 200, c) : json(route, 404, apiError(404, 'NOT_FOUND', 'This stock take does not exist.'));
+    },
+    'PUT /api/stock-counts/:id/lines/:productId': (route, req) => {
+      const body = SaveStockCountLineInput.parse(record(req));
+      const id = idAt(req, 3);
+      const productId = idAt(req, 5);
+      const c = s4.counts.find((x) => x.id === id)!;
+      if (c.status !== 'OPEN') return json(route, 409, { ...apiError(409, 'STOCK_COUNT_NOT_OPEN', 'This count was posted.'), details: { countId: c.id, status: c.status, postedByName: c.postedBy?.name ?? null } });
+      let line = c.lines.find((l) => l.productId === productId);
+      if (!line) {
+        const p = find(productId)!;
+        line = { productId, name: p.name, sku: p.sku, barcode: p.barcode, category: p.category?.name ?? null, archived: false, expectedAtCount: null, countedQty: null, countedAt: null, countedBy: null, variance: null, currentOnHand: p.stock.onHand ?? 0, changedSinceCount: null };
+        c.lines.push(line);
+      }
+      const onHand = find(productId)!.stock.onHand ?? 0;
+      const counted = 'add' in body ? (line.countedQty ?? 0) + body.add : body.countedQty;
+      Object.assign(line, { countedQty: counted, expectedAtCount: onHand, variance: counted - onHand, countedAt: new Date().toISOString(), countedBy: USER_REF, currentOnHand: onHand, changedSinceCount: 0 });
+      Object.assign(c, countDetail(c));
+      return json(route, 200, line);
+    },
+    'POST /api/stock-counts/:id/post': (route, req) => {
+      const body = PostStockCountInput.parse(record(req));
+      const c = s4.counts.find((x) => x.id === idAt(req, 3))!;
+      if (body.version !== c.version) return json(route, 409, apiError(409, 'STALE_RECORD', 'Someone else changed this.'));
+      for (const l of c.lines) {
+        const target = l.countedQty ?? (body.setUncountedToZero ? 0 : null);
+        if (target === null) continue;
+        const p = find(l.productId)!;
+        const before = p.stock.onHand ?? 0;
+        if (target === before) continue;
+        setOnHand(s4, p.id, target);
+        s4.movements.unshift(movement(s4, find(p.id)!, 'COUNT', target - before));
+      }
+      Object.assign(c, { status: 'POSTED', postedBy: USER_REF, postedAt: new Date().toISOString(), version: c.version + 1 });
+      return json(route, 200, countDetail(c));
+    },
+    'POST /api/stock-counts/:id/cancel': (route, req) => {
+      record(req);
+      const c = s4.counts.find((x) => x.id === idAt(req, 3))!;
+      Object.assign(c, { status: 'CANCELLED', cancelledAt: new Date().toISOString(), version: c.version + 1 });
+      return json(route, 200, countDetail(c));
+    },
     'POST /api/products/labels/print-data': (route, req) => {
       const body = ProductLabelsInput.parse(record(req));
       const size = body.labelSize ?? '57x32';
@@ -579,6 +691,36 @@ export async function mockSprint4(page: Page, options: Sprint4Options): Promise<
       if (names) return json(route, 200, SupplierNamesResponse.parse({ items: s4.suppliers.map((s) => ({ id: s.id, name: s.name, archived: !!s.archivedAt })) }));
       return json(route, 200, SupplierListResponse.parse({ items: s4.suppliers, nextCursor: null }));
     },
+    'POST /api/suppliers': (route, req) => {
+      const body = CreateSupplierInput.parse(record(req));
+      if (s4.suppliers.some((x) => !x.archivedAt && x.name.toLowerCase() === body.name.toLowerCase()))
+        return json(route, 409, apiError(409, 'SUPPLIER_DUPLICATE', 'A supplier with this name already exists.'));
+      const created = supplier({
+        id: `sup_${++s4.seq}`,
+        name: body.name,
+        contactName: body.contactName ?? null,
+        email: body.email ?? null,
+        phone: body.phone ?? null,
+        website: body.website ?? null,
+        address: body.address ?? null,
+        accountNumber: body.accountNumber ?? null,
+        leadTimeDays: body.leadTimeDays ?? null,
+        notes: body.notes ?? null,
+        preferredProductCount: 0,
+      });
+      s4.suppliers.push(created);
+      return json(route, 201, created);
+    },
+    'PATCH /api/suppliers/:id': (route, req) => {
+      const body = UpdateSupplierInput.parse(record(req));
+      const id = idAt(req, 3);
+      const cur = s4.suppliers.find((x) => x.id === id)!;
+      if (body.version !== cur.version) return json(route, 409, apiError(409, 'STALE_RECORD', 'Someone else changed this.'));
+      const { version: _v, ...fields } = body;
+      const next = Supplier.parse({ ...cur, ...fields, version: cur.version + 1, updatedAt: new Date().toISOString() });
+      s4.suppliers = s4.suppliers.map((x) => (x.id === id ? next : x));
+      return json(route, 200, next);
+    },
     'GET /api/suppliers/:id': (route, req) => {
       const s = s4.suppliers.find((x) => x.id === idAt(req, 3));
       return s ? json(route, 200, s) : json(route, 404, apiError(404, 'NOT_FOUND', 'Not found'));
@@ -626,7 +768,11 @@ export async function mockSprint4(page: Page, options: Sprint4Options): Promise<
         const line = po.lines.find((x) => x.id === l.lineId)!;
         return line.qtyReceived + l.quantity > line.qtyOrdered;
       });
-      if (over.length && !body.confirmOver) return json(route, 409, { ...apiError(409, 'CONFLICT', 'More than ordered'), details: { overLines: over.map((l) => l.lineId) } });
+      if (over.length && !body.confirmOver)
+        return json(route, 409, {
+          ...apiError(409, 'CONFLICT', 'Some lines are more than ordered. Confirm to receive anyway.'),
+          issues: over.map((l) => ({ path: ['lines', body.lines.indexOf(l), 'quantity'], message: 'More than ordered' })),
+        });
       const lines = po.lines.map((l) => {
         const r = body.lines.find((x) => x.lineId === l.id);
         return r ? { ...l, qtyReceived: l.qtyReceived + r.quantity } : l;

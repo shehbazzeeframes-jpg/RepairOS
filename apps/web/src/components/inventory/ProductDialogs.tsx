@@ -152,14 +152,11 @@ function ArchiveDialog({ products, onClose }: { products: InventoryProduct[]; on
     onError: (e) => {
       void invalidate();
       if (hasErrorCode(e, 'PRODUCT_ON_OPEN_PO')) {
-        const body = (e as { body?: { details?: { purchaseOrderId?: string; numberLabel?: string } } }).body;
-        const po = body?.details;
+        // The API names the PO in the message (no details): "… is on PO-0007, which is still open."
         showToast({
-          body: errorMessage(e, { numberLabel: po?.numberLabel }),
+          body: errorMessage(e),
           type: 'error',
-          ...(po?.purchaseOrderId
-            ? { endContent: <Button label={`Open ${po.numberLabel ?? 'PO'}`} size="sm" variant="secondary" onClick={() => router.push(`/inventory/purchase-orders/${po.purchaseOrderId}`)} /> }
-            : {}),
+          endContent: <Button label="Open purchase orders" size="sm" variant="secondary" onClick={() => router.push('/inventory/purchase-orders')} />,
         });
         onClose();
       }

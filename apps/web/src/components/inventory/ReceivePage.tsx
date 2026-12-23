@@ -76,13 +76,13 @@ export function lineForScan(lines: readonly PurchaseOrderLine[], code: string): 
 
 export function ReceivePage({ id }: { id: string }) {
   const q = usePurchaseOrder(id);
-  const can = useCan();
   // Once a receipt is posted the form stays mounted to show its result, even though the refetched order
   // may no longer be receivable (fully received).
   const [hasReceived, setHasReceived] = useState(false);
   if (q.isPending) return <RowsSkeleton rows={6} label="Loading purchase order" />;
+  // Receive-only users get 404 for DRAFTs (they never see them), like an unknown id.
+  if (hasErrorCode(q.error, 'NOT_FOUND')) return <Text>This purchase order doesn&apos;t exist or hasn&apos;t been placed yet.</Text>;
   if (q.isError || !q.data) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
-  if (q.data.status === 'DRAFT' && !can('purchasing.manage')) return <Text>This order hasn&apos;t been placed yet.</Text>;
   if (!q.data.allowed.receive && !hasReceived) return <Text>{`${q.data.numberLabel} can't be received (${q.data.status.toLowerCase().replace('_', ' ')}).`}</Text>;
   return <ReceiveForm po={q.data} onRefetch={() => void q.refetch()} onReceived={() => setHasReceived(true)} />;
 }

@@ -32,7 +32,7 @@ import {
 } from '@repairos/contracts';
 import type { Prisma, ScopedTx, TicketStatus as StatusRow } from '@repairos/db';
 import { notFound } from '../common/errors';
-import { quoteSummary, ticketItems } from '../quotes/quote-read';
+import { type LineViewer, quoteSummary, ticketItems } from '../quotes/quote-read';
 import type { SignatureContext } from '@repairos/contracts';
 import { toWeek } from '../shop-settings/shop-settings.service';
 import { lockCustomers } from './locks';
@@ -340,7 +340,8 @@ export async function refreshCustomerCounters(tx: ScopedTx, customerIds: Iterabl
 export const REOPEN_WINDOW_MS = REOPEN_WINDOW_DAYS * 86_400_000;
 
 /** Full ticket detail (also the response of every ticket mutation). Missing → 404. */
-export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now = new Date()): Promise<TicketDetail> {
+/** `viewer`: Sprint 4 line cost fields (`unitCostMinor`, `quote.margin`) only for `inventory.view_cost`. */
+export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now = new Date(), viewer?: LineViewer): Promise<TicketDetail> {
   const t = await tx.ticket.findFirst({ where: { id } });
   if (!t) throw notFound();
   const [statuses, customer, phones, deviceRow, issues, checklist, accessories, warrantyOf, warrantyTickets, previousTicketCount] =
@@ -363,7 +364,7 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
     tx.attachment.count({ where: { ticketId: id, kind: 'PHOTO', deletedAt: null } }),
     tx.attachment.findMany({ where: { ticketId: id, kind: 'SIGNATURE', deletedAt: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
   ]);
-  const quote = await quoteSummary(tx, t, items, now);
+  const quote = await quoteSummary(tx, t, items, now, viewer);
   const sigTerms = new Map(
     (
       await tx.termsVersion.findMany({

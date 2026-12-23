@@ -12,7 +12,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LoadError, PageIntro, RowsSkeleton } from '@/components/PageStates';
 import { apiFetch } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
+import { useInventorySettings } from '@/lib/inventory-queries';
 import { meQueryKey, useMe } from '@/lib/me';
+import { useCan } from '@/components/RequirePermission';
 import { apiPath } from '@/lib/sprint3-queries';
 
 const DIGEST_ROLES = new Set(['OWNER', 'MANAGER']);
@@ -21,6 +23,10 @@ export function ProfilePage() {
   const me = useMe();
   const client = useQueryClient();
   const showToast = useToast();
+  const can = useCan();
+  // The shop-wide switch (Settings → Inventory) is readable for the active shop only (`settings.view`).
+  const shopSettings = useInventorySettings(can('settings.view'));
+  const shopWideOff = (shopId: string) => shopId === me.data?.activeShop?.id && shopSettings.data?.lowStockDigestEnabled === false;
   const save = useMutation({
     mutationFn: ({ id, value }: { id: string; value: boolean }) =>
       apiFetch(apiPath(INVENTORY_PATHS.membershipPreferences, { id }), MembershipPreferences, { method: 'PATCH', json: { lowStockDigest: value } }),
@@ -53,7 +59,9 @@ export function ProfilePage() {
                 key={m.membershipId}
                 label={`Daily low-stock email · ${m.shopName}`}
                 description="A morning list of products at or below their reorder point. Sent only when something changed, or once a week."
-                value={m.lowStockDigest}
+                value={m.lowStockDigest && !shopWideOff(m.shopId)}
+                isDisabled={shopWideOff(m.shopId)}
+                disabledMessage={shopWideOff(m.shopId) ? 'Turned off for the whole shop in Settings → Inventory' : undefined}
                 onChange={(value) => save.mutate({ id: m.membershipId, value })}
               />
             ))

@@ -232,7 +232,23 @@ export function AppFrame({ children }: { children: ReactNode }) {
             router.push(`/inventory/products/${encodeURIComponent(r.productId)}`);
             showToast({ body: r.isArchived ? `${r.name} is archived` : `Opened ${r.name} (scanned)` });
           } else if (r.kind === 'not-found') {
-            showToast({ body: canProducts ? `Nothing found for ${r.label}` : `No ticket ${r.label}. Search for it here.`, type: 'error' });
+            const canCreate = can(me.permissions, 'inventory.manage');
+            showToast({
+              body: canProducts ? `Nothing found for ${r.label}` : `No ticket ${r.label}. Search for it here.`,
+              type: 'error',
+              ...(canCreate
+                ? {
+                    endContent: (
+                      <Button
+                        label="Create product"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => router.push(`/inventory/products?new=1&barcode=${encodeURIComponent(r.label)}`)}
+                      />
+                    ),
+                  }
+                : {}),
+            });
             setSearchOpen(true);
           } else setSearchOpen(true);
         })

@@ -36,6 +36,7 @@ import {
   type CreateStockCountInput,
   type StockCountScope,
   type StockCountSummary,
+  StockCountConflictDetail,
 } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -44,7 +45,7 @@ import { LoadError, RowsSkeleton } from '@/components/PageStates';
 import { useCan } from '@/components/RequirePermission';
 import { CostText } from '@/components/ui/StockBadge';
 import { apiFetch } from '@/lib/api';
-import { errorMessage, hasErrorCode } from '@/lib/errors';
+import { errorDetails, errorMessage, hasErrorCode } from '@/lib/errors';
 import { qk4, useCategories, useInventorySummary, useInvalidateInventory, useStockCount, useStockCounts } from '@/lib/inventory-queries';
 import { useSession } from '@/lib/shop-context';
 import { apiPath } from '@/lib/sprint3-queries';
@@ -282,7 +283,7 @@ function CountSheet({ count }: { count: StockCountDetail }) {
       })
       .catch((e: unknown) => {
         if (hasErrorCode(e, 'STOCK_COUNT_NOT_OPEN')) {
-          const d = (e as { body?: { details?: { postedByName?: string } } }).body?.details;
+          const d = errorDetails(e, StockCountConflictDetail);
           setClosedBy(d?.postedByName ?? 'someone else');
           void client.invalidateQueries({ queryKey: key });
         }

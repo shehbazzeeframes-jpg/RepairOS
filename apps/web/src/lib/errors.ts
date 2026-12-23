@@ -1,4 +1,5 @@
 import { API_ERROR_MESSAGES, ApiErrorCode } from '@repairos/contracts';
+import type { z } from 'zod';
 import { isApiRequestError } from './api';
 
 const FALLBACK = 'Something went wrong. Please try again.';
@@ -8,6 +9,13 @@ export function errorCode(err: unknown): ApiErrorCode | null {
   if (!isApiRequestError(err)) return null;
   const parsed = ApiErrorCode.safeParse(err.body.code);
   return parsed.success ? parsed.data : null;
+}
+
+/** `ApiError.details` of an API failure parsed with `schema` (Sprint 4 codes), or null when absent or another shape. */
+export function errorDetails<T extends z.ZodTypeAny>(err: unknown, schema: T): z.infer<T> | null {
+  if (!isApiRequestError(err) || err.body.details === undefined) return null;
+  const parsed = schema.safeParse(err.body.details);
+  return parsed.success ? (parsed.data as z.infer<T>) : null;
 }
 
 /** True when `err` is an API failure with one of the given codes. */

@@ -36,10 +36,13 @@ import {
   type TicketIssueInput,
   type SignatureMode,
   signatureMissing,
+  MOVEMENT_NOTES,
 } from '@repairos/contracts';
 import type { StagedUpload } from '@repairos/db';
 import { AttachmentsService } from '../attachments/attachments.service';
-import { addLines, finishLineWrite, forbiddenFields, lineContext, prefixIssues } from '../quotes/lines';
+import { lineViewer } from '../quotes/quote-read';
+import { applyTicketStock } from '../inventory/ticket-stock';
+import { type AddResult, addLines, applyLineStock, finishLineWrite, forbiddenFields, lineContext, prefixIssues } from '../quotes/lines';
 import {
   decryptField,
   FieldDecryptError,
@@ -180,7 +183,7 @@ export class TicketsService {
   }
 
   async detail(actor: Actor, id: string): Promise<TicketDetail> {
-    return this.db(actor).tx(async (tx) => ticketDetail(tx, id, await loadShopInfo(tx)));
+    return this.db(actor).tx(async (tx) => ticketDetail(tx, id, await loadShopInfo(tx), new Date(), lineViewer(actor)));
   }
 
   // ---------- Check-in ----------
@@ -207,7 +210,7 @@ export class TicketsService {
         if (inserted.length === 0) {
           const prior = await tx.ticketIdempotencyKey.findFirst({ where: { userId: actor.userId, key: idempotencyKey } });
           if (!prior?.ticketId) throw apiError('CONFLICT', undefined, 'This check-in is already being created.');
-          return { ticket: await ticketDetail(tx, prior.ticketId, shop, now), created: false };
+          return { ticket: await ticketDetail(tx, prior.ticketId, shop, now, lineViewer(actor)), created: false };
         }
       }
 
@@ -338,13 +341,16 @@ export class TicketsService {
       if (input.items?.length) {
         const ctx = await lineContext(tx, actor, ticket, now);
         const state = { position: 0, count: 0 };
+        const added: AddResult[] = [];
         for (const [i, it] of input.items.entries()) {
           try {
-            await addLines(tx, ctx, { item: it.item, quantity: it.quantity }, state);
+            added.push(await addLines(tx, ctx, { item: it.item, quantity: it.quantity }, state));
           } catch (err) {
             throw prefixIssues(err, ['items', i]);
           }
         }
+        // Sprint 4 (C3): tracked parts leave stock at check-in, in one pass after the device and number locks.
+        await applyLineStock(tx, ctx, added);
       }
       await finishLineWrite(tx, ticket, false);
       for (const p of stagedPhotos) {
@@ -364,7 +370,7 @@ export class TicketsService {
       if (idempotencyKey) {
         await tx.ticketIdempotencyKey.updateMany({ where: { userId: actor.userId, key: idempotencyKey }, data: { ticketId: ticket.id } });
       }
-      return { ticket: await ticketDetail(tx, ticket.id, shop, now), created: true };
+      return { ticket: await ticketDetail(tx, ticket.id, shop, now, lineViewer(actor)), created: true };
     });
   }
 
@@ -520,7 +526,7 @@ export class TicketsService {
         data.priority = parsed.priority;
       }
 
-      if (changes.length === 0 && events.length === 0) return ticketDetail(tx, id, shop, now);
+      if (changes.length === 0 && events.length === 0) return ticketDetail(tx, id, shop, now, lineViewer(actor));
 
       const updated = await tx.ticket.updateMany({ where: { id, version: parsed.version }, data: { ...data, version: { increment: 1 } } });
       if (updated.count !== 1) throw new ApiException(409, 'STALE_RECORD', STALE_TICKET_MESSAGE);
@@ -541,7 +547,7 @@ export class TicketsService {
       if (customerId !== t.customerId) await refreshCustomerCounters(tx, [t.customerId, customerId]);
       // H1: the old device may have no non-closed ticket left.
       if (data.deviceId) await deletePasscodeOfReleasedDevice(tx, { deviceId: t.deviceId, settingOn: shop.deletePasscodeOnClose });
-      return ticketDetail(tx, id, shop, now);
+      return ticketDetail(tx, id, shop, now, lineViewer(actor));
     });
   }
 
@@ -615,7 +621,7 @@ export class TicketsService {
         await deletePasscodeOnClose(tx, { shopId: actor.shopId, ticketId: id, deviceId: t.deviceId, settingOn: shop.deletePasscodeOnClose });
         await refreshCustomerCounters(tx, [t.customerId]);
       }
-      return ticketDetail(tx, id, shop, now);
+      return ticketDetail(tx, id, shop, now, lineViewer(actor));
     });
   }
 
@@ -624,11 +630,11 @@ export class TicketsService {
       const shop = await loadShopInfo(tx);
       const t = await this.lockedTicket(tx, id);
       if (t.statusCategory === 'CLOSED') throw apiError('TICKET_CLOSED');
-      if (input.userId === t.assigneeUserId) return ticketDetail(tx, id, shop, now);
+      if (input.userId === t.assigneeUserId) return ticketDetail(tx, id, shop, now, lineViewer(actor));
       if (input.userId) await this.activeAssignee(tx, input.userId);
       await tx.ticket.update({ where: { id }, data: { assigneeUserId: input.userId, version: { increment: 1 } } });
       await this.event(tx, actor, id, { type: 'assigned', data: { fromUserId: t.assigneeUserId, toUserId: input.userId } });
-      return ticketDetail(tx, id, shop, now);
+      return ticketDetail(tx, id, shop, now, lineViewer(actor));
     });
   }
 
@@ -672,9 +678,50 @@ export class TicketsService {
         after: { statusId: target.id, reason: input.reason, returnedConfirmed },
       });
       await deletePasscodeOnClose(tx, { shopId: actor.shopId, ticketId: id, deviceId: t.deviceId, settingOn: shop.deletePasscodeOnClose });
+      // Sprint 4 TP3.1: consumed parts go back to stock (all, or exactly `returnLineIds`); products/levels last.
+      await this.cancelStock(tx, actor, id, input.returnLineIds);
       await refreshCustomerCounters(tx, [t.customerId]);
-      return ticketDetail(tx, id, shop, now);
+      return ticketDetail(tx, id, shop, now, lineViewer(actor));
     });
+  }
+
+  private async cancelStock(tx: ScopedTx, actor: Actor, ticketId: string, returnLineIds: string[] | undefined): Promise<void> {
+    const consumed = await tx.ticketItem.findMany({ where: { ticketId, stockState: 'CONSUMED', stockedQuantity: { gt: 0 }, productId: { not: null } } });
+    const ids = new Set(consumed.map((i) => i.id));
+    if (returnLineIds?.some((x) => !ids.has(x))) {
+      throw validationFailed([{ path: ['returnLineIds'], message: 'Choose part lines that took stock' }]);
+    }
+    const back = returnLineIds ? consumed.filter((i) => returnLineIds.includes(i.id)) : consumed;
+    if (back.length === 0) return;
+    await applyTicketStock(
+      tx,
+      { shopId: actor.shopId, userId: actor.userId, ticketId, preventNegative: false, allowUntracked: true },
+      back.map((i) => ({ itemId: i.id, productId: i.productId!, quantity: i.stockedQuantity })),
+      new Map(back.map((i) => [i.productId!, i.description])),
+    );
+    await tx.ticketItem.updateMany({ where: { id: { in: back.map((i) => i.id) } }, data: { stockState: 'RETURNED', stockedQuantity: 0 } });
+  }
+
+  /** C23: reopening a cancelled ticket takes the returned parts out again (what each line's last return gave back). */
+  private async reopenStock(tx: ScopedTx, actor: Actor, ticketId: string): Promise<void> {
+    const returned = await tx.ticketItem.findMany({ where: { ticketId, stockState: 'RETURNED', productId: { not: null } } });
+    if (returned.length === 0) return;
+    const last = await tx.$queryRaw<{ ticketItemId: string; quantity: number }[]>`
+      SELECT DISTINCT ON ("ticketItemId") "ticketItemId", "quantity" FROM "stock_movements"
+       WHERE "shopId" = app_current_shop_id() AND "ticketId" = ${ticketId} AND "kind" = 'TICKET_RETURN'
+         AND "ticketItemId" = ANY(${returned.map((i) => i.id)}::text[])
+       ORDER BY "ticketItemId", "createdAt" DESC, "seq" DESC`;
+    const qtyBy = new Map(last.map((r) => [r.ticketItemId, Number(r.quantity)]));
+    const moves = returned.map((i) => ({ item: i, qty: qtyBy.get(i.id) ?? i.quantity })).filter((m) => m.qty > 0);
+    if (moves.length) {
+      await applyTicketStock(
+        tx,
+        { shopId: actor.shopId, userId: actor.userId, ticketId, preventNegative: false, allowUntracked: true, note: MOVEMENT_NOTES.ticketReopened },
+        moves.map((m) => ({ itemId: m.item.id, productId: m.item.productId!, quantity: -m.qty })),
+        new Map(moves.map((m) => [m.item.productId!, m.item.description])),
+      );
+    }
+    for (const m of moves) await tx.ticketItem.update({ where: { id: m.item.id }, data: { stockState: 'CONSUMED', stockedQuantity: m.qty } });
   }
 
   async reopen(actor: Actor, id: string, input: ReopenTicketInput, now = new Date()): Promise<TicketDetail> {
@@ -725,8 +772,9 @@ export class TicketsService {
         // A11-b: no free text in audit payloads; the reopen reason is on the timeline.
         after: { statusId: target.id },
       });
+      await this.reopenStock(tx, actor, id);
       await refreshCustomerCounters(tx, [t.customerId]);
-      return ticketDetail(tx, id, shop, now);
+      return ticketDetail(tx, id, shop, now, lineViewer(actor));
     });
   }
 

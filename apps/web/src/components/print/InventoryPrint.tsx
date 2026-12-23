@@ -28,7 +28,6 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { apiFetch } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { readLabelJob } from '@/lib/label-job';
-import { LABEL_SIZE_TO_PRINT } from '@/lib/print-mapping';
 import { useShopId } from '@/lib/shop-context';
 import { apiPath } from '@/lib/sprint3-queries';
 import { toDataUrl } from './PrintPreview';
@@ -101,11 +100,8 @@ export function ProductLabelsPrint({ jobKey }: { jobKey: string | null }) {
     () =>
       q.data
         ? renderProductLabels(
-            {
-              shop: { name: q.data.shop.name, locale: q.data.shop.locale },
-              labels: q.data.labels.map((l) => ({ ...l, price: l.price ? { ...l.price, suffix: l.price.suffix ?? null } : null })),
-            },
-            { size: LABEL_SIZE_TO_PRINT[q.data.labelSize] },
+            q.data.labels.map((l) => ({ name: l.name, sku: l.sku, barcodeValue: l.barcodeValue, price: l.price, copies: l.copies })),
+            { size: q.data.labelSize, locale: q.data.shop.locale },
           )
         : null,
     [q.data],
@@ -156,8 +152,8 @@ export function PurchaseOrderPrint({ id }: { id: string }) {
   const html = useMemo(() => {
     if (!q.data) return null;
     const { d, logo } = q.data;
-    return renderPurchaseOrder({
-      paperSize: d.paperSize,
+    return renderPurchaseOrder(
+      {
       shop: { ...d.shop, logoDataUrl: logo },
       title: d.title,
       numberLabel: d.numberLabel,
@@ -169,7 +165,10 @@ export function PurchaseOrderPrint({ id }: { id: string }) {
       totalMinor: d.totalMinor,
       taxNote: d.taxNote,
       supplierNote: d.supplierNote,
-    });
+      generatedAt: d.generatedAt,
+      },
+      { paper: d.paperSize },
+    );
   }, [q.data]);
   if (q.isPending)
     return (

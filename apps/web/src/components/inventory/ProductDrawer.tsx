@@ -36,11 +36,12 @@ import {
   type TaxClass,
   type UpdateInventoryProductInput,
 } from '@repairos/contracts';
+import { z } from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useCan } from '@/components/RequirePermission';
 import { apiFetch, isApiRequestError } from '@/lib/api';
-import { errorMessage, hasErrorCode } from '@/lib/errors';
+import { errorDetails, errorMessage, hasErrorCode } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
 import { qk4, useCategories, useIdempotencyKey, useInvalidateInventory, useProduct, useSkuSuggestion, useSupplierNames } from '@/lib/inventory-queries';
 import { priceModeLabel } from '@/lib/quote';
@@ -460,9 +461,8 @@ function ProductForm({
   );
 }
 
-function BarcodeOwnerLink({ error }: { error: { body: unknown } }) {
-  const body = error.body as { details?: { productId?: string } };
-  const id = body.details?.productId;
+function BarcodeOwnerLink({ error }: { error: unknown }) {
+  const id = errorDetails(error, z.object({ productId: z.string() }))?.productId;
   return id ? <Link href={`/inventory/products/${id}`}>Open it</Link> : null;
 }
 

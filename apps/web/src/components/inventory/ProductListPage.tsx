@@ -132,7 +132,10 @@ export function ProductListPage() {
   const summary = useInventorySummary();
   const categories = useCategories();
   const suppliers = useSupplierNames();
-  const [dialog, setDialog] = useState<ProductDialog | null>(null);
+  // `?new=1&barcode=…` (scan-anywhere "Create product") opens the drawer with the scanned code.
+  const [dialog, setDialog] = useState<ProductDialog | null>(() =>
+    sp.get('new') === '1' && can('inventory.manage') ? { kind: 'new', barcode: sp.get('barcode') ?? undefined } : null,
+  );
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [untrackedDismissed, setUntrackedDismissed] = useState(false);
   const searchRef = useRef<HTMLElement>(null);

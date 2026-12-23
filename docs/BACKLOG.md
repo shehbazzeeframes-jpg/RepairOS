@@ -62,10 +62,12 @@ Costs money and needs outside registration with lead time: Twilio account and pe
 `TIMESTAMP(3)` columns round to the nearest millisecond, while `CURRENT_TIMESTAMP` keeps microseconds for the whole transaction, so a row written with `CURRENT_TIMESTAMP` can compare as "in the future" within the same transaction. Fixed in `app_due_storage_cleanup`/`app_finish_storage_cleanup`; the Sprint 3 code review must check every other SQL function and query that writes and then compares such timestamps in one transaction.
 
 ### Expose pickup-signature mode to front desk (Sprint 4)
-*Source: Sprint 3 web fixes.* The pickup-signature mode is only readable with `settings.view`, so front desk learns it is REQUIRED only from a 400. Put the mode on `TicketDetail` (readable with `tickets.view`).
+*Source: Sprint 3 web fixes.* The pickup-signature mode is only readable with `settings.view`, so front desk learns it is REQUIRED only from a 400. Put the mode on `TicketDetail` (readable with `tickets.view`). **API done (Sprint 4):** `TicketDetail.signatureModes`; test
+`apps/api/test/inventory-stock.test.ts` (FD without `settings.view` sees REQUIRED). Collect dialog UI: web.
 
 ### Record when the shop's tax mode changed (Sprint 4)
-*Source: Sprint 3 web fixes.* The price-list "prices were entered in the other tax mode" banner is remembered per browser. Store a `taxModeChangedAt` on the shop so the banner is reliable for every user.
+*Source: Sprint 3 web fixes.* The price-list "prices were entered in the other tax mode" banner is remembered per browser. Store a `taxModeChangedAt` on the shop so the banner is reliable for every user. **API done (Sprint 4):** set/cleared by
+`PATCH /api/shop/tax-settings`; `GET /api/shop/tax-mode-notice`, `POST /api/shop/tax-mode-notice/dismiss` (audited). Banner UI: web.
 
 ### Customer CSV import (Sprint 7)
 *Source: Sprint 4 ruling R3.* PRODUCT.md lists customer import for onboarding; none exists yet. Build it on the import wizard generalised in Sprint 4 (§10).

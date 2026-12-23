@@ -13,11 +13,12 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
-import type { QuoteMargin, StockWarning, TicketItem } from '@repairos/contracts';
+import { InsufficientStockDetail, type QuoteMargin, type StockWarning, type TicketItem } from '@repairos/contracts';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useCan } from '@/components/RequirePermission';
 import { isApiRequestError } from '@/lib/api';
+import { errorDetails } from '@/lib/errors';
 import { onHandText, plural } from '@/lib/stock-display';
 
 export const isConsumed = (l: Pick<TicketItem, 'stock'> | { stock?: TicketItem['stock'] }) =>
@@ -48,10 +49,10 @@ export function useStockWarningToasts() {
   };
 }
 
-/** 409 INSUFFICIENT_STOCK → "Only 2 iPhone 13 screen in stock" (details read defensively: ApiError has no details). */
+/** 409 INSUFFICIENT_STOCK → "Only 2 iPhone 13 screen in stock" (`ApiError.details` = `InsufficientStockDetail`). */
 export function insufficientStockText(err: unknown, fallbackName: string): string | null {
   if (!isApiRequestError(err) || err.body.code !== 'INSUFFICIENT_STOCK') return null;
-  const d = (err.body as { details?: { available?: number; shortParts?: { name: string; available: number }[] } }).details;
+  const d = errorDetails(err, InsufficientStockDetail);
   const short = d?.shortParts ?? [];
   if (short.length > 1) return `Not enough in stock: ${short.map((p) => `${p.name} (${p.available})`).join(', ')}`;
   const name = short[0]?.name ?? fallbackName;

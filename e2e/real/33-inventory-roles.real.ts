@@ -260,7 +260,8 @@ test('ROLE4-04 pages: tabs per role; FD/T see no cost on product, PO, receive an
       if (moneyIn(rcT).length || /Unit cost/.test(rcT)) problems.push(`FD receive page amounts: ${moneyIn(rcT).join(' ')}`);
       await page.screenshot({ path: shot4('role4-04-fd-receive'), fullPage: true });
       await page.goto(`/inventory/purchase-orders/${DRAFT.id}`);
-      await expect(page.getByText(/hasn.t been placed|doesn.t exist|not found|don.t have access|No access/i).first()).toBeVisible();
+      // BUG-04: the API answers 404 exactly as for an unknown id (R1); the receive-only copy follows screens §15.
+      await expect(page.getByRole('heading', { level: 1, name: "This order hasn't been placed yet." })).toBeVisible();
     }
     await ctx.close();
   }

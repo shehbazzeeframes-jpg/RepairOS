@@ -395,6 +395,13 @@ export function orderedPo(world: Sprint4World, lines: { productId: string; qtyOr
   return po;
 }
 
+/** A DRAFT PO (receive-only users get 404 for it, R1). */
+export function draftPo(world: Sprint4World, lines: { productId: string; qtyOrdered: number }[]): PurchaseOrderDetail {
+  const po = newPo(world, MOBILE_PARTS.id, lines);
+  world.pos.push(po);
+  return po;
+}
+
 export interface Sprint4Options {
   me: MeResponse;
   world?: Sprint4World;
@@ -571,7 +578,14 @@ export async function mockSprint4(page: Page, options: Sprint4Options): Promise<
     },
     'GET /api/stock-counts/:id': (route, req) => {
       const c = s4.counts.find((x) => x.id === idAt(req, 3));
-      return c ? json(route, 200, c) : json(route, 404, apiError(404, 'NOT_FOUND', 'This stock take does not exist.'));
+      if (!c) return json(route, 404, apiError(404, 'NOT_FOUND', 'This stock take does not exist.'));
+      // As the API: on-hand now, and how much it moved since each line was counted (AD3.4, C24).
+      if (c.status === 'OPEN')
+        for (const l of c.lines) {
+          const onHand = find(l.productId)?.stock.onHand ?? 0;
+          Object.assign(l, { currentOnHand: onHand, changedSinceCount: l.expectedAtCount === null ? null : onHand - l.expectedAtCount });
+        }
+      return json(route, 200, c);
     },
     'PUT /api/stock-counts/:id/lines/:productId': (route, req) => {
       const body = SaveStockCountLineInput.parse(record(req));

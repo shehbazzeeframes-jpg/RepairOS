@@ -28,12 +28,18 @@ import {
   type TicketItemStock,
   type QuoteLineSnapshot,
 } from '@repairos/contracts';
+import { useRouter } from 'next/navigation';
+import { lineCostText, lineStockText } from '@/lib/stock-display';
 import { lineTaxLabel, percentText, unitCellText, type QuoteStripState } from '@/lib/quote';
 import { totalsRows, type TotalsRow, type TotalsView } from '@/lib/totals';
 
 export type Money = (minor: number) => string;
 
-type Line = QuoteLineSnapshot & { id: string; stock?: TicketItemStock };
+/**
+ * Live ticket lines add `productId`, `stock` and, only with `inventory.view_cost`, `unitCostMinor` (the key is
+ * absent otherwise; `null` = cost unknown). Quote snapshots have none of them.
+ */
+type Line = QuoteLineSnapshot & { id: string; productId?: string | null; stock?: TicketItemStock; unitCostMinor?: number | null };
 
 /** Quantity commits on blur/Enter (NumberInput's own commit); the save is optimistic (§0.2). */
 function QuantityCell({
@@ -83,6 +89,7 @@ export function LinesTable({
   onRemove?: (line: Line) => void;
   label?: string;
 }) {
+  const router = useRouter();
   const columns: TableColumn<Line>[] = [
     {
       key: 'description',
@@ -91,6 +98,7 @@ export function LinesTable({
       renderCell: (l) => {
         const badges = lineBadges(l);
         const notInStock = l.stock ? lineNotInStock(l.stock) : false;
+        const stockText = lineStockText(l.stock);
         return (
           <VStack gap={1}>
             <Text
@@ -100,6 +108,11 @@ export function LinesTable({
             >
               {l.parentItemId ? `↳ ${l.description}` : l.description}
             </Text>
+            {stockText ? (
+              <Text type="supporting" color="secondary">
+                {stockText}
+              </Text>
+            ) : null}
             {badges.length || l.warrantyDays || notInStock ? (
               <HStack gap={1} wrap="wrap" vAlign="center">
                 {notInStock ? <Badge variant="warning" label="Not in stock" /> : null}
@@ -133,7 +146,19 @@ export function LinesTable({
       header: 'Unit',
       width: pixel(104),
       align: 'end',
-      renderCell: (l) => <Text hasTabularNumbers>{unitCellText(l, money)}</Text>,
+      renderCell: (l) => {
+        const cost = lineCostText(l, money);
+        return cost ? (
+          <VStack gap={0.5}>
+            <Text hasTabularNumbers>{unitCellText(l, money)}</Text>
+            <Text type="supporting" color="secondary" hasTabularNumbers>
+              {cost}
+            </Text>
+          </VStack>
+        ) : (
+          <Text hasTabularNumbers>{unitCellText(l, money)}</Text>
+        );
+      },
     },
     {
       key: 'discount',
@@ -186,6 +211,7 @@ export function LinesTable({
           alignment="end"
           items={
             [
+              ...(l.productId ? [{ label: 'Open product', onClick: () => router.push(`/inventory/products/${l.productId}`) }] : []),
               { label: 'Edit…', description: 'Description, price, discount', onClick: () => onEdit?.(l) },
               { type: 'divider' },
               { label: 'Remove', variant: 'destructive', onClick: () => onRemove?.(l) },

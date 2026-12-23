@@ -8,6 +8,7 @@ import {
   type ProductStock,
   type PurchaseOrderStatus,
   type StockStatus,
+  type TicketItemStock,
 } from '@repairos/contracts';
 
 /** U+2212 MINUS SIGN, never a hyphen (spec §0.2). */
@@ -85,4 +86,36 @@ export function adjustPreview(mode: 'ADD' | 'REMOVE' | 'SET', onHand: number, qt
   if (mode === 'ADD') return { after: onHand + qty, change: qty };
   if (mode === 'REMOVE') return { after: onHand - qty, change: -qty };
   return { after: qty, change: qty - onHand };
+}
+
+/** Quote line item cell: "From stock" (CONSUMED) / "Returned to stock" (RETURNED); nothing for untracked lines (§9.2). */
+export function lineStockText(stock: Pick<TicketItemStock, 'state'> | undefined): string | null {
+  if (stock?.state === 'CONSUMED') return 'From stock';
+  if (stock?.state === 'RETURNED') return 'Returned to stock';
+  return null;
+}
+
+/**
+ * Quote line unit cell for cost roles: "Cost $42.00" / "Cost unknown" on product lines (§9.2, TP4.1). The API leaves
+ * `unitCostMinor` out without `inventory.view_cost`, so `undefined` means "show nothing" and `null` means unknown.
+ */
+export function lineCostText(
+  line: { productId?: string | null; unitCostMinor?: number | null },
+  money: (minor: number) => string,
+): string | null {
+  if (!line.productId || line.unitCostMinor === undefined) return null;
+  return line.unitCostMinor === null ? 'Cost unknown' : `Cost ${money(line.unitCostMinor)}`;
+}
+
+/**
+ * Reopen dialog (TP3.3, §9.6): "2 parts go back out of stock: iPhone 13 screen × 1, Battery × 1." for the part lines
+ * the cancel returned to stock; null when none were. Reopening re-deducts each line's last return (C23), which is the
+ * line quantity unless part of it had been written off before.
+ */
+export function reopenStockText(
+  lines: readonly { description: string; quantity: number; productId?: string | null; stock?: Pick<TicketItemStock, 'state'> }[],
+): string | null {
+  const back = lines.filter((l) => l.productId && l.stock?.state === 'RETURNED');
+  if (back.length === 0) return null;
+  return `${plural(back.length, 'part')} ${back.length === 1 ? 'goes' : 'go'} back out of stock: ${back.map((l) => `${l.description} × ${l.quantity}`).join(', ')}.`;
 }

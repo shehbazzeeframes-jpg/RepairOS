@@ -5,7 +5,8 @@ import { meAs } from './support/fixtures';
 import { ME_WITH_SHOP, apiError, toast } from './support/mock-api';
 import { selectOption } from './support/select';
 import { makeItem, quoteFor, quoteSummary, totalsOf } from './support/sprint3';
-import { MOBILE_PARTS, mockSprint4, newSprint4World, orderedPo, setOnHand } from './support/sprint4';
+import { ST, ticket } from './support/sprint2';
+import { MOBILE_PARTS, draftPo, mockSprint4, newSprint4World, orderedPo, setOnHand } from './support/sprint4';
 
 /** Sprint 4 inventory and purchasing happy paths against the mocked API (spec sprint4). */
 
@@ -302,4 +303,122 @@ test('scan anywhere: an unknown code offers Create product with the code filled 
   await expect(toast(page, 'Nothing found for 4006381333931')).toBeVisible();
   await page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Create product' }).click();
   await expect(page.getByRole('dialog', { name: /New product/ }).getByRole('textbox', { name: 'Barcode' })).toHaveValue('4006381333931');
+});
+
+// ---------- Sprint 4 QA fixes (docs/qa/sprint4.md) ----------
+
+test('BUG-03 the digest link ?stock=low&createPos=1 opens Create purchase orders once (D14)', async ({ page }) => {
+  await mockSprint4(page, { me: ME_WITH_SHOP });
+  await page.goto('/inventory/products?stock=low&createPos=1');
+  const dialog = page.getByRole('dialog', { name: 'Create purchase orders' });
+  await expect(dialog.getByText('Mobile Parts Co')).toBeVisible();
+  // The one-shot param is dropped; the Low filter stays.
+  await expect(page).toHaveURL(/\/inventory\/products\?stock=low$/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'iPhone 12 battery' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Create purchase orders' })).toHaveCount(0);
+});
+
+test('BUG-03 without purchasing.manage the digest link just shows the Low list', async ({ page }) => {
+  await mockSprint4(page, { me: meAs('TECHNICIAN') });
+  await page.goto('/inventory/products?stock=low&createPos=1');
+  await expect(page.getByRole('link', { name: 'iPhone 12 battery' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Create purchase orders' })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/inventory\/products\?stock=low$/);
+});
+
+test('BUG-05 Review refetches the count: "Stock changed by −1 since this was counted" without a reload (AD3.4)', async ({ page }) => {
+  const world = newSprint4World();
+  await mockSprint4(page, { me: ME_WITH_SHOP, world });
+  await page.goto('/inventory/stock-take');
+  await page.getByRole('button', { name: 'New count' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'New stock take' });
+  await dialog.getByRole('radio', { name: 'One category' }).click();
+  await selectOption(dialog, 'Category', 'Screens (1)');
+  await dialog.getByRole('button', { name: 'Start counting' }).click();
+  const counted = page.getByRole('spinbutton', { name: 'Counted for iPhone 13 screen (OLED)' });
+  await counted.fill('3');
+  await counted.press('Tab');
+  await expect(page.getByRole('img', { name: /^Saved / })).toBeVisible();
+  // Someone sells one on a ticket while the count is open.
+  setOnHand(world, 'prd_lcd13', 0);
+  await page.getByRole('button', { name: 'Review and post' }).click();
+  await expect(page.getByRole('table', { name: 'Count review' }).getByText('Stock changed by −1 since this was counted')).toBeVisible();
+});
+
+function partLine(over: Partial<Parameters<typeof makeItem>[0]> = {}) {
+  return makeItem({
+    description: 'iPhone 13 screen (OLED)',
+    unitPriceMinor: 12900,
+    kind: 'PART',
+    productId: 'prd_lcd13',
+    taxClass: 'GOODS',
+    warrantyDays: null,
+    stockState: 'CONSUMED',
+    stock: { state: 'CONSUMED', stockedQuantity: 1, productOnHand: 0 },
+    ...over,
+  });
+}
+
+test('BUG-02 quote part lines show From stock, the line cost for cost roles and Open product (§9.2, TP4.1)', async ({ page }) => {
+  const api = await mockSprint4(page, { me: ME_WITH_SHOP });
+  const q = quoteFor(api.s3, api.tickets.find((x) => x.id === 'tkt_1042')!);
+  q.items.push(partLine({ unitCostMinor: 5800 }), partLine({ description: 'iPhone 12 battery', productId: 'prd_bat12', unitPriceMinor: 4900, unitCostMinor: null }));
+  await page.goto('/tickets/tkt_1042');
+  const table = page.getByRole('table', { name: 'Quote items' });
+  await expect(table.getByText('From stock')).toHaveCount(2);
+  await expect(table.getByText('Cost £58.00')).toBeVisible();
+  await expect(table.getByText('Cost unknown')).toBeVisible();
+  await axe(page);
+  await table.getByRole('button', { name: 'Actions for iPhone 13 screen (OLED)' }).click();
+  await page.getByRole('menuitem', { name: 'Open product' }).click();
+  await expect(page).toHaveURL(/\/inventory\/products\/prd_lcd13$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'iPhone 13 screen (OLED)' })).toBeVisible();
+});
+
+test('BUG-02 front desk: Returned to stock shows, no cost (the API leaves unitCostMinor out)', async ({ page }) => {
+  const api = await mockSprint4(page, { me: meAs('FRONT_DESK') });
+  const q = quoteFor(api.s3, api.tickets.find((x) => x.id === 'tkt_1042')!);
+  q.items.push(partLine({ stockState: 'RETURNED', stock: { state: 'RETURNED', stockedQuantity: 0, productOnHand: 1 } }));
+  await page.goto('/tickets/tkt_1042');
+  const table = page.getByRole('table', { name: 'Quote items' });
+  await expect(table.getByText('Returned to stock')).toBeVisible();
+  await expect(table.getByText(/^Cost /)).toHaveCount(0);
+  await expectNoCost(page);
+});
+
+test('BUG-01 Reopen lists the parts that go back out of stock (TP3.3, §9.6)', async ({ page }) => {
+  const api = await mockSprint4(page, { me: ME_WITH_SHOP });
+  const t = ticket({ id: 'tkt_1050', number: 1050, statusId: ST.cancelled });
+  api.tickets.push(t);
+  const returned = { stockState: 'RETURNED' as const, stock: { state: 'RETURNED' as const, stockedQuantity: 0, productOnHand: 1 } };
+  quoteFor(api.s3, t).items.push(
+    partLine(returned),
+    partLine({ ...returned, description: 'iPhone 12 battery', productId: 'prd_bat12', unitPriceMinor: 4900, quantity: 2 }),
+    makeItem({ description: 'Screen replacement labour', unitPriceMinor: 3000 }),
+  );
+  await page.goto('/tickets/tkt_1050');
+  await page.getByRole('button', { name: 'More actions for T-1050' }).click();
+  await page.getByRole('menuitem', { name: 'Reopen…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Reopen T-1050' });
+  await expect(dialog.getByText('2 parts go back out of stock: iPhone 13 screen (OLED) × 1, iPhone 12 battery × 2.')).toBeVisible();
+  await axe(page);
+});
+
+test('BUG-04 front desk opening a DRAFT purchase order: "This order hasn\'t been placed yet." (screens §15)', async ({ page }) => {
+  const world = newSprint4World();
+  const po = draftPo(world, [{ productId: 'prd_bat12', qtyOrdered: 2 }]);
+  await mockSprint4(page, { me: meAs('FRONT_DESK'), world });
+  await page.goto(`/inventory/purchase-orders/${po.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: "This order hasn't been placed yet." })).toBeVisible();
+  await page.goto(`/inventory/purchase-orders/${po.id}/receive`);
+  await expect(page.getByRole('heading', { level: 1, name: "This order hasn't been placed yet." })).toBeVisible();
+});
+
+test('BUG-04 a manager opening an unknown purchase order still sees "doesn\'t exist"', async ({ page }) => {
+  await mockSprint4(page, { me: ME_WITH_SHOP });
+  await page.goto('/inventory/purchase-orders/po_missing');
+  await expect(page.getByRole('heading', { level: 1, name: "This purchase order doesn't exist" })).toBeVisible();
 });

@@ -40,7 +40,7 @@ import {
 } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadError, RowsSkeleton } from '@/components/PageStates';
 import { useCan } from '@/components/RequirePermission';
 import { CostText } from '@/components/ui/StockBadge';
@@ -193,6 +193,14 @@ export function StockCountPage({ id }: { id: string }) {
   const pathname = usePathname();
   const q = useStockCount(id);
   const step = sp.get('step') === 'review' ? 'review' : 'count';
+  // Review must show what changed since each line was counted (AD3.4, C24): the count step only patches
+  // its own lines from the PUT responses, so fetch the count again whenever the user moves to Review.
+  const { refetch } = q;
+  const prevStep = useRef(step);
+  useEffect(() => {
+    if (step === 'review' && prevStep.current !== 'review') void refetch();
+    prevStep.current = step;
+  }, [step, refetch]);
   if (q.isPending) return <RowsSkeleton rows={8} label="Loading count" />;
   if (q.isError || !q.data) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   const c = q.data;

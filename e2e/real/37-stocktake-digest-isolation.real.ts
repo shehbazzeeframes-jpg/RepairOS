@@ -126,8 +126,8 @@ test('ST-02 browser: count sheet hides expected, review flags "Stock changed by 
   await expect(page).toHaveURL(/step=review/);
   await expect(page.getByRole('columnheader', { name: 'Expected' })).toBeVisible();
   await expect(page.getByRole('row', { name: new RegExp(`${A.name} 6 5 −1`) })).toBeVisible();
-  // BUG-05: Review renders the count cached on the count step, so the AD3.4 flag is missing until a fresh fetch
-  // (ST-02b is the expected-fail check). A reload of the review URL fetches the count and shows it.
+  // A reload of the review URL fetches the count again and still shows the AD3.4 flag (ST-02b covers the
+  // straight-from-count path, BUG-05).
   await page.reload();
   await expect(page.getByText(/Stock changed by −1 since this was counted/)).toBeVisible();
   await page.screenshot({ path: shot4('st-02-review-changed') });
@@ -138,7 +138,6 @@ test('ST-02 browser: count sheet hides expected, review flags "Stock changed by 
 });
 
 test('ST-02b browser: Review shows "Stock changed … since this was counted" straight after the count step (AD3.4)', async ({ page }) => {
-  test.fail(true, 'BUG-05: Review reuses the cached count from the count step; changedSinceCount only appears after a reload');
   const o = S.owner.ctx;
   const A = await product(o, 'USD', { name: uniq('CountUI2'), price: money(1000, 'USD'), openingStock: 6 });
   const count = await ok(o, 'POST', '/api/stock-counts', { name: uniq('UI count b'), scope: 'SELECTED', productIds: [A.id] });
@@ -153,8 +152,8 @@ test('ST-02b browser: Review shows "Stock changed … since this was counted" st
     expect((await addPart(S.fd.ctx, t.id, A.id, 1)).status).toBe(201);
     await page.getByRole('button', { name: 'Review and post' }).click();
     await expect(page.getByRole('columnheader', { name: 'Expected' })).toBeVisible();
-    await page.screenshot({ path: shot4('bug-05-review-stale') });
     await expect(page.getByText(/Stock changed by −1 since this was counted/)).toBeVisible({ timeout: 5000 });
+    await page.screenshot({ path: shot4('st-02b-review-changed') });
   } finally {
     const c = await ok(o, 'GET', `/api/stock-counts/${count.id}`);
     if (c.status === 'OPEN') await ok(o, 'POST', `/api/stock-counts/${count.id}/cancel`, { version: c.version });

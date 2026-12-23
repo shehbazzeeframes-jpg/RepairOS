@@ -296,7 +296,6 @@ test('TP-06 browser: a negative line shows "Not in stock" and the add toast says
 });
 
 test('TP-07 browser: part lines show "From stock" / "Returned to stock" and, for cost roles, "Cost $30.00" per line (TP4.1, spec §9.2)', async ({ page }) => {
-  test.fail(true, 'BUG-02: the Quote panel shows no per-line stock state, no per-line cost and no "Open product" row action');
   const o = S.owner.ctx;
   const A = await product(o, 'USD', { name: uniq('TPUI cost'), price: money(8999, 'USD'), cost: money(3000, 'USD'), openingStock: 5 });
   const t = await checkIn(o);
@@ -307,10 +306,10 @@ test('TP-07 browser: part lines show "From stock" / "Returned to stock" and, for
   await expect(table.getByText(A.name, { exact: true })).toBeVisible();
   // The totals hint is there (margin from the API) …
   await expect(page.getByText(/Parts cost \$30\.00 · Margin/)).toBeVisible();
-  await page.screenshot({ path: shot4('bug-02-quote-line-no-stock-cost') });
-  // … but the line itself has neither the stock state nor its cost.
+  // … and the line itself shows its stock state and cost (BUG-02 fixed).
   await expect(table.getByText('From stock').first()).toBeVisible({ timeout: 3000 });
   await expect(table.getByText('Cost $30.00').first()).toBeVisible({ timeout: 3000 });
   await table.getByRole('button', { name: `Actions for ${A.name}` }).click();
   await expect(page.getByRole('menuitem', { name: 'Open product' })).toBeVisible({ timeout: 3000 });
+  await page.screenshot({ path: shot4('tp-07-quote-line-stock-cost') });
 });

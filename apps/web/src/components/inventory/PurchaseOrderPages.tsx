@@ -47,7 +47,7 @@ import { apiPath } from '@/lib/sprint3-queries';
 import { plural, receivedText } from '@/lib/stock-display';
 import { formatDayTime, formatLocalDate, formatShortDate } from '@/lib/timezone';
 import { useUrlSearch } from '@/lib/use-url-search';
-import { DialogFooter } from './fields';
+import { DialogFooter, PurchaseOrderNotFound } from './fields';
 import { FromLowStockDialog } from './FromLowStockDialog';
 import { InventoryFrame } from './InventoryFrame';
 import { LabelPrintDialog, type LabelRow } from './LabelPrintDialog';
@@ -227,7 +227,7 @@ export function PurchaseOrderDetailPage({ id }: { id: string }) {
   useHotkeys([{ keys: 'r', onPress: () => router.push(`/inventory/purchase-orders/${id}/receive`), isDisabled: !po?.allowed.receive || po.status === 'DRAFT' || dialog !== null }]);
 
   if (q.isPending) return <RowsSkeleton rows={6} label="Loading purchase order" />;
-  if (hasErrorCode(q.error, 'NOT_FOUND')) return <EmptyState headingLevel={1} title="This purchase order doesn't exist" actions={<Button label="Back to purchase orders" href="/inventory/purchase-orders" />} />;
+  if (hasErrorCode(q.error, 'NOT_FOUND')) return <PurchaseOrderNotFound canManage={isManager} />;
   if (q.isError || !po) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
 
   const remaining = (l: PurchaseOrderLine) => Math.max(0, l.qtyOrdered - l.qtyReceived);

@@ -133,8 +133,14 @@ export function ProductListPage() {
   const categories = useCategories();
   const suppliers = useSupplierNames();
   // `?new=1&barcode=…` (scan-anywhere "Create product") opens the drawer with the scanned code.
+  // `?stock=low&createPos=1` (the low-stock digest's second button, D14) opens "Create purchase orders";
+  // without `purchasing.manage` the user just gets the Low list.
   const [dialog, setDialog] = useState<ProductDialog | null>(() =>
-    sp.get('new') === '1' && can('inventory.manage') ? { kind: 'new', barcode: sp.get('barcode') ?? undefined } : null,
+    sp.get('new') === '1' && can('inventory.manage')
+      ? { kind: 'new', barcode: sp.get('barcode') ?? undefined }
+      : sp.get('createPos') === '1' && sp.get('stock') === 'low' && can('purchasing.manage')
+        ? { kind: 'from-low-stock' }
+        : null,
   );
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [untrackedDismissed, setUntrackedDismissed] = useState(false);
@@ -152,6 +158,16 @@ export function ProductListPage() {
     search.reset('');
     navigate({ ...filters, q: '', stock: null, categoryId: null, kind: null, supplierId: null, archived: false });
   };
+
+  // The digest link is one-shot: drop `createPos` once read so a reload or Back doesn't reopen the dialog.
+  const hasCreatePos = sp.has('createPos');
+  useEffect(() => {
+    if (!hasCreatePos) return;
+    const next = new URLSearchParams(sp.toString());
+    next.delete('createPos');
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [hasCreatePos, sp, pathname, router]);
 
   useEffect(() => {
     try {

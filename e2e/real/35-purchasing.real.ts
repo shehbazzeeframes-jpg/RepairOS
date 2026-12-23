@@ -285,9 +285,10 @@ test('PO-05 PO print: Letter for a US shop, A4 for a UK shop, DRAFT watermark, "
 });
 
 test('PO-04b the digest link ?stock=low&createPos=1 opens "Create purchase orders" (D14, LS4.1)', async ({ page }) => {
-  test.fail(true, 'BUG-03: createPos=1 is ignored by the product list; the email button lands on the Low list without the dialog');
   await signInContext(page, S.manager.email);
   await page.goto('/inventory/products?stock=low&createPos=1');
   await expect(page.getByRole('heading', { level: 1, name: 'Inventory' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Create purchase orders' })).toBeVisible({ timeout: 5000 });
+  // One-shot: the param is dropped so a reload doesn't reopen the dialog.
+  await expect(page).toHaveURL(/\/inventory\/products\?stock=low$/);
 });

@@ -7,7 +7,8 @@ import { taxModeNoticeText } from '@/components/TaxModeNoticeBanner';
 import { readLabelJob, saveLabelJob, labelCount } from '@/lib/label-job';
 import { pickupModeFor } from '@/components/tickets/status-change';
 import { resolveScanAnywhere } from '@/lib/scan';
-import { MINUS, adjustPreview, onHandText, signedQty, stockBadge, stockPhrase } from '@/lib/stock-display';
+import { MINUS, adjustPreview, lineCostText, lineStockText, onHandText, reopenStockText, signedQty, stockBadge, stockPhrase } from '@/lib/stock-display';
+import { purchaseOrderNotFoundCopy } from './fields';
 import { ScanCaptureDetector } from '@/lib/use-scan-capture';
 import { BarcodeBurstDetector } from '@/lib/barcode-burst';
 import { fromLowStockBody, initialGroupState } from './FromLowStockDialog';
@@ -264,5 +265,39 @@ describe('global search products group', () => {
     expect(items[0]?.auxiliaryData.description).toBe('SKU P-1 · 3 in stock');
     expect(items.at(-1)?.label).toBe('See all products matching “019”');
     expect(searchItems('019', r, { canTickets: true, canCustomers: true }).some((i) => i.id.startsWith('product:'))).toBe(false);
+  });
+});
+
+describe('Sprint 4 QA fixes', () => {
+  const gbp = (m: number) => `£${(m / 100).toFixed(2)}`;
+
+  it('BUG-02 part line stock text: From stock / Returned to stock / nothing when untracked', () => {
+    expect(lineStockText({ state: 'CONSUMED' })).toBe('From stock');
+    expect(lineStockText({ state: 'RETURNED' })).toBe('Returned to stock');
+    expect(lineStockText({ state: 'NOT_TRACKED' })).toBeNull();
+    expect(lineStockText(undefined)).toBeNull();
+  });
+
+  it('BUG-02 line cost only when the API sent the key (view_cost), "Cost unknown" for null', () => {
+    expect(lineCostText({ productId: 'p1', unitCostMinor: 3000 }, gbp)).toBe('Cost £30.00');
+    expect(lineCostText({ productId: 'p1', unitCostMinor: 0 }, gbp)).toBe('Cost £0.00');
+    expect(lineCostText({ productId: 'p1', unitCostMinor: null }, gbp)).toBe('Cost unknown');
+    expect(lineCostText({ productId: 'p1' }, gbp)).toBeNull();
+    expect(lineCostText({ productId: null, unitCostMinor: null }, gbp)).toBeNull();
+  });
+
+  it('BUG-01 reopen text lists the returned part lines only', () => {
+    const line = (description: string, quantity: number, state: 'CONSUMED' | 'RETURNED' | 'NOT_TRACKED', productId: string | null = 'p') => ({ description, quantity, productId, stock: { state } });
+    expect(reopenStockText([line('iPhone 13 screen', 1, 'RETURNED'), line('Battery', 1, 'RETURNED'), line('Labour', 1, 'NOT_TRACKED', null), line('Glue', 2, 'CONSUMED')])).toBe(
+      '2 parts go back out of stock: iPhone 13 screen × 1, Battery × 1.',
+    );
+    expect(reopenStockText([line('Battery', 3, 'RETURNED')])).toBe('1 part goes back out of stock: Battery × 3.');
+    expect(reopenStockText([line('Glue', 2, 'CONSUMED')])).toBeNull();
+    expect(reopenStockText([])).toBeNull();
+  });
+
+  it('BUG-04 a PO 404 reads as "not placed yet" for receive-only users', () => {
+    expect(purchaseOrderNotFoundCopy(false).title).toBe("This order hasn't been placed yet.");
+    expect(purchaseOrderNotFoundCopy(true).title).toBe("This purchase order doesn't exist");
   });
 });

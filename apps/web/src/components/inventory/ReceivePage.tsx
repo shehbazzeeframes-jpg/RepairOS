@@ -37,7 +37,7 @@ import { apiPath } from '@/lib/sprint3-queries';
 import { plural } from '@/lib/stock-display';
 import { formatShortDate } from '@/lib/timezone';
 import { useScanCapture } from '@/lib/use-scan-capture';
-import { DialogFooter, MoneyField, minorToInput, parseMoneyField, useStockWarnings } from './fields';
+import { DialogFooter, MoneyField, PurchaseOrderNotFound, minorToInput, parseMoneyField, useStockWarnings } from './fields';
 import { LabelPrintDialog, type LabelRow } from './LabelPrintDialog';
 
 type Row = PurchaseOrderLine & Record<string, unknown>;
@@ -75,13 +75,14 @@ export function lineForScan(lines: readonly PurchaseOrderLine[], code: string): 
 }
 
 export function ReceivePage({ id }: { id: string }) {
+  const can = useCan();
   const q = usePurchaseOrder(id);
   // Once a receipt is posted the form stays mounted to show its result, even though the refetched order
   // may no longer be receivable (fully received).
   const [hasReceived, setHasReceived] = useState(false);
   if (q.isPending) return <RowsSkeleton rows={6} label="Loading purchase order" />;
   // Receive-only users get 404 for DRAFTs (they never see them), like an unknown id.
-  if (hasErrorCode(q.error, 'NOT_FOUND')) return <Text>This purchase order doesn&apos;t exist or hasn&apos;t been placed yet.</Text>;
+  if (hasErrorCode(q.error, 'NOT_FOUND')) return <PurchaseOrderNotFound canManage={can('purchasing.manage')} />;
   if (q.isError || !q.data) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   if (!q.data.allowed.receive && !hasReceived) return <Text>{`${q.data.numberLabel} can't be received (${q.data.status.toLowerCase().replace('_', ' ')}).`}</Text>;
   return <ReceiveForm po={q.data} onRefetch={() => void q.refetch()} onReceived={() => setHasReceived(true)} />;

@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@astryxdesign/core/Button';
+import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
 import { InputGroup, InputGroupText } from '@astryxdesign/core/InputGroup';
 import { TextInput } from '@astryxdesign/core/TextInput';
@@ -110,4 +111,27 @@ export function useStockWarnings() {
       });
     }
   };
+}
+
+/**
+ * 404 on a purchase order. The API answers a receive-only user's DRAFT exactly like an unknown id (R1: drafts are
+ * invisible to them, so their existence isn't confirmed either), so the copy follows the viewer: without
+ * `purchasing.manage` the usual cause is a draft (screens §15 "This order hasn't been placed yet.").
+ */
+export function purchaseOrderNotFoundCopy(canManage: boolean): { title: string; description?: string } {
+  return canManage
+    ? { title: "This purchase order doesn't exist" }
+    : { title: "This order hasn't been placed yet.", description: 'A manager needs to mark it as ordered before you can see or receive it.' };
+}
+
+export function PurchaseOrderNotFound({ canManage }: { canManage: boolean }) {
+  const copy = purchaseOrderNotFoundCopy(canManage);
+  return (
+    <EmptyState
+      headingLevel={1}
+      title={copy.title}
+      description={copy.description}
+      actions={<Button label="Back to purchase orders" href="/inventory/purchase-orders" />}
+    />
+  );
 }

@@ -58,7 +58,7 @@ None is a release blocker. "Must fix before release" is marked per bug.
 - **Expected** (screens §14, D14, LS4.1): the Low filter with "Create purchase orders" open.
 - **Actual:** the Low list opens, no dialog; the user has to find the button.
 - **Where:** `apps/web/src/components/inventory/ProductListPage.tsx:136-138` initialises the dialog only from `?new=1`; `createPos` is never read.
-- **Test:** `35-purchasing` PO-04b (expected fail). Ranked first because it is the call to action of the only email Sprint 4 sends.
+- **Fixed** (`fix/s4-qa`): `createPos=1` with `stock=low` opens the dialog for `purchasing.manage`, then the param is replaced out of the URL; others get the Low list. PO-04b passes (marker removed).
 
 ### BUG-05: Stock take Review doesn't show "Stock changed by … since this was counted" until the page is reloaded (minor)
 
@@ -66,7 +66,7 @@ None is a release blocker. "Must fix before release" is marked per bug.
 - **Expected** (AD3.4, C24, screens §11): the line shows the warning badge "Stock changed by −1 since this was counted".
 - **Actual:** no badge ("Recount" link instead). After a browser reload of `?step=review` the badge appears. The API is right (`changedSinceCount: -1`), and posting is right (delta from expected-at-count; ST-01 checks the ledger), so only the warning is missing.
 - **Where:** `apps/web/src/components/inventory/StockTakePages.tsx:194` / `:214` — Review renders the cached `useStockCount` data from the count step (lines were patched in place by the PUT responses, `:270-281`), and "Review and post" is a client-side `router.push` with no refetch. Fix: invalidate/refetch the count when entering the review step (or `refetchOnMount: 'always'` for the review).
-- **Test:** `37-stocktake-digest-isolation` ST-02b (expected fail); ST-02 covers the reload path. Screenshot `docs/qa/sprint4/bug-05-review-stale.png`.
+- **Fixed** (`fix/s4-qa`): the count is refetched when the page moves to the Review step. ST-02b passes (marker removed); screenshot `st-02b-review-changed.png`.
 
 ### BUG-02: Quote panel part lines miss "From stock" / "Returned to stock", per-line cost and "Open product" (minor)
 
@@ -74,7 +74,7 @@ None is a release blocker. "Must fix before release" is marked per bug.
 - **Expected** (TP4.1 AC, screens §9.2): supporting text "From stock" (or "Returned to stock" after a return), "Cost $30.00" / "Cost unknown" for cost roles, and an "Open product" row action.
 - **Actual:** only the "Not in stock" badge when negative; no supporting text, no line cost (the margin hint "Parts cost $30.00 · Margin …" under the totals is there), the row menu has only Remove.
 - **Where:** `apps/web/src/components/quote/QuoteParts.tsx:93-105` (line cell) and `:184-191` (row menu).
-- **Test:** `34-ticket-parts` TP-07 (expected fail, fails at "From stock"). Screenshot `bug-02-quote-line-no-stock-cost.png`.
+- **Fixed** (`fix/s4-qa`): "From stock" / "Returned to stock" under the description, "Cost $x" / "Cost unknown" under the unit price when the API sends `unitCostMinor`, "Open product" in the row menu. TP-07 passes (marker removed); screenshot `tp-07-quote-line-stock-cost.png`.
 
 ### BUG-01: Reopen dialog doesn't say which returned parts go back out of stock (cosmetic)
 
@@ -82,11 +82,12 @@ None is a release blocker. "Must fix before release" is marked per bug.
 - **Expected** (TP3.3 UI, screens §9.6 line 389): "2 parts go back out of stock: iPhone 13 screen × 1, Battery × 1."
 - **Actual:** the plain reopen dialog. The API re-deducts correctly (TP-03: movement "Ticket reopened", allowed below zero with a warning).
 - **Where:** `apps/web/src/components/tickets/TicketDialogs.tsx:332-420` (`ReopenDialog`).
-- **Test:** none automated (observed while writing TP-03/TP-05).
+- **Fixed** (`fix/s4-qa`): the dialog lists the `RETURNED` part lines ("2 parts go back out of stock: … × 1, … × 1."). Covered by the mocked web e2e and a web unit test.
 
 ### BUG-04: Front desk opening a DRAFT PO sees "This purchase order doesn't exist" instead of "This order hasn't been placed yet." (cosmetic)
 
 - **Where:** `apps/web/src/components/inventory/PurchaseOrderPages.tsx:230` (the API correctly answers 404 for a draft to FD, R1). Spec: screens §15 line 524. ROLE4-04 accepts either copy.
+- **Fixed** (`fix/s4-qa`): the API's 404 for a receive-only user's DRAFT is byte-identical to an unknown id (`NOT_FOUND` "This purchase order does not exist.", by design: no existence leak), so the copy follows the viewer: without `purchasing.manage` the PO detail and receive pages say "This order hasn't been placed yet."; managers keep "This purchase order doesn't exist". ROLE4-04 now asserts the exact heading.
 
 ## Observations (not bugs)
 

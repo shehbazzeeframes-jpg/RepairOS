@@ -3,7 +3,7 @@
 /* Ticket detail dialogs (spec §7.5): Assign, Cancel, Reopen, Edit details. */
 
 import { isConsumed } from '@/components/quote/QuoteStock';
-import { useTicketItems } from '@/lib/sprint3-queries';
+import { qk3, useTicketItems } from '@/lib/sprint3-queries';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import type { ISODateString } from '@astryxdesign/core/Calendar';
@@ -65,6 +65,7 @@ import { rebaseForm } from '@/lib/form-rebase';
 import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useAssignees } from '@/lib/sprint2-queries';
+import { reopenStockText } from '@/lib/stock-display';
 import { todayInZone, utcToZonedLocal } from '@/lib/timezone';
 
 const CURRENCY_PREFIX = { GBP: '£', USD: '$', PKR: 'Rs' } as const;
@@ -338,7 +339,8 @@ export function ReopenDialog({
   statuses: readonly TicketStatus[];
   onClose: () => void;
 }) {
-  const { me } = useSession();
+  const { me, shop } = useSession();
+  const queryClient = useQueryClient();
   const showToast = useToast();
   const write = useTicketWrite(ticket);
   const targets = allowedTargetStatuses(ticket.status, statuses, {
@@ -360,12 +362,17 @@ export function ReopenDialog({
       }),
     onSuccess: (d) => {
       write(d);
+      // The returned lines are back to "From stock".
+      if (stockText) void queryClient.invalidateQueries({ queryKey: qk3.items(shop.id, ticket.id) });
       showToast({ body: `${d.numberLabel} reopened` });
       onClose();
     },
   });
   const passcodeGone =
     !ticket.device.passcodeOnFile && SECRET_LOCK_TYPES.includes(ticket.device.lockType);
+  // TP3.3: part lines the cancel returned to stock are taken out again on reopen (never blocked).
+  const items = useTicketItems(ticket.id);
+  const stockText = reopenStockText(items.data?.items ?? []);
   return (
     <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={520}>
       <DialogHeader title={`Reopen ${ticket.numberLabel}`} onOpenChange={(o) => !o && onClose()} />
@@ -392,6 +399,7 @@ export function ReopenDialog({
               title="The passcode was deleted when this ticket closed. Ask the customer for it again."
             />
           ) : null}
+          {stockText ? <Text>{stockText}</Text> : null}
           <FormLayout>
             <Selector
               label="Reopen to"

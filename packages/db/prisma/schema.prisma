@@ -138,53 +138,57 @@ model Verification {
 // ---------- Tenancy ----------
 
 model Shop {
-  id                       String                       @id @default(cuid())
-  name                     String
-  country                  CountryCode
-  currency                 CurrencyCode
-  locale                   String
-  timezone                 String
-  pricesIncludeTax         Boolean
+  id                        String                       @id @default(cuid())
+  name                      String
+  country                   CountryCode
+  currency                  CurrencyCode
+  locale                    String
+  timezone                  String
+  pricesIncludeTax          Boolean
   /// E.164, normalised by the API with the shop's country as default region.
-  phone                    String?
-  addressLine1             String?
-  addressLine2             String?
-  city                     String?
-  region                   String?
-  postcode                 String?
-  createdAt                DateTime                     @default(now())
-  updatedAt                DateTime                     @updatedAt
-  locations                Location[]
-  memberships              Membership[]
-  taxRates                 TaxRate[]
-  auditLogs                AuditLog[]
-  activeSessions           Session[]
-  invitations              Invitation[]
-  businessHours            BusinessHours[]
-  timeEntries              TimeEntry[]
-  customers                Customer[]
-  customerPhones           CustomerPhone[]
-  customerConsentEvents    CustomerConsentEvent[]
-  devices                  Device[]
-  ticketStatuses           TicketStatus[]
-  ticketSettings           ShopTicketSettings?
-  tickets                  Ticket[]
-  ticketIssues             TicketIssue[]
-  ticketChecklistItems     TicketChecklistItem[]
-  ticketAccessories        TicketAccessory[]
-  ticketNotes              TicketNote[]
-  ticketEvents             TicketEvent[]
-  ticketIdempotencyKeys    TicketIdempotencyKey[]
+  phone                     String?
+  addressLine1              String?
+  addressLine2              String?
+  city                      String?
+  region                    String?
+  postcode                  String?
+  createdAt                 DateTime                     @default(now())
+  updatedAt                 DateTime                     @updatedAt
+  locations                 Location[]
+  memberships               Membership[]
+  taxRates                  TaxRate[]
+  auditLogs                 AuditLog[]
+  activeSessions            Session[]
+  invitations               Invitation[]
+  businessHours             BusinessHours[]
+  timeEntries               TimeEntry[]
+  customers                 Customer[]
+  customerPhones            CustomerPhone[]
+  customerConsentEvents     CustomerConsentEvent[]
+  devices                   Device[]
+  ticketStatuses            TicketStatus[]
+  ticketSettings            ShopTicketSettings?
+  tickets                   Ticket[]
+  ticketIssues              TicketIssue[]
+  ticketChecklistItems      TicketChecklistItem[]
+  ticketAccessories         TicketAccessory[]
+  ticketNotes               TicketNote[]
+  ticketEvents              TicketEvent[]
+  ticketIdempotencyKeys     TicketIdempotencyKey[]
   // Sprint 3 B: messaging/public
-  messagingSettings        ShopMessagingSettings?
-  messagingAccounts        MessagingAccount[]
-  notificationTemplates    NotificationTemplate[]
-  whatsappTemplates        ShopWhatsAppTemplateStatus[]
-  messages                 Message[]
-  smsUsageMonths           SmsUsageMonth[]
-  publicTicketLinks        PublicTicketLink[]
-  notificationOutbox       NotificationOutbox[]
-  ticketNotificationStates TicketNotificationState[]
+  messagingSettings         ShopMessagingSettings?
+  messagingAccounts         MessagingAccount[]
+  notificationTemplates     NotificationTemplate[]
+  whatsappTemplates         ShopWhatsAppTemplateStatus[]
+  messages                  Message[]
+  smsUsageMonths            SmsUsageMonth[]
+  publicTicketLinks         PublicTicketLink[]
+  notificationOutbox        NotificationOutbox[]
+  ticketNotificationStates  TicketNotificationState[]
+  /// Sprint 4 BK6 (C37): when pricesIncludeTax last changed and the mode before it. Both null = no notice
+  /// (CHECK shops_tax_mode_notice_check: both or neither).
+  taxModeChangedAt          DateTime?
+  pricesEnteredIncludingTax Boolean?
 
   @@map("shops")
 }
@@ -198,6 +202,9 @@ model Location {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Sprint 4: composite FK target for stock_levels / stock_movements. One primary per shop:
+  /// `locations_one_primary_key` (raw SQL).
+  @@unique([shopId, id])
   @@index([shopId])
   @@map("locations")
 }
@@ -213,6 +220,8 @@ model Membership {
   status              MembershipStatus @default(ACTIVE)
   deactivatedAt       DateTime?
   deactivatedByUserId String?
+  /// Sprint 4 LS3.6: daily low-stock email for this membership (only Owners/Managers receive it).
+  lowStockDigest      Boolean          @default(true)
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
   assignedTickets     Ticket[]
@@ -943,9 +952,11 @@ enum TicketItemKind {
   CUSTOM
 }
 
-/// Sprint 4 adds RESERVED | CONSUMED | RETURNED (B11).
+/// Sprint 4 (C14): CONSUMED | RETURNED added; no RESERVED (stock is deducted immediately, C3).
 enum StockState {
   NOT_TRACKED
+  CONSUMED
+  RETURNED
 }
 
 enum AttachmentVisibility {
@@ -1007,27 +1018,42 @@ model ServicePart {
   @@map("service_parts")
 }
 
-/// The FINAL Sprint 4 `Product` entity (B11); Sprint 3 creates kind PART only. SKU unique per shop
-/// case-insensitively (`products_sku_key`, raw SQL, archived included).
+/// The FINAL Sprint 4 `Product` entity (B11). SKU unique per shop case-insensitively (`products_sku_key`, raw SQL,
+/// archived included); barcode likewise when set (`products_barcode_key`).
+/// Sprint 4: `costMinor` is the weighted AVERAGE cost (null = unknown), written only by the stock helper on receipts
+/// and by the hand correction (`product.cost_changed`). `deviceType/brand/model/modelKey` are the Sprint 3 single
+/// compatible device, copied to `product_compatible_models` and read-only from Sprint 4 (dropped in Sprint 6).
 model Product {
-  id              String      @id @default(cuid())
-  shopId          String
-  kind            ProductKind @default(PART)
-  name            String
-  sku             String
-  costMinor       Int?
-  priceMinor      Int
-  taxClass        TaxClass    @default(GOODS)
-  deviceType      DeviceType?
-  brand           String?
-  model           String?
-  modelKey        String?
-  archivedAt      DateTime?
-  version         Int         @default(1)
-  createdByUserId String?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-  searchText      String
+  id                  String      @id @default(cuid())
+  shopId              String
+  kind                ProductKind @default(PART)
+  name                String
+  sku                 String
+  costMinor           Int?
+  priceMinor          Int
+  taxClass            TaxClass    @default(GOODS)
+  deviceType          DeviceType?
+  brand               String?
+  model               String?
+  modelKey            String?
+  /// Sprint 4 BC1: 1–48 printable ASCII, trimmed.
+  barcode             String?
+  /// Composite FK (shopId, categoryId) → product_categories ON DELETE SET NULL.
+  categoryId          String?
+  /// Default true for new rows; Sprint 3 rows were backfilled false (C19).
+  trackStock          Boolean     @default(true)
+  reorderPoint        Int?
+  reorderQty          Int?
+  /// Composite FK (shopId, preferredSupplierId) → suppliers.
+  preferredSupplierId String?
+  supplierSku         String?
+  notes               String?
+  archivedAt          DateTime?
+  version             Int         @default(1)
+  createdByUserId     String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  searchText          String
 
   @@unique([shopId, id])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "products_search_trgm_idx")
@@ -1068,6 +1094,10 @@ model TicketItem {
   totalMinor          Int
   warrantyDays        Int?
   stockState          StockState      @default(NOT_TRACKED)
+  /// Sprint 4: units this line currently holds out of stock (TP2.4); 0 unless CONSUMED.
+  stockedQuantity     Int             @default(0)
+  /// Sprint 4 TP4: average cost snapshot when the part was added (never shown without inventory.view_cost).
+  unitCostMinor       Int?
   createdByUserId     String?
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
@@ -1558,4 +1588,268 @@ model TicketNotificationState {
 
   @@unique([shopId, ticketId])
   @@map("ticket_notification_states")
+}
+
+// =====================================================================================================
+// Sprint 4: inventory and purchasing (docs/stories/sprint4-inventory.md; migration 20261223090000_sprint4_inventory).
+//  - Every table has `shopId` + the tenant RLS policy; parents are referenced through composite FKs (shopId, id) in
+//    the migration SQL (no Prisma relations, like Sprint 3 A).
+//  - kind/status/scope/reason columns are text + CHECK (leakproof under RLS); values = contracts enums.
+//  - Stock changes ONLY through `applyStockMovements` (packages/db/src/stock.ts): it inserts `stock_movements`
+//    (append-only: the app role has SELECT/INSERT only) and updates `stock_levels` in the caller's transaction.
+//  - Lock order: packages/db/README.md "Sprint 4 lock order additions".
+// =====================================================================================================
+
+/// PD5: flat per-shop list (≤ 200), name unique case-insensitively (`product_categories_name_key`).
+model ProductCategory {
+  id        String   @id @default(cuid())
+  shopId    String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, id])
+  @@map("product_categories")
+}
+
+/// C36: 0–20 "fits" rows per product (position 0–19, unique per product). Row 0 of migrated products is the Sprint 3
+/// single compatible device.
+model ProductCompatibleModel {
+  id         String     @id @default(cuid())
+  shopId     String
+  productId  String
+  deviceType DeviceType
+  brand      String?
+  model      String?
+  /// contracts normaliseModelKey(model)
+  modelKey   String?
+  position   Int
+
+  @@unique([productId, position])
+  @@index([shopId, deviceType, brand, modelKey])
+  @@index([shopId, productId])
+  @@map("product_compatible_models")
+}
+
+/// Settings → Inventory plus the per-shop SKU/PO counters and digest markers (one row per shop; backfilled by the
+/// migration, created by `ensureInventoryDefaults` at shop creation). Lock level 6b (taken last).
+model ShopInventorySettings {
+  id                    String    @id @default(cuid())
+  shopId                String    @unique
+  preventNegativeStock  Boolean   @default(false)
+  lowStockDigestEnabled Boolean   @default(true)
+  skuPrefixPart         String    @default("P-")
+  skuPrefixAccessory    String    @default("A-")
+  /// Next SKU number to try (`suggestSku` skips taken ones).
+  nextSkuNumber         Int       @default(1)
+  /// Gapless PO numbers (C28), taken last in the creating transaction.
+  nextPoNumber          Int       @default(1)
+  /// Shop-local date of the last low-stock digest (once per local date).
+  lastDigestLocalDate   DateTime? @db.Date
+  lastDigestHash        String?
+  lastDigestAt          DateTime?
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@map("shop_inventory_settings")
+}
+
+/// C13: on-hand per product per location (MVP: the primary location only). Written ONLY by `applyStockMovements`
+/// (app role: no DELETE). May be negative (C3). Lock level 4g.
+model StockLevel {
+  id         String   @id @default(cuid())
+  shopId     String
+  productId  String
+  locationId String
+  onHand     Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  @@unique([shopId, productId, locationId])
+  @@map("stock_levels")
+}
+
+/// Append-only stock ledger (SL1, C2). The app role has SELECT and INSERT only. `seq` orders movements written in the
+/// same transaction (same createdAt). Σ quantity per (product, location) = stock_levels.onHand (SL2).
+model StockMovement {
+  id                  String   @id @default(cuid())
+  seq                 BigInt   @default(autoincrement())
+  shopId              String
+  locationId          String
+  productId           String
+  /// contracts StockMovementKind (text + CHECK)
+  kind                String
+  /// Signed, ≠ 0; sign fixed per kind (CHECK).
+  quantity            Int
+  onHandAfter         Int
+  unitCostMinor       Int?
+  avgCostAfterMinor   Int?
+  /// contracts AdjustmentReason (ADJUSTMENT only)
+  reason              String?
+  note                String?
+  ticketId            String?
+  /// Plain id, no FK: removed ticket lines are deleted (Sprint 3).
+  ticketItemId        String?
+  purchaseOrderId     String?
+  purchaseOrderLineId String?
+  receiptId           String?
+  stockCountId        String?
+  importBatchId       String?
+  /// null = system
+  createdByUserId     String?
+  createdAt           DateTime @default(now())
+
+  @@unique([shopId, id])
+  @@index([shopId, productId, createdAt(sort: Desc), seq(sort: Desc)])
+  @@index([shopId, createdAt(sort: Desc), seq(sort: Desc)])
+  @@map("stock_movements")
+}
+
+/// AD3 stock take. One OPEN count per shop (`stock_counts_one_open_key`). `number` is 1..n per shop ("Count #3").
+model StockCount {
+  id                 String    @id @default(cuid())
+  shopId             String
+  number             Int
+  name               String?
+  /// ALL | CATEGORY | LOW | SELECTED
+  scope              String
+  categoryId         String?
+  /// OPEN | POSTED | CANCELLED
+  status             String    @default("OPEN")
+  setUncountedToZero Boolean   @default(false)
+  createdByUserId    String
+  postedByUserId     String?
+  postedAt           DateTime?
+  cancelledAt        DateTime?
+  version            Int       @default(1)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([shopId, id])
+  @@unique([shopId, number])
+  @@index([shopId, createdAt(sort: Desc)])
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id              String    @id @default(cuid())
+  shopId          String
+  countId         String
+  productId       String
+  /// On-hand when the line was last saved (C24).
+  expectedAtCount Int?
+  countedQty      Int?
+  countedAt       DateTime?
+  countedByUserId String?
+
+  @@unique([countId, productId])
+  @@index([shopId, countId])
+  @@map("stock_count_lines")
+}
+
+/// SU1. Name unique among ACTIVE suppliers case-insensitively (`suppliers_active_name_key`). Never deleted.
+model Supplier {
+  id              String    @id @default(cuid())
+  shopId          String
+  name            String
+  contactName     String?
+  email           String?
+  /// E.164
+  phone           String?
+  website         String?
+  address         String?
+  accountNumber   String?
+  leadTimeDays    Int?
+  notes           String?
+  archivedAt      DateTime?
+  version         Int       @default(1)
+  createdByUserId String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([shopId, id])
+  @@map("suppliers")
+}
+
+/// PO1–PO5. Gapless `number` per shop (from shop_inventory_settings.nextPoNumber); never deleted (app role: no DELETE).
+model PurchaseOrder {
+  id              String    @id @default(cuid())
+  shopId          String
+  number          Int
+  supplierId      String
+  /// DRAFT | ORDERED | PARTIALLY_RECEIVED | RECEIVED | CANCELLED
+  status          String    @default("DRAFT")
+  orderedAt       DateTime?
+  expectedAt      DateTime? @db.Date
+  receivedAt      DateTime?
+  cancelledAt     DateTime?
+  closedShort     Boolean   @default(false)
+  supplierNote    String?
+  internalNote    String?
+  /// Σ lines.lineTotalMinor (excl. tax, C16)
+  totalCostMinor  Int       @default(0)
+  version         Int       @default(1)
+  createdByUserId String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([shopId, id])
+  @@unique([shopId, number])
+  @@index([shopId, status, createdAt])
+  @@index([shopId, supplierId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id              String  @id @default(cuid())
+  shopId          String
+  purchaseOrderId String
+  position        Int
+  productId       String
+  /// Product name snapshot
+  description     String
+  supplierSku     String?
+  qtyOrdered      Int
+  qtyReceived     Int     @default(0)
+  unitCostMinor   Int
+  /// qtyOrdered × unitCostMinor (CHECK)
+  lineTotalMinor  Int
+
+  @@unique([shopId, id])
+  @@unique([purchaseOrderId, productId])
+  @@index([shopId, productId])
+  @@map("purchase_order_lines")
+}
+
+/// A delivery against a PO (C30); its lines are the RECEIVE_PO movements with this receiptId. Append-only.
+model PurchaseOrderReceipt {
+  id               String   @id @default(cuid())
+  shopId           String
+  purchaseOrderId  String
+  number           Int
+  note             String?
+  receivedByUserId String
+  createdAt        DateTime @default(now())
+
+  @@unique([shopId, id])
+  @@unique([purchaseOrderId, number])
+  @@map("purchase_order_receipts")
+}
+
+/// C26: Idempotency-Key per (shop, user, scope) for stock-changing writes (sibling of ticket_idempotency_keys).
+/// Inserted first in the write's transaction with ON CONFLICT DO NOTHING; `resultId` (movement, receipt, product) is
+/// set before commit. Purged daily with the ticket keys (`app_purge_ticket_idempotency_keys`).
+model StockIdempotencyKey {
+  id        String   @id @default(cuid())
+  shopId    String
+  userId    String
+  /// stock.adjust | stock.receive | product.create | po.receipt | po.from_low_stock
+  scope     String
+  key       String
+  resultId  String?
+  createdAt DateTime @default(now())
+
+  @@unique([shopId, userId, scope, key])
+  @@index([createdAt])
+  @@map("stock_idempotency_keys")
 }

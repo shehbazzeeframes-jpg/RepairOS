@@ -6,6 +6,7 @@ import {
   SPRINT1_ENFORCED_PERMISSIONS,
   SPRINT2_ENFORCED_PERMISSIONS,
   SPRINT3_ENFORCED_PERMISSIONS,
+  SPRINT4_ENFORCED_PERMISSIONS,
   canEditTimeEntry,
   canManageRole,
   hasPermission,
@@ -14,8 +15,8 @@ import {
 } from './index';
 
 describe('permission matrix', () => {
-  it('has the 36 keys from the story, no duplicates', () => {
-    expect(PERMISSIONS).toHaveLength(36);
+  it('has the 37 keys from the stories (Sprint 4 R1 added purchasing.receive), no duplicates', () => {
+    expect(PERMISSIONS).toHaveLength(37);
     expect(new Set(PERMISSIONS).size).toBe(PERMISSIONS.length);
   });
 
@@ -110,6 +111,29 @@ describe('Sprint 3 permissions (story §0, B1–B3)', () => {
     expect(hasPermission('TECHNICIAN', 'tickets.cancel')).toBe(false);
     expect(hasPermission('TECHNICIAN', 'customers.manage')).toBe(false);
     expect(hasPermission('FRONT_DESK', 'customers.manage')).toBe(true);
+  });
+});
+
+describe('Sprint 4 permissions (story §0, R1)', () => {
+  const grants = (r: 'OWNER' | 'MANAGER' | 'FRONT_DESK' | 'TECHNICIAN') => SPRINT4_ENFORCED_PERMISSIONS.filter((p) => hasPermission(r, p));
+  it('enforces 4 keys with the grants in the story table', () => {
+    expect(SPRINT4_ENFORCED_PERMISSIONS).toHaveLength(4);
+    expect(grants('OWNER')).toEqual([...SPRINT4_ENFORCED_PERMISSIONS]);
+    expect(grants('MANAGER')).toEqual([...SPRINT4_ENFORCED_PERMISSIONS]);
+    expect(grants('FRONT_DESK')).toEqual(['inventory.use_parts', 'purchasing.receive']);
+    expect(grants('TECHNICIAN')).toEqual(['inventory.use_parts']);
+  });
+  it('R1: front desk receives deliveries but never sees cost, adjusts stock or manages POs', () => {
+    expect(hasPermission('FRONT_DESK', 'purchasing.receive')).toBe(true);
+    expect(hasPermission('TECHNICIAN', 'purchasing.receive')).toBe(false);
+    for (const p of ['inventory.view_cost', 'inventory.adjust', 'inventory.manage', 'purchasing.manage'] as const) {
+      expect(hasPermission('FRONT_DESK', p), p).toBe(false);
+      expect(hasPermission('TECHNICIAN', p), p).toBe(false);
+    }
+  });
+  it('data.import stays unused (reserved for onboarding import); product CSV uses inventory.manage', () => {
+    expect(hasPermission('FRONT_DESK', 'data.import')).toBe(false);
+    expect(hasPermission('MANAGER', 'data.import')).toBe(true);
   });
 });
 

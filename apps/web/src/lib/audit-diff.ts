@@ -59,10 +59,14 @@ export const ENTITY_LABELS: Record<AuditEntityType, string> = {
   Ticket: 'Ticket',
   TicketStatus: 'Ticket status',
   Service: 'Service',
-  Product: 'Part',
+  Product: 'Product',
   TicketItem: 'Ticket line',
   Attachment: 'Photo',
   NotificationTemplate: 'Message template',
+  ProductCategory: 'Category',
+  Supplier: 'Supplier',
+  PurchaseOrder: 'Purchase order',
+  StockCount: 'Stock count',
 };
 
 export function fieldLabel(key: string): string {

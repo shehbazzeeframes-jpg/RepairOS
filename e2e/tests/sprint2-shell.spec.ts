@@ -150,6 +150,8 @@ const membership = (s: Shop) => ({
   shopName: s.name,
   role: 'OWNER' as const,
   status: 'ACTIVE' as const,
+  membershipId: `mem_${s.id}`,
+  lowStockDigest: true,
 });
 const meIn = (s: Shop) =>
   MeResponse.parse({

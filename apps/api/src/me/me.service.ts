@@ -33,7 +33,14 @@ export class MeService {
 
     return {
       user: auth.user,
-      memberships: memberships.map((m) => ({ shopId: m.shopId, shopName: m.shop.name, role: m.role, status: m.status })),
+      memberships: memberships.map((m) => ({
+        shopId: m.shopId,
+        shopName: m.shop.name,
+        role: m.role,
+        status: m.status,
+        membershipId: m.id,
+        lowStockDigest: m.lowStockDigest,
+      })),
       activeShop,
       role,
       permissions: permissionsFor(role),

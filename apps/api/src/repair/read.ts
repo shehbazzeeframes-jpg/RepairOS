@@ -5,6 +5,7 @@
  */
 import {
   type BusinessHoursWeek,
+  type SignatureMode,
   type ChecklistItemKey,
   type ChecklistResult,
   completeChecklist,
@@ -50,6 +51,8 @@ export interface ShopInfo {
   prefix: string;
   turnaroundDays: number;
   deletePasscodeOnClose: boolean;
+  /** Sprint 4 BK5: ShopTicketSettings signature modes (defaults when the row is missing). */
+  signatureModes: { intake: SignatureMode; pickup: SignatureMode };
 }
 
 interface ShopInfoRow {
@@ -63,6 +66,8 @@ interface ShopInfoRow {
   numberPrefix: string | null;
   defaultTurnaroundDays: number | null;
   deletePasscodeOnClose: boolean | null;
+  intakeSignature: string | null;
+  pickupSignature: string | null;
   hours: { weekday: number; isOpen: boolean; opensAt: string | null; closesAt: string | null }[];
 }
 
@@ -71,6 +76,7 @@ export async function loadShopInfo(tx: ScopedTx): Promise<ShopInfo> {
   const [shop] = await tx.$queryRaw<ShopInfoRow[]>`
     SELECT s."id", s."name", s."country"::text AS "country", s."currency"::text AS "currency", s."locale", s."timezone",
            s."pricesIncludeTax", st."numberPrefix", st."defaultTurnaroundDays", st."deletePasscodeOnClose",
+           st."intakeSignature", st."pickupSignature",
            (SELECT coalesce(json_agg(json_build_object('weekday', h."weekday", 'isOpen', h."isOpen", 'opensAt', h."opensAt",
                                                        'closesAt', h."closesAt") ORDER BY h."weekday"), '[]'::json)
               FROM "business_hours" h WHERE h."shopId" = s."id") AS "hours"
@@ -89,6 +95,10 @@ export async function loadShopInfo(tx: ScopedTx): Promise<ShopInfo> {
     prefix: shop.numberPrefix ?? 'T-',
     turnaroundDays: shop.defaultTurnaroundDays ?? 2,
     deletePasscodeOnClose: shop.deletePasscodeOnClose ?? true,
+    signatureModes: {
+      intake: (shop.intakeSignature ?? 'OPTIONAL') as SignatureMode,
+      pickup: (shop.pickupSignature ?? 'OFF') as SignatureMode,
+    },
   };
 }
 
@@ -422,6 +432,7 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
       termsVersionNumber: s.termsVersionId ? (sigTerms.get(s.termsVersionId) ?? null) : null,
       createdAt: iso(s.createdAt),
     })),
+    signatureModes: shop.signatureModes,
     // Sprint 3 B: messaging flags and the public link
     ...(await ticketMessagingFlags(tx, id)),
   };

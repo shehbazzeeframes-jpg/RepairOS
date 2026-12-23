@@ -78,7 +78,7 @@ describe('onboarding: sign up → create shop → me', () => {
     const me = MeResponse.parse((await agent.get('/api/me').expect(200)).body);
     expect(me.activeShop?.id).toBe(shop.id);
     expect(me.role).toBe('OWNER');
-    expect(me.memberships).toEqual([{ shopId: shop.id, shopName: 'Fix It Fast', role: 'OWNER', status: 'ACTIVE' }]);
+    expect(me.memberships).toEqual([{ shopId: shop.id, shopName: 'Fix It Fast', role: 'OWNER', status: 'ACTIVE', membershipId: expect.any(String), lowStockDigest: true }]);
     expect(me.permissions).toContain('settings.manage');
     expect(me.accessRemoved).toBeNull();
 

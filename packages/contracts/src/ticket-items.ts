@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { IdParam, IsoDateTime, RecordVersion, UserRef } from './common';
 import { CurrencyCode } from './markets';
 import { Money } from './money';
+import { QuoteMargin, StockWarning, TicketItemStock, TicketLineStockState } from './inventory';
 import { PartChargeMode, PriceInput } from './pricing';
 import { MAX_DISCOUNT_PERCENT_BP, MAX_LINE_QUANTITY, QuoteTotals, TaxClass } from './tax-engine';
 import type { StatusCategory } from './ticket-statuses';
@@ -22,8 +23,11 @@ import type { StatusCategory } from './ticket-statuses';
 export const TicketItemKind = z.enum(['SERVICE', 'PART', 'CUSTOM']);
 export type TicketItemKind = z.infer<typeof TicketItemKind>;
 
-/** Sprint 4 adds RESERVED | CONSUMED | RETURNED; Sprint 3 lines stay NOT_TRACKED forever (B11). */
-export const StockState = z.enum(['NOT_TRACKED']);
+/**
+ * Sprint 4 (C14): NOT_TRACKED | CONSUMED | RETURNED (no RESERVED: stock is deducted immediately, C3). Sprint 3 lines
+ * stay NOT_TRACKED forever (no retroactive movements). Same values as inventory `TicketLineStockState`.
+ */
+export const StockState = TicketLineStockState;
 export type StockState = z.infer<typeof StockState>;
 
 /** LI2.1 reasons for a price override or a discount. OTHER needs a note. */
@@ -101,6 +105,10 @@ export const TicketItem = z.object({
   /** Services only. */
   warrantyDays: z.number().int().nullable(),
   stockState: StockState,
+  /** Sprint 4: what the line took out of stock (TP1/TP2). `stock.state` = `stockState`. */
+  stock: TicketItemStock,
+  /** Sprint 4 cost (only with `inventory.view_cost`, absent otherwise): average cost when the part was added (TP4). */
+  unitCostMinor: z.number().int().min(0).nullable().optional(),
   createdBy: UserRef.nullable(),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -221,9 +229,14 @@ export const UpdateTicketItemInput = z
     unitPriceMinor: z.number().int().min(0).optional(),
     priceOverride: PriceOverrideInput.nullable().optional(),
     discount: DiscountInput.nullable().optional(),
+    /**
+     * Sprint 4 TP2.2: when `quantity` decreases on a consumed line, return the difference to stock (default true:
+     * "Return {n} to stock?" Yes). false = "Part was used or damaged" (timeline "not returned"). Ignored otherwise.
+     */
+    returnToStock: z.boolean().default(true),
   })
   .strict()
-  .refine((v) => Object.keys(v).some((k) => k !== 'itemsVersion'), 'Nothing to update');
+  .refine((v) => Object.keys(v).some((k) => k !== 'itemsVersion' && k !== 'returnToStock'), 'Nothing to update');
 export type UpdateTicketItemInput = z.input<typeof UpdateTicketItemInput>;
 
 /**
@@ -232,8 +245,19 @@ export type UpdateTicketItemInput = z.input<typeof UpdateTicketItemInput>;
  * true); otherwise they stay as standalone lines (`parentItemId` cleared). Timeline `item_removed` per line.
  * Errors: 404 NOT_FOUND, 409 TICKET_CLOSED, 409 STALE_RECORD.
  */
-export const RemoveTicketItemInput = z.object({ itemsVersion: RecordVersion }).strict();
-export type RemoveTicketItemInput = z.infer<typeof RemoveTicketItemInput>;
+export const RemoveTicketItemInput = z
+  .object({
+    itemsVersion: RecordVersion,
+    /** Sprint 4 TP2.2: return the consumed stock of the removed line(s) (default true). */
+    returnToStock: z.boolean().default(true),
+    /**
+     * Sprint 4 TP2.3 (removing a service with included parts, per-part choice): when given, exactly these ids (among
+     * the removed line and its included parts) return their `stockedQuantity`; `returnToStock` is then ignored.
+     */
+    returnLineIds: z.array(IdParam).max(50).optional(),
+  })
+  .strict();
+export type RemoveTicketItemInput = z.input<typeof RemoveTicketItemInput>;
 export const RemoveTicketItemQuery = z.object({
   withIncluded: z
     .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
@@ -390,6 +414,11 @@ export const QuoteSummary = z.object({
   outOfDateFromTotalMinor: z.number().int().nullable(),
   /** "Quote declined" badge (cleared by a newer revision). */
   declinedAt: IsoDateTime.nullable(),
+  /**
+   * Sprint 4 TP4 / screen spec G23 (cost: only with `inventory.view_cost`, absent otherwise): "Parts cost $84.00 ·
+   * Margin $45.00 (35%)", `ticketMargin` over the lines. Absent when there are no lines.
+   */
+  margin: QuoteMargin.optional(),
 });
 export type QuoteSummary = z.infer<typeof QuoteSummary>;
 
@@ -412,6 +441,8 @@ export const TicketItemsResponse = z.object({
   canDiscount: z.boolean(),
   /** Parts linked to an added service that were archived and skipped (only on the add response). */
   skippedParts: z.array(z.object({ productId: z.string(), name: z.string() })).optional(),
+  /** Sprint 4: stock notes of this write (STOCK_NEGATIVE toast "stock is now −1. Order more?"); write responses only. */
+  warnings: z.array(StockWarning).optional(),
 });
 export type TicketItemsResponse = z.infer<typeof TicketItemsResponse>;
 

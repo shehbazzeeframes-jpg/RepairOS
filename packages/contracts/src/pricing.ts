@@ -101,7 +101,8 @@ export const Sku = z
 
 /**
  * A part as returned to clients. `costMinor` is OMITTED (not null) unless the caller has `inventory.view_cost`.
- * `stockTracked` is always false in Sprint 3 ("Stock tracking arrives with Inventory").
+ * `stockTracked` was always false in Sprint 3; Sprint 4 reports `products.trackStock`. Inventory screens use
+ * `InventoryProduct` (inventory.ts); this shape stays for the Sprint 3 catalog routes until they move.
  */
 export const Product = z.object({
   id: z.string(),
@@ -115,7 +116,7 @@ export const Product = z.object({
   deviceType: DeviceTypeEnum.nullable(),
   brand: z.string().nullable(),
   model: z.string().nullable(),
-  stockTracked: z.literal(false),
+  stockTracked: z.boolean(),
   archivedAt: IsoDateTime.nullable(),
   version: RecordVersion,
   createdAt: IsoDateTime,

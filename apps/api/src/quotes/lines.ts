@@ -114,6 +114,8 @@ export async function addLines(
     shopId,
     ticketId: ticket.id,
     stockState: 'NOT_TRACKED' as const,
+    stockedQuantity: 0,
+    unitCostMinor: null as number | null,
     createdByUserId: actor.userId,
     priceOverrideReason: null as string | null,
     priceOverrideNote: null as string | null,

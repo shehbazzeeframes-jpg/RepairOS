@@ -11,6 +11,8 @@ const shop = {
   locale: 'en-US',
   timezone: 'America/New_York',
   pricesIncludeTax: false,
+  taxModeChangedAt: null,
+  pricesEnteredIncludingTax: null,
   phone: null,
   createdAt: '2026-11-20T09:00:00.000Z',
 };
@@ -24,7 +26,7 @@ const noShop = MeResponse.parse({
 });
 const withShop = MeResponse.parse({
   user,
-  memberships: [{ shopId: 's1', shopName: 'Fix It', role: 'OWNER', status: 'ACTIVE' }],
+  memberships: [{ shopId: 's1', shopName: 'Fix It', role: 'OWNER', status: 'ACTIVE', membershipId: 'mem_s1', lowStockDigest: true }],
   activeShop: shop,
   role: 'OWNER',
   permissions: permissionsFor('OWNER'),

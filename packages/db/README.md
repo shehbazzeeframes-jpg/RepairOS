@@ -325,6 +325,51 @@ Functions: `app_ensure_quote_defaults(shopId)`, `app_due_storage_cleanup(limit)`
 *rounded* and can be up to 0.5 ms later than `CURRENT_TIMESTAMP`, so never compare it with the raw `CURRENT_TIMESTAMP`
 in the same transaction.
 
+### Sprint 4 lock order additions (inventory and purchasing)
+
+Migration `20261223090000_sprint4_inventory`. Stock changes ONLY through `applyStockMovements(tx, opts, moves)`
+(`src/stock.ts`), inside the caller's `tenantDb(...).tx`. The order (a path may skip levels, never go back up):
+
+| # | Rows | Mode | Taken by |
+|---|---|---|---|
+| 0b | `stock_idempotency_keys` row | insert (unique index), first statement | adjust, manual receive, product create with opening stock, PO receipt, create-from-low-stock (C26) |
+| 1b | `shop_counters` row `products` | `INSERT … ON CONFLICT DO UPDATE` (like `pricelist`) | product create/edit/archive/restore, CSV import commit |
+| 4 / 4b | ticket, then its `ticket_items` | as Sprint 3 | part add / quantity change / remove / cancel (they then call the helper) |
+| 4c | `suppliers` | `FOR UPDATE` | supplier edit/archive |
+| 4d | `purchase_orders` **or** `stock_counts` | `FOR NO KEY UPDATE` (one row) | PO edit/order/cancel/close/receive; count save/post/cancel |
+| 4e | `purchase_order_lines` / `stock_count_lines` | `FOR UPDATE`, sorted by id | PO line edit and receipt; count line save and post |
+| 4f | `products` | `FOR NO KEY UPDATE`, sorted by id (`applyStockMovements`; product edits of cost/tracking) | every stock write |
+| 4g | `stock_levels` | `INSERT … ON CONFLICT DO NOTHING`, then `FOR UPDATE` sorted by productId (`applyStockMovements`) | every stock write |
+| — | `stock_movements`, `purchase_order_receipts` | insert only (append-only) | every stock write; PO receipt |
+| 6b | `shop_inventory_settings` row | `UPDATE … RETURNING` (`nextPurchaseOrderNumber`, SKU counter), last | PO create, product create (SKU), digest markers (worker), Settings → Inventory |
+
+Why products before levels: every stock writer locks the product row first, so writers of one product serialise there
+and the level insert/lock after it is uncontended; the new average cost is written to the row already held. The
+product lock is `FOR NO KEY UPDATE`, which does not conflict with the `KEY SHARE` that inserting a ticket line, service
+part or PO line takes through its FK. Sorted ids in one statement make overlapping multi-product writes deadlock-free
+(tested: `apps/api/test/stock-ledger.test.ts`).
+
+| Path | Locks |
+|---|---|
+| Ticket part add / qty change / remove | ticket → ticket items → products → levels (helper) |
+| Ticket cancel with "return parts" | statuses → customer → ticket → ticket items → products → levels → device |
+| Adjust / manual receive | key → products → levels |
+| PO receipt | key → PO → PO lines → receipt insert → products → levels (helper) |
+| PO create | (supplier `FOR SHARE`) → settings (number, last) |
+| Count post | count → count lines → products → levels |
+
+Grants: `stock_movements` and `purchase_order_receipts` are SELECT/INSERT only, and a trigger refuses any UPDATE of a
+movement (owner role included); `stock_levels`, `stock_counts`, `suppliers`, `purchase_orders` and
+`shop_inventory_settings` have no DELETE. Functions: `app_stock_integrity_check(shopId | NULL)` /
+`stockIntegrityCheck(tx, shopId)` (DEFINER: rows where Σ movements ≠ on-hand, for the nightly check),
+`app_ensure_inventory_defaults(shopId)` / `ensureInventoryDefaults` (shop creation), and
+`app_purge_ticket_idempotency_keys` now purges `stock_idempotency_keys` too. The helper stamps all rows of a call with
+one JS clock sent as a UTC `timestamp` (no `CURRENT_TIMESTAMP` comparisons, so no `TIMESTAMP(3)` rounding trap).
+
+Data migration: every Sprint 3 product becomes `trackStock = false` (no levels, no movements; C19); its single
+compatible device is copied to `product_compatible_models` position 0 (the old columns stay, read-only, until Sprint 6);
+each shop gets its `shop_inventory_settings` row; one primary location per shop is enforced (`locations_one_primary_key`).
+
 ### Rules built into the schema
 
 - **Same-shop references.** Child rows reference parents through composite FKs `(shopId, parentId)` →

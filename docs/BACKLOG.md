@@ -66,3 +66,9 @@ Costs money and needs outside registration with lead time: Twilio account and pe
 
 ### Record when the shop's tax mode changed (Sprint 4)
 *Source: Sprint 3 web fixes.* The price-list "prices were entered in the other tax mode" banner is remembered per browser. Store a `taxModeChangedAt` on the shop so the banner is reliable for every user.
+
+### Customer CSV import (Sprint 7)
+*Source: Sprint 4 ruling R3.* PRODUCT.md lists customer import for onboarding; none exists yet. Build it on the import wizard generalised in Sprint 4 (§10).
+
+### Hourly scheduler for the low-stock digest (before production)
+*Source: Sprint 4 ruling R2.* Vercel Hobby allows only a daily cron, so staging sends the digest from the 03:17 UTC catch-up. Before production (Vercel Pro) add an hourly cron so the digest arrives at 08:00 shop time.

@@ -66,7 +66,7 @@ Contracts:
 
 Consequences:
 - Front desk and technicians use parts on tickets and see stock, but never cost.
-- Only O/M adjust stock, receive deliveries and run stock takes. The tech lead must rule on whether FD may receive POs; see "For the tech lead".
+- Only O/M adjust stock, manage suppliers/POs and run stock takes. **FD may receive deliveries** on ordered POs (`purchasing.receive`, ruling R1), without seeing costs; over-receiving needs the same confirmation as for managers; adding a line that is not on the PO needs `purchasing.manage`.
 
 ---
 
@@ -729,7 +729,7 @@ Ticket paths never lock products: the cost snapshot is read without a lock, whic
 | C14 | `RESERVED` stock state is **not** added (Sprint 3 B11 mentioned it); lines are `NOT_TRACKED`, `CONSUMED` or `RETURNED`, with `stockedQuantity`. | C3 deducts immediately; reservation would add a second state machine for no MVP gain. |
 | C15 | Average cost is stored at minor-unit precision (PKR may hold paisa) and **shown** in whole rupees; entered PKR costs are whole rupees. | Rounding the stored average to whole rupees would drift over many receipts. |
 | C16 | **Costs and POs are always excluding tax**, with no tax, shipping or discount on POs. | Registered shops reclaim input VAT/GST, and US resale purchases are usually untaxed; landed cost is out of scope. |
-| C17 | **No new permission keys and no grant changes**. Adjust/count/manual receive = `inventory.adjust`; suppliers/POs/receiving = `purchasing.manage`; parts on tickets = `tickets.edit` + `inventory.use_parts`; product CSV = `inventory.manage` (not `data.import`); labels = `inventory.view`; settings = `settings.manage`. | The matrix is fixed and snapshot-tested (D3, B1); every need maps onto an existing key. |
+| C17 | *(Amended by R1: new key `purchasing.receive` for O/M/FD.)* **No other new permission keys or grant changes**. Adjust/count/manual receive = `inventory.adjust`; suppliers/POs/receiving = `purchasing.manage`; parts on tickets = `tickets.edit` + `inventory.use_parts`; product CSV = `inventory.manage` (not `data.import`); labels = `inventory.view`; settings = `settings.manage`. | The matrix is fixed and snapshot-tested (D3, B1); every need maps onto an existing key. |
 | C18 | Cost fields are **absent** (not null) from DTOs without `inventory.view_cost`; checked per route by a test. | A UI-only hide leaks through the network tab and CSV. |
 | C19 | Sprint 3 parts migrate with **tracking off**. New products default **tracking on**. Tracking turns on automatically on the first receive, count, opening stock or import with stock. | Avoids showing every existing part as negative the first time it is used. |
 | C20 | No "service" product kind. Kinds stay PART / ACCESSORY; labour stays in the price list (`Service`); untracked products cover non-stock items. | Consistent with the Sprint 3 Product/Service split. |
@@ -752,6 +752,7 @@ Ticket paths never lock products: the cost snapshot is read without a lock, whic
 | C37 | BK6: the shop stores `taxModeChangedAt` + `pricesEnteredIncludingTax`; the banner shows to every price-list/inventory manager until the mode is flipped back or someone clicks "Prices are fine" (shop-wide, audited). Count = items with `updatedAt` before the change. | One reliable banner for every user and browser. |
 
 ## Tech-lead rulings (2026-12-23)
+- **R4 Screen-spec gaps:** `docs/screens/sprint4.md` §21 (G1–G23) and §22 (contract asks) are accepted as written and are part of this story: supplier name visible to all (linked for managers), SKU-change warning without print history, `/profile` page with the per-user digest switch, the extra endpoints and summary/list/quote fields, tile counts Low incl. negative.
 - **R1 Front desk receives deliveries: yes.** New key `purchasing.receive` (O, M, FD), receive-only, no costs, see §0 and §8. Amends C17.
 - **R2 Digest timing: accepted as designed (C31).** Staging on Vercel Hobby uses the daily catch-up; an hourly cron (Vercel Pro) is on the pre-launch list in docs/BACKLOG.md.
 - **R3 Customer CSV import: Sprint 7** ("data import help") on the wizard generalised here. Added to docs/BACKLOG.md.

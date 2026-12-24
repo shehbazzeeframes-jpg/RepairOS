@@ -26,20 +26,14 @@ test('renders the shell for a user with a shop', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'My queue' })).toBeVisible();
 });
 
-test('nav placeholders say which sprint delivers them', async ({ page }) => {
+test('Reports, the last placeholder, is now a real page (Sprint 6)', async ({ page }) => {
   await mockApi(page, { me: ME_WITH_SHOP });
   await page.goto('/');
   const sideNav = page.getByRole('navigation', { name: 'Main' });
-  const expected: [string, number][] = [['Reports', 6]];
-  for (const [label, sprint] of expected) {
-    await sideNav.getByRole('link', { name: label }).click();
-    await expect(page.getByRole('heading', { level: 1, name: label })).toBeVisible();
-    await expect(page.getByRole('heading', { name: `Coming in Sprint ${sprint}` })).toBeVisible();
-    await expect(sideNav.getByRole('link', { name: label })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-  }
+  await sideNav.getByRole('link', { name: 'Reports' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Coming in Sprint/ })).toHaveCount(0);
+  await expect(sideNav.getByRole('link', { name: 'Reports' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('user menu shows name and role and signs out', async ({ page }) => {

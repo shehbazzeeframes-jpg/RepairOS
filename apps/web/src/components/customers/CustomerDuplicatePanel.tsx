@@ -7,7 +7,6 @@
 
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
 import { HStack } from '@astryxdesign/core/HStack';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { Text } from '@astryxdesign/core/Text';
@@ -26,6 +25,7 @@ import { apiFetch } from '@/lib/api';
 import { useSession } from '@/lib/shop-context';
 import { formatLongDate } from '@/lib/timezone';
 import { useDebounced } from '@/lib/use-debounced';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 export function useDuplicates(phone: string, email: string, excludeId?: string) {
   const { shop } = useSession();
@@ -98,7 +98,7 @@ export function CustomerDuplicatePanel({
                 }
                 endContent={
                   onUse ? (
-                    <Button
+                    <WriteButton
                       size="sm"
                       label={m.archived ? 'Restore and use' : useLabel}
                       onClick={() => onUse(m)}

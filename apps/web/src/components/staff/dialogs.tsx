@@ -28,6 +28,7 @@ import type { z } from 'zod';
 import { FormSelector, FormTextInput } from '@/components/form';
 import { apiFetch } from '@/lib/api';
 import { errorCode, errorMessage, hasErrorCode } from '@/lib/errors';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   OWNER: 'Everything, including billing',
@@ -109,7 +110,7 @@ export function InviteDialog({
               title="Already invited"
               description="Send the same person a fresh link instead."
               endContent={
-                <Button
+                <WriteButton
                   label="Resend"
                   size="sm"
                   onClick={() => {
@@ -134,7 +135,7 @@ export function InviteDialog({
           </FormLayout>
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={onClose} />
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label={invite.isPending ? 'Sending…' : 'Send invite'}

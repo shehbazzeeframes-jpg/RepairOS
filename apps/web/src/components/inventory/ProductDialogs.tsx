@@ -36,6 +36,7 @@ import { LabelPrintDialog, type LabelRow } from './LabelPrintDialog';
 import { ProductDrawer } from './ProductDrawer';
 import { ProductImportWizard } from './ProductImportWizard';
 import { AdjustStockDialog, EditCostDialog, ReceiveStockDialog, StartTrackingDialog, StopTrackingDialog } from './StockDialogs';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 export type ProductDialog =
   | { kind: 'new'; barcode?: string }
@@ -309,7 +310,7 @@ function CategoriesDialog({ onClose }: { onClose: () => void }) {
             isDisabled={items.length >= 200}
             description={items.length >= 200 ? 'Up to 200 categories' : undefined}
           />
-          <Button label="Add" isDisabled={!name.trim()} isLoading={add.isPending} onClick={() => add.mutate()} />
+          <WriteButton label="Add" isDisabled={!name.trim()} isLoading={add.isPending} onClick={() => add.mutate()} />
         </HStack>
       </VStack>
       <AlertDialog

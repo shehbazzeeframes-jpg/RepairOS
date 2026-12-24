@@ -56,6 +56,7 @@ import {
   SendQuoteDialog,
 } from './QuoteDialogs';
 import { ServicePicker, sourceOf, type PickerOption } from './ServicePicker';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type Dialog =
   | { kind: 'edit'; item: TicketItem }
@@ -304,7 +305,7 @@ export function QuotePanel({
                   tooltip={total === 0 ? 'Nothing to approve: the total is 0' : undefined}
                   onClick={() => setDialog({ kind: 'send' })}
                 />
-                <Button label="Record approval" isDisabled={total === 0} onClick={() => setDialog({ kind: 'record' })} />
+                <WriteButton label="Record approval" isDisabled={total === 0} onClick={() => setDialog({ kind: 'record' })} />
               </>
             ) : null}
             <MoreMenu label="More quote actions" alignment="end" items={more} />
@@ -326,9 +327,9 @@ export function QuotePanel({
             endContent={
               isEditable ? (
                 <HStack gap={2}>
-                  <Button label="Send updated quote" size="sm" onClick={() => setDialog({ kind: 'send' })} isDisabled={total === 0} />
+                  <WriteButton label="Send updated quote" size="sm" onClick={() => setDialog({ kind: 'send' })} isDisabled={total === 0} />
                   {onCancelTicket && can('tickets.cancel') ? (
-                    <Button label="Cancel ticket" size="sm" variant="ghost" onClick={onCancelTicket} />
+                    <WriteButton label="Cancel ticket" size="sm" variant="ghost" onClick={onCancelTicket} />
                   ) : null}
                 </HStack>
               ) : undefined
@@ -386,7 +387,7 @@ export function QuotePanel({
               onClick={() => setDialog({ kind: 'custom' })}
             />
             {ticket.warrantyOf && can('tickets.edit') ? (
-              <Button
+              <WriteButton
                 label="Add warranty repair"
                 variant="secondary"
                 icon={<Icon icon={ShieldCheckIcon} />}

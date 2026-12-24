@@ -82,6 +82,7 @@ import { AssignDialog, CancelDialog, EditDetailsDialog, ReopenDialog } from './T
 import { PasscodeReveal } from './PasscodeReveal';
 import { TicketTimeline } from './TicketTimeline';
 import { collectBlockedReason, statusMenuTargets, useStatusChanger } from './status-change';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type DialogKind = 'assign' | 'cancel' | 'reopen' | 'edit' | 'update' | 'signature' | 'deposit' | 'refundDeposit' | null;
 
@@ -477,7 +478,7 @@ export function TicketDetailPage({ id }: { id: string }) {
         title="Intake"
         action={
           canEdit && !isClosed ? (
-            <Button label="Edit details" size="sm" onClick={() => setDialog('edit')} />
+            <WriteButton label="Edit details" size="sm" onClick={() => setDialog('edit')} />
           ) : undefined
         }
       >
@@ -617,11 +618,11 @@ export function TicketDetailPage({ id }: { id: string }) {
             />
           ) : null}
           {canEdit && !isClosed ? (
-            <Button label="Assign" onClick={() => setDialog('assign')} />
+            <WriteButton label="Assign" onClick={() => setDialog('assign')} />
           ) : null}
-          {canEdit ? <Button label="Add note" variant="ghost" onClick={focusComposer} /> : null}
+          {canEdit ? <WriteButton label="Add note" variant="ghost" onClick={focusComposer} /> : null}
           {canEdit && !c.erased ? (
-            <Button
+            <WriteButton
               label="Send update"
               onClick={() => {
                 setUpdateChannel(null);
@@ -629,7 +630,7 @@ export function TicketDetailPage({ id }: { id: string }) {
               }}
             />
           ) : null}
-          {sales?.checkOut ? <Button label="Check out" variant="primary" href={`/sales?ticket=${ticket.id}`} /> : null}
+          {sales?.checkOut ? <WriteButton label="Check out" variant="primary" href={`/sales?ticket=${ticket.id}`} /> : null}
           {sales?.takePayment ? <Button label="Take payment" variant="primary" onClick={payInvoice} /> : null}
           {sales?.takeDeposit ? <Button label="Take deposit" onClick={() => setDialog('deposit')} /> : null}
           <PrintMenu ticket={ticket} isOpen={printOpen} onOpenChange={setPrintOpen} />

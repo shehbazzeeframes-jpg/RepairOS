@@ -27,7 +27,7 @@ test.describe('Invites (story §2 S2/S3, §3 A1/A2, §8 E1, D7, D10)', () => {
     await signInContext(page, owner.email);
     await page.goto('/settings/staff');
     await expect(page.getByRole('heading', { level: 1, name: 'Staff' })).toBeVisible();
-    await expect(page.getByText('1 of 5 users')).toBeVisible();
+    await expect(page.getByText('1 of 5 used')).toBeVisible();
     await page.getByRole('button', { name: 'Invite staff' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Invite staff' });
     await dialog.getByLabel('Email').fill(`  ${invitee.toUpperCase()} `);
@@ -44,7 +44,7 @@ test.describe('Invites (story §2 S2/S3, §3 A1/A2, §8 E1, D7, D10)', () => {
     await expect(toast(page, `Invite sent to ${invitee}`)).toBeVisible();
     const row = page.getByRole('row', { name: new RegExp(invitee.replace(/\./g, '\\.')) });
     await expect(row.getByText('Invited')).toBeVisible();
-    await expect(page.getByText('2 of 5 users')).toBeVisible();
+    await expect(page.getByText('2 of 5 used')).toBeVisible();
 
     // E1: the email (subject, body, link) lands in the outbox and the dev page shows it.
     const mail = await waitForEmail(invitee, /invited you to join/);
@@ -262,7 +262,7 @@ test.describe('Invites (story §2 S2/S3, §3 A1/A2, §8 E1, D7, D10)', () => {
 
     await signInContext(page, owner.email);
     await page.goto('/settings/staff');
-    await expect(page.getByText('2 of 5 users')).toBeVisible();
+    await expect(page.getByText('2 of 5 used')).toBeVisible();
     await page.getByRole('button', { name: `Actions for ${invitee}` }).click();
     await page.getByRole('menuitem', { name: /Resend invite/ }).click();
     await expect(toast(page, `Invite sent again to ${invitee}`)).toBeVisible();
@@ -292,7 +292,7 @@ test.describe('Invites (story §2 S2/S3, §3 A1/A2, §8 E1, D7, D10)', () => {
     await expect(
       page.getByRole('row', { name: new RegExp(invitee.replace(/\./g, '\\.')) }),
     ).toHaveCount(0);
-    await expect(page.getByText('1 of 5 users')).toBeVisible();
+    await expect(page.getByText('1 of 5 used')).toBeVisible();
 
     await page.goto(secondLink);
     await expect(

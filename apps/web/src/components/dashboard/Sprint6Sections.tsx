@@ -1,0 +1,335 @@
+'use client';
+
+/*
+ * Dashboard additions (spec sprint6 §13): Business tiles (reports.view), Waiting for pickup over 3 days, Getting
+ * started (owner). The tiles reuse the Sprint 2 `Tile` (ClickableCard).
+ */
+
+import { Button } from '@astryxdesign/core/Button';
+import { Card } from '@astryxdesign/core/Card';
+import { Grid } from '@astryxdesign/core/Grid';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Icon } from '@astryxdesign/core/Icon';
+import { Link } from '@astryxdesign/core/Link';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { Timestamp } from '@astryxdesign/core/Timestamp';
+import { useToast } from '@astryxdesign/core/Toast';
+import { VStack } from '@astryxdesign/core/VStack';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
+import {
+  ArrowTrendingDownIcon,
+  ArrowTrendingUpIcon,
+  CalendarDaysIcon,
+  ChartBarIcon,
+  CheckBadgeIcon,
+  CheckCircleIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  DocumentTextIcon,
+  EllipsisHorizontalCircleIcon,
+  ScaleIcon,
+  ShoppingCartIcon,
+} from '@heroicons/react/24/outline';
+import {
+  DASHBOARD_GETTING_STARTED_DISMISS_PATH,
+  formatTurnaround,
+  type DashboardBusiness,
+  type GettingStarted,
+  type GettingStartedItemKey,
+  type TicketPaymentState,
+  type WaitingForPickup,
+} from '@repairos/contracts';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { useMoney } from '@/components/quote/QuotePanel';
+import { useCan } from '@/components/RequirePermission';
+import { PaymentStateBadge } from '@/components/sales/Badges';
+import { apiFetch } from '@/lib/api';
+import { useBilling } from '@/lib/billing';
+import { errorMessage } from '@/lib/errors';
+import { qk } from '@/lib/queries';
+import { MINUS } from '@/lib/sales-display';
+import { useSession } from '@/lib/shop-context';
+import type { ComponentType, ReactNode, SVGProps } from 'react';
+
+export type TileComponent = ComponentType<{
+  label: string;
+  value: number | string | undefined;
+  href: string;
+  icon: ComponentType<SVGProps<SVGSVGElement>>;
+  hint: ReactNode;
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  isAlert?: boolean;
+  ariaLabel?: string;
+  action?: ReactNode;
+}>;
+
+/** "▲ Up 12 % vs last week (Sun–Thu)" with the arrow hidden from screen readers. */
+export function changeText(changePct: number | null): { words: string; up: boolean | null } {
+  if (changePct === null) return { words: 'No sales last week to compare', up: null };
+  if (changePct === 0) return { words: 'Same as last week', up: null };
+  return { words: `${changePct > 0 ? 'Up' : 'Down'} ${Math.abs(changePct)} % vs last week`, up: changePct > 0 };
+}
+
+export function BusinessRow({
+  business,
+  Tile,
+  state,
+  lowStockTile,
+}: {
+  business: DashboardBusiness | undefined;
+  Tile: TileComponent;
+  state: { isLoading: boolean; isError: boolean; onRetry: () => void };
+  lowStockTile: ReactNode;
+}) {
+  const money = useMoney();
+  const m = (n: number) => (n < 0 ? `${MINUS}${money(-n)}` : money(n));
+  const b = business;
+  const ch = b ? changeText(b.thisWeek.changePct) : null;
+  return (
+    <VStack gap={3} as="section" aria-labelledby="business-title">
+      <HStack gap={3} hAlign="between" vAlign="center">
+        <Heading level={2} id="business-title">
+          Business
+        </Heading>
+        <Link href="/reports">All reports</Link>
+      </HStack>
+      <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
+        <Tile
+          label="Sales today"
+          value={b ? money(b.salesToday.netMinor) : undefined}
+          href="/reports/sales?preset=today"
+          icon={ChartBarIcon}
+          hint={b ? `${b.salesToday.count} sale${b.salesToday.count === 1 ? '' : 's'}${b.salesToday.refundsMinor ? ` · refunds ${money(b.salesToday.refundsMinor)}` : ''}` : ''}
+          {...state}
+        />
+        <Tile
+          label="This week"
+          value={b ? money(b.thisWeek.netMinor) : undefined}
+          href="/reports/sales?preset=this_week&groupBy=day"
+          icon={CalendarDaysIcon}
+          ariaLabel={b && ch ? `This week: ${money(b.thisWeek.netMinor)}, ${ch.words.toLowerCase()} so far` : undefined}
+          hint={
+            ch ? (
+              <HStack gap={1} vAlign="center">
+                {ch.up !== null ? <Icon icon={ch.up ? ArrowTrendingUpIcon : ArrowTrendingDownIcon} size="xsm" color={ch.up ? 'success' : 'warning'} /> : null}
+                {ch.words}
+              </HStack>
+            ) : (
+              ''
+            )
+          }
+          {...state}
+        />
+        <Tile
+          label="Completed this week"
+          value={b?.completedThisWeek}
+          href="/reports/tickets?preset=this_week"
+          icon={CheckBadgeIcon}
+          hint="Tickets first ready this week"
+          {...state}
+        />
+        <Tile
+          label="Turnaround"
+          value={b ? formatTurnaround(b.medianTurnaround30d) : undefined}
+          href="/reports/tickets?preset=last_30_days"
+          icon={ClockIcon}
+          hint="Median, last 30 days"
+          {...state}
+        />
+        <Tile
+          label="Money owed"
+          value={b ? money(b.moneyOwed.totalMinor) : undefined}
+          href="/reports/owed"
+          icon={DocumentTextIcon}
+          hint={b ? (b.moneyOwed.count ? `${b.moneyOwed.count} invoice${b.moneyOwed.count === 1 ? '' : 's'}` : 'Nobody owes you') : ''}
+          {...state}
+        />
+        {lowStockTile}
+        <Tile
+          label="Cash variance"
+          value={b ? m(b.cashVariance7d.netMinor) : undefined}
+          href="/reports/registers?preset=last_7_days"
+          icon={ScaleIcon}
+          isAlert={!!b && b.cashVariance7d.beyondThreshold > 0}
+          hint={
+            b
+              ? b.cashVariance7d.beyondThreshold > 0
+                ? `Last 7 days · ${b.cashVariance7d.beyondThreshold} session${b.cashVariance7d.beyondThreshold === 1 ? '' : 's'} over ${money(b.cashVariance7d.thresholdMinor)}`
+                : `All within ${money(b.cashVariance7d.thresholdMinor)}`
+              : ''
+          }
+          {...state}
+        />
+      </Grid>
+    </VStack>
+  );
+}
+
+/** §13.2: at 1024 the row's Check out becomes icon-only (label "Check out T-1042" stays as its name). */
+const ICON_ONLY_CHECKOUT_QUERY = '(max-width: 1180px)';
+
+export function WaitingForPickupCard({ data }: { data: WaitingForPickup }) {
+  const can = useCan();
+  const { shop } = useSession();
+  const iconOnly = useMediaQuery(ICON_ONLY_CHECKOUT_QUERY);
+  return (
+    <Card padding={5}>
+      <VStack gap={3} as="section" aria-labelledby="waiting-title">
+        <HStack gap={3} hAlign="between" vAlign="center">
+          <Heading level={2} id="waiting-title">
+            Waiting for pickup over 3 days
+          </Heading>
+          {data.total > 0 ? <Link href="/tickets?view=ready&sort=ready_asc">{`View all (${data.total})`}</Link> : null}
+        </HStack>
+        {data.items.length === 0 ? (
+          <Text color="secondary">Nothing has waited more than 3 days.</Text>
+        ) : (
+          <List hasDividers density="compact">
+            {data.items.map((t) => (
+              <ListItem
+                key={t.ticketId}
+                startContent={<Link href={`/tickets/${encodeURIComponent(t.ticketId)}`}>{t.numberLabel}</Link>}
+                label={[t.customerName, t.deviceLabel].filter(Boolean).join(' · ') || t.numberLabel}
+                description={
+                  <>
+                    Ready <Timestamp value={t.firstReadyAt} format="relative" timezoneID={shop.timezone} />
+                  </>
+                }
+                endContent={
+                  <HStack gap={2} vAlign="center">
+                    {t.paymentState ? <PaymentStateBadge state={t.paymentState as TicketPaymentState} /> : null}
+                    {can('pos.sell') ? (
+                      <WriteButton
+                        label={iconOnly ? `Check out ${t.numberLabel}` : 'Check out'}
+                        aria-label={`Check out ${t.numberLabel}`}
+                        icon={iconOnly ? <Icon icon={ShoppingCartIcon} /> : undefined}
+                        isIconOnly={iconOnly}
+                        size="sm"
+                        variant="ghost"
+                        href={`/tickets/${encodeURIComponent(t.ticketId)}?checkout=1`}
+                      />
+                    ) : null}
+                  </HStack>
+                }
+              />
+            ))}
+          </List>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+const ITEM_COPY: Record<GettingStartedItemKey, { label: string; href: string }> = {
+  shop_details: { label: 'Shop details and logo', href: '/settings/general' },
+  tax_rates: { label: 'Tax rates checked', href: '/settings/tax' },
+  price_list: { label: 'Price list', href: '/settings/price-list' },
+  invite_team: { label: 'Invite your team', href: '/settings/staff' },
+  products: { label: 'Add products', href: '/inventory/products' },
+  open_register: { label: 'Open the register', href: '/sales/register' },
+  first_ticket: { label: 'Check in your first device', href: '/tickets/new' },
+  subscribe: { label: 'Subscribe', href: '/settings/billing' },
+};
+
+export function gettingStartedDescription(
+  key: GettingStartedItemKey,
+  ctx: { country: string; progress?: { value: number; max: number }; trialDaysLeft: number | null },
+): string {
+  switch (key) {
+    case 'shop_details':
+      return 'Add your address, phone and logo. They print on every receipt.';
+    case 'tax_rates': {
+      const name = ctx.country === 'GB' ? 'the UK' : ctx.country === 'US' ? 'the US' : ctx.country === 'PK' ? 'Pakistan' : ctx.country;
+      return `Check the tax rates we set up for ${name}.`;
+    }
+    case 'price_list':
+      return `Add at least ${ctx.progress?.max ?? 5} repairs you do often.${ctx.progress ? ` ${ctx.progress.value} of ${ctx.progress.max} so far.` : ''}`;
+    case 'invite_team':
+      return 'Give each person their own login.';
+    case 'products':
+      return 'Add parts and accessories, or import a spreadsheet.';
+    case 'open_register':
+      return 'Count the float and start taking payments.';
+    case 'first_ticket':
+      return 'It takes under a minute.';
+    case 'subscribe':
+      return ctx.trialDaysLeft !== null && ctx.trialDaysLeft > 0
+        ? `${ctx.trialDaysLeft} day${ctx.trialDaysLeft === 1 ? '' : 's'} left in your trial.`
+        : 'Your trial has ended.';
+  }
+}
+
+export function GettingStartedCard({ data }: { data: GettingStarted }) {
+  const { shop } = useSession();
+  const billing = useBilling();
+  const showToast = useToast();
+  const qc = useQueryClient();
+  const set = useMutation({
+    mutationFn: (dismiss: boolean) => apiFetch(DASHBOARD_GETTING_STARTED_DISMISS_PATH, z.unknown(), { method: dismiss ? 'POST' : 'DELETE' }),
+    onSuccess: (_d, dismiss) => {
+      if (dismiss)
+        showToast({
+          body: 'Getting started hidden',
+          // Plain Button: the toast renders outside the session context (no WriteButton here).
+          endContent: <Button label="Undo" size="sm" variant="ghost" onClick={() => set.mutate(false)} />,
+        });
+    },
+    onError: (err) => showToast({ body: errorMessage(err), type: 'error' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.dashboard(shop.id) }),
+  });
+  const done = data.items.filter((i) => i.done).length;
+  if (data.dismissed || done === data.items.length) return null;
+  return (
+    <Card padding={5}>
+      <VStack gap={4} as="section" aria-labelledby="gs-title">
+        <HStack gap={3} hAlign="between" vAlign="center">
+          <Heading level={2} id="gs-title">
+            Getting started
+          </Heading>
+          <MoreMenu label="Getting started options" alignment="end" items={[{ label: 'Hide this list', onClick: () => set.mutate(true) }]} />
+        </HStack>
+        <ProgressBar label="Setup progress" value={done} max={data.items.length} hasValueLabel formatValueLabel={() => `${done} of ${data.items.length} done`} />
+        <List hasDividers>
+          {data.items.map((i) => {
+            const c = ITEM_COPY[i.key];
+            return (
+              <ListItem
+                key={i.key}
+                href={c.href}
+                startContent={
+                  i.done ? (
+                    <>
+                      <Icon icon={CheckCircleIcon} size="sm" color="success" />
+                      <VisuallyHidden>Done</VisuallyHidden>
+                    </>
+                  ) : (
+                    <Icon icon={EllipsisHorizontalCircleIcon} size="sm" color="secondary" />
+                  )
+                }
+                label={i.done ? <Text color="secondary">{c.label}</Text> : c.label}
+                description={i.done ? undefined : gettingStartedDescription(i.key, { country: shop.country, progress: i.progress, trialDaysLeft: billing?.trialDaysLeft ?? null })}
+                endContent={
+                  i.done ? (
+                    <Text type="supporting" color="secondary">
+                      Done
+                    </Text>
+                  ) : (
+                    <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
+                  )
+                }
+              />
+            );
+          })}
+        </List>
+      </VStack>
+    </Card>
+  );
+}

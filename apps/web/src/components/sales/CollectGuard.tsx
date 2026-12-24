@@ -33,6 +33,7 @@ import { useMoneyAttempt } from '@/lib/money-attempt';
 import { collectUnpaid } from '@/lib/sales-api';
 import { useRegister } from '@/lib/register';
 import { useInvalidateMoney } from '@/lib/sales-queries';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 export function CollectBalanceDialog({
   ticket,
@@ -158,7 +159,7 @@ export function CollectBalanceDialog({
           {later ? (
             <Button label={`Mark collected · ${money(owedMinor)} unpaid`} variant="primary" isLoading={save.isPending} isDisabled={!ok} onClick={submitLater} />
           ) : can('pos.sell') ? (
-            <Button label="Check out" variant="primary" onClick={checkOut} />
+            <WriteButton label="Check out" variant="primary" onClick={checkOut} />
           ) : null}
         </DialogFooter>
       </VStack>

@@ -43,6 +43,7 @@ import { LoadError, NoAccess, RowsSkeleton } from '@/components/PageStates';
 import { TotalsBlock } from '@/components/quote/QuoteParts';
 import { useMoney } from '@/components/quote/QuotePanel';
 import { useCan } from '@/components/RequirePermission';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { useMoneyAttempt } from '@/lib/money-attempt';
 import { lookupDocument, takeInvoicePayment, voidInvoice } from '@/lib/sales-api';
@@ -67,6 +68,7 @@ type Period = 'today' | 'week' | 'all';
 
 export function InvoiceListPage() {
   const { shop } = useSession();
+  const can = useCan();
   const money = useMoney();
   const router = useRouter();
   const params = useSearchParams();
@@ -149,7 +151,7 @@ export function InvoiceListPage() {
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
       ) : list.data.items.length === 0 ? (
-        filtered ? (
+        filtered && list.data.hasAny !== false ? (
           <EmptyState
             headingLevel={2}
             title={isScanShaped(q) ? `No invoice or credit note ${q.trim()}` : 'No invoices match these filters'}
@@ -161,7 +163,7 @@ export function InvoiceListPage() {
             icon={<Icon icon={DocumentTextIcon} size="lg" color="secondary" />}
             title="No sales yet"
             description="Invoices show here when you complete a sale."
-            actions={<Button label="New sale" variant="primary" href="/sales" />}
+            actions={can('pos.sell') ? <WriteButton label="New sale" variant="primary" href="/sales" /> : undefined}
           />
         )
       ) : (
@@ -265,7 +267,7 @@ export function InvoiceDetailPage({ id }: { id: string }) {
           <Text color="secondary">{`${formatDateTime(inv.issuedAt, shop)} · ${inv.register.name} · ${inv.createdByName}`}</Text>
         </VStack>
         <HStack gap={2} wrap="wrap">
-          {!isVoid && inv.actions.takePayment && inv.balanceDueMinor > 0 ? <Button label="Take payment" variant="primary" onClick={() => setDialog('pay')} /> : null}
+          {!isVoid && inv.actions.takePayment && inv.balanceDueMinor > 0 ? <WriteButton label="Take payment" variant="primary" onClick={() => setDialog('pay')} /> : null}
           <DropdownMenu
             button={{ label: 'Print', variant: 'secondary', icon: <Icon icon={PrinterIcon} /> }}
             items={[
@@ -274,7 +276,7 @@ export function InvoiceDetailPage({ id }: { id: string }) {
             ]}
           />
           <Button label="Email" variant="secondary" onClick={() => setDialog('email')} />
-          {!isVoid && can('pos.refund') && inv.actions.refund ? <Button label="Refund" variant="secondary" onClick={() => setDialog('refund')} /> : null}
+          {!isVoid && can('pos.refund') && inv.actions.refund ? <WriteButton label="Refund" variant="secondary" onClick={() => setDialog('refund')} /> : null}
           {!isVoid ? (
             <MoreMenu
               label="More actions"
@@ -526,7 +528,7 @@ function VoidDialog({ invoice, onClose, onVoided }: { invoice: InvoiceDetail; on
         {save.isError ? <Banner status="error" title={errorMessage(save.error)} /> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" isDisabled={save.isPending} onClick={onClose} />
-          <Button label="Void invoice" variant="destructive" isLoading={save.isPending} isDisabled={reason === 'OTHER' && !note.trim()} onClick={() => save.mutate()} />
+          <WriteButton label="Void invoice" variant="destructive" isLoading={save.isPending} isDisabled={reason === 'OTHER' && !note.trim()} onClick={() => save.mutate()} />
         </DialogFooter>
       </VStack>
     </Dialog>

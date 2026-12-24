@@ -39,6 +39,7 @@ import { formatShortDate } from '@/lib/timezone';
 import { useScanCapture } from '@/lib/use-scan-capture';
 import { DialogFooter, MoneyField, PurchaseOrderNotFound, minorToInput, parseMoneyField, useStockWarnings } from './fields';
 import { LabelPrintDialog, type LabelRow } from './LabelPrintDialog';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type Row = PurchaseOrderLine & Record<string, unknown>;
 const remaining = (l: PurchaseOrderLine) => Math.max(0, l.qtyOrdered - l.qtyReceived);
@@ -259,7 +260,7 @@ function ReceiveForm({ po, onRefetch, onReceived }: { po: PurchaseOrderDetail; o
         startContent={<Text color="secondary">Scan a barcode to add one to its line.</Text>}
         endContent={
           <HStack gap={2}>
-            <Button label="Receive all" onClick={() => setQty(Object.fromEntries(po.lines.map((l) => [l.id, remaining(l)])))} />
+            <WriteButton label="Receive all" onClick={() => setQty(Object.fromEntries(po.lines.map((l) => [l.id, remaining(l)])))} />
             <Button label="Clear" variant="ghost" onClick={() => setQty(Object.fromEntries(po.lines.map((l) => [l.id, 0])))} />
           </HStack>
         }
@@ -269,7 +270,7 @@ function ReceiveForm({ po, onRefetch, onReceived }: { po: PurchaseOrderDetail; o
       <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
         <Text color="secondary" aria-live="polite">{`Receiving ${plural(total, 'item')} on ${plural(lineCount, 'line')}`}</Text>
         <DialogFooter>
-          <Button label="Confirm receipt" variant="primary" isDisabled={total === 0} tooltip={total === 0 ? 'Enter at least one quantity' : undefined} isLoading={receive.isPending} onClick={confirm} />
+          <WriteButton label="Confirm receipt" variant="primary" isDisabled={total === 0} tooltip={total === 0 ? 'Enter at least one quantity' : undefined} isLoading={receive.isPending} onClick={confirm} />
         </DialogFooter>
       </HStack>
       <AlertDialog

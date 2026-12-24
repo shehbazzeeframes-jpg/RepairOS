@@ -12,7 +12,7 @@ import { pinoHttp } from 'pino-http';
 import { AppModule, type AppModuleOverrides } from './app.module';
 import { AUTH, type Auth } from './auth/auth';
 import { authRateLimits, invitePreviewRateLimit } from './auth/rate-limit';
-import { ApiErrorFilter, toApiError } from './common/api-error.filter';
+import { ApiErrorFilter, sendApiError, toApiError } from './common/api-error.filter';
 import { jsonBody } from './common/json-body';
 import { RateLimitStore } from './common/rate-limit-store';
 import { serializeReq, serializeRes } from './common/log-redact';
@@ -130,8 +130,7 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
   // Errors raised outside Nest's router (e.g. body-parser) still get the ApiError shape.
   server.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
-    const body = toApiError(err);
-    res.status(body.statusCode).json(body);
+    sendApiError(res, toApiError(err));
   });
 
   return app;

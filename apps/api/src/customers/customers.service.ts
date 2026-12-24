@@ -41,6 +41,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { customerDetail, loadShopInfo, nameRef, primaryPhones, type ShopInfo, userRefs } from '../repair/read';
 import { CustomerFilesService } from './customer-files.service';
 import { appendConsentEvents, appendServiceOptOutEvents, consentColumns, insertCustomer, insertPhones } from './customer-write';
+import { hasAnyRows } from '../common/has-any';
 
 interface ListRow {
   id: string;
@@ -163,6 +164,8 @@ export class CustomersService {
             : null,
         total: Math.min(total, LIST_TOTAL_CAP),
         totalCapped: total > LIST_TOTAL_CAP,
+        // Sprint 6 (G17): erased customers don't count; archived ones do (the "Show archived" filter finds them).
+        hasAny: await hasAnyRows({ itemCount: total, cursor: q.cursor }, () => tx.customer.findFirst({ where: { erasedAt: null }, select: { id: true } })),
       };
     });
   }

@@ -435,7 +435,12 @@ export const ServiceListQuery = z.object({
 });
 export type ServiceListQuery = z.infer<typeof ServiceListQuery>;
 
-export const ServiceListResponse = z.object({ items: z.array(ServiceSearchResult), nextCursor: z.string().nullable() });
+export const ServiceListResponse = z.object({
+  items: z.array(ServiceSearchResult),
+  nextCursor: z.string().nullable(),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". Not on suggestions. */
+  hasAny: z.boolean().optional(),
+});
 export type ServiceListResponse = z.infer<typeof ServiceListResponse>;
 
 /**

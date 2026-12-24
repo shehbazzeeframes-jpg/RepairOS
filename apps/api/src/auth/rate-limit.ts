@@ -1,6 +1,7 @@
 import { type ApiError, RESET_PASSWORD_PAGE } from '@repairos/contracts';
 import express, { type Request, type Response, type Router } from 'express';
 import { rateLimit, type Store } from 'express-rate-limit';
+import { sendApiError } from '../common/api-error.filter';
 import { jsonBody } from '../common/json-body';
 
 const WINDOW_MS = 60_000;
@@ -11,7 +12,7 @@ const RESET = ['/api/auth/request-password-reset', '/api/auth/reset-password', '
 
 function tooMany(_req: Request, res: Response) {
   const body: ApiError = { statusCode: 429, code: 'RATE_LIMITED', message: 'Too many attempts. Try again in a minute.' };
-  res.status(429).json(body);
+  sendApiError(res, body);
 }
 
 const ipOf = (req: Request) => req.ip ?? req.socket.remoteAddress ?? 'unknown';

@@ -21,6 +21,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { lockSuppliers } from '../repair/locks';
 import { loadShopInfo } from '../repair/read';
 import { supplierDto, supplierDtos } from './po-read';
+import { hasAnyRows } from '../common/has-any';
 
 export type CreateSupplierData = ReturnType<typeof CreateSupplierSchema.parse>;
 export type UpdateSupplierData = ReturnType<typeof UpdateSupplierSchema.parse>;
@@ -68,7 +69,11 @@ export class SuppliersService {
         page.map((r) => byId.get(r.id)!),
       );
       const last = page[page.length - 1];
-      return { items, nextCursor: ids.length > q.limit && last ? encodeKeyset([last.k, last.id]) : null };
+      return {
+        items,
+        nextCursor: ids.length > q.limit && last ? encodeKeyset([last.k, last.id]) : null,
+        hasAny: await hasAnyRows({ itemCount: items.length, cursor: q.cursor }, () => tx.supplier.findFirst({ select: { id: true } })),
+      };
     });
   }
 

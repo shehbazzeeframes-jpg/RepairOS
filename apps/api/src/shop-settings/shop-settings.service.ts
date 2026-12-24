@@ -30,7 +30,17 @@ export function toShopProfile(row: ShopRow): ShopProfile {
     region: row.region,
     postcode: row.postcode,
     updatedAt: row.updatedAt.toISOString(),
+    taxReviewedAt: row.taxReviewedAt?.toISOString() ?? null,
   };
+}
+
+/**
+ * Sprint 6 (G16, F36 "Tax rates checked"): any change to the tax setup (settings save, rate create/update/archive/
+ * restore) counts as checking it. Same transaction as the change.
+ */
+async function markTaxReviewed(tx: ScopedTx, shopId: string, now = new Date()): Promise<Date> {
+  const r = await tx.shop.update({ where: { id: shopId }, data: { taxReviewedAt: now }, select: { taxReviewedAt: true } });
+  return r.taxReviewedAt ?? now;
 }
 
 export function toTaxRateDto(r: TaxRateRow): TaxRate {
@@ -119,8 +129,20 @@ export class ShopSettingsService {
         });
       }
       // Sprint 6 (G16): saving the tax settings counts as checking them (Getting started "Tax rates checked").
-      const reviewed = await tx.shop.update({ where: { id: shop.id }, data: { taxReviewedAt: new Date() }, select: { taxReviewedAt: true } });
-      return { pricesIncludeTax: input.pricesIncludeTax, taxReviewedAt: reviewed.taxReviewedAt?.toISOString() ?? null };
+      const reviewedAt = await markTaxReviewed(tx, shop.id);
+      return { pricesIncludeTax: input.pricesIncludeTax, taxReviewedAt: reviewedAt.toISOString() };
+    });
+  }
+
+  /** POST `TAX_REVIEWED_PATH` ("These are right", G16): records the check without changing anything. Audits `shop.tax_reviewed`. */
+  async confirmTaxReviewed(actor: Actor): Promise<TaxSettings> {
+    return this.db(actor).tx(async (tx) => {
+      await lockShop(tx, actor.shopId);
+      const shop = await tx.shop.findFirst({ select: { id: true, pricesIncludeTax: true } });
+      if (!shop) throw notFound();
+      const reviewedAt = await markTaxReviewed(tx, shop.id);
+      await writeAudit(tx, { shopId: shop.id, actorUserId: actor.userId, action: 'shop.tax_reviewed', entityId: shop.id, after: {} });
+      return { pricesIncludeTax: shop.pricesIncludeTax, taxReviewedAt: reviewedAt.toISOString() };
     });
   }
 
@@ -204,6 +226,7 @@ export class ShopSettingsService {
       });
       if (input.isDefaultGoods) rate = await this.moveDefault(tx, actor, rate, 'goods');
       if (input.isDefaultServices) rate = await this.moveDefault(tx, actor, rate, 'services');
+      await markTaxReviewed(tx, actor.shopId);
       return toTaxRateDto(rate);
     });
   }
@@ -241,6 +264,7 @@ export class ShopSettingsService {
       }
       if (input.isDefaultGoods) rate = await this.moveDefault(tx, actor, rate, 'goods');
       if (input.isDefaultServices) rate = await this.moveDefault(tx, actor, rate, 'services');
+      await markTaxReviewed(tx, actor.shopId);
       return toTaxRateDto(rate);
     });
   }
@@ -264,6 +288,7 @@ export class ShopSettingsService {
         before: { archivedAt: null, name: rate.name },
         after: { archivedAt: archivedAt.toISOString(), name: rate.name },
       });
+      await markTaxReviewed(tx, actor.shopId, archivedAt);
       return toTaxRateDto(updated);
     });
   }
@@ -284,6 +309,7 @@ export class ShopSettingsService {
         before: { archivedAt: rate.archivedAt.toISOString(), name: rate.name },
         after: { archivedAt: null, name: rate.name },
       });
+      await markTaxReviewed(tx, actor.shopId);
       return toTaxRateDto(updated);
     });
   }

@@ -9,6 +9,7 @@ Prisma schema, migrations, seed and the tenant-scoped client for RepairOS.
 | `pnpm db:migrate` | `prisma migrate deploy` + `prisma generate` + set the `repairos_app` password from `APP_DATABASE_URL` |
 | `pnpm db:seed` | Idempotent dev seed (see below) |
 | `pnpm db:seed:perf` | Perf dataset (50k customers, 100k tickets) in the dev/scratch DB; NOT part of `db:seed` (see `PERF.md`) |
+| `pnpm --filter @repairos/db seed:perf:s6` | Sprint 6 perf rows on top of `db:seed:perf` (invoices, sessions, parts, stock); `perf:explain:s6` prints the plans (see `PERF-S6.md`) |
 | `pnpm --filter @repairos/db perf:explain` | EXPLAIN ANALYZE of the list/search queries on that dataset, as the app role |
 | `pnpm --filter @repairos/db migrate:dev` | Create/apply a new migration while developing (`prisma migrate dev`) |
 | `pnpm --filter @repairos/db generate` | Regenerate the Prisma client (also runs on `pnpm install`) |
@@ -125,6 +126,7 @@ Prisma cannot express these, so they live only in the migrations. Keep them if a
 | `tax_rates_default_goods_key` / `tax_rates_default_services_key` | one default goods / services rate per shop |
 | `customer_phones_one_primary_key` / `customer_phones_one_whatsapp_key` | one primary and at most one WhatsApp phone per customer |
 | `ticket_statuses_name_key` | status names unique per shop, case-insensitively |
+| `tickets_ready_first_ready_idx`, `products_active_name_idx` | Sprint 6 polish: Ready tickets oldest first, product list by name (see `PERF-S6.md`) |
 | `customers_active_name_idx`, `customers_active_last_visit_idx`, `devices_imei_idx`, `devices_serial_idx`, `devices_*_trgm_idx`, `tickets_warranty_idx` | partial query indexes (see `PERF.md`) |
 
 `customers."searchText"` is a `GENERATED ALWAYS` column (Prisma: `@ignore`). `prisma migrate diff` reports it as

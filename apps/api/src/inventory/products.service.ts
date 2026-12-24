@@ -22,6 +22,8 @@ import {
 import { applyStockMovements, Prisma, type Product, type ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { changedFields, isUniqueViolation, writeAudit } from '../common/audit';
+import { decodeKeyset, encodeKeyset } from '../common/cursor';
+import { hasAnyRows } from '../common/has-any';
 import { ApiException, apiError, forbidden, notFound, validationFailed } from '../common/errors';
 import { pageOf, rankDevice, wordsFilter } from '../catalog/catalog-read';
 import { PrismaService } from '../prisma/prisma.service';
@@ -101,7 +103,7 @@ export class ProductsService {
 
   // ---------- Reads ----------
 
-  async list(actor: Actor, q: InventoryProductListQuery): Promise<{ items: (ProductDtoRow & { rankGroup: string; isSuggested: boolean })[]; nextCursor: string | null }> {
+  async list(actor: Actor, q: InventoryProductListQuery): Promise<{ items: (ProductDtoRow & { rankGroup: string; isSuggested: boolean })[]; nextCursor: string | null; hasAny?: boolean }> {
     return this.db(actor).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const device = await rankDevice(tx, q.deviceId);
@@ -174,19 +176,51 @@ export class ProductsService {
         return { items: dtos.map((d, i) => ({ ...d, rankGroup: page.items[i]!.g, isSuggested: false })), nextCursor: page.nextCursor };
       }
 
-      const offset = decodeOffset(q.cursor);
-      const orderBy =
-        q.sort === 'on_hand'
-          ? Prisma.sql`p."trackStock" DESC, ${onHand} ASC, lower(p."name"), p."id"`
-          : q.sort === 'last_movement'
-            ? Prisma.sql`(SELECT max(m."createdAt") FROM "stock_movements" m WHERE m."shopId" = p."shopId" AND m."productId" = p."id") DESC NULLS LAST, lower(p."name"), p."id"`
-            : Prisma.sql`lower(p."name"), p."sku", p."id"`;
-      const rows = await tx.$queryRaw<Product[]>`
-        SELECT p.* FROM ${from} WHERE ${cond} ORDER BY ${orderBy} LIMIT ${q.limit + 1} OFFSET ${offset}`;
+      // Sprint 6 (P4.2): keyset paging for every sort (was OFFSET). Each sort ends in the unique id.
+      type KeyRow = Product & { k_name: string; k_on_hand: number; k_last: Date | null };
+      let orderBy: Prisma.Sql;
+      let after: Prisma.Sql = Prisma.empty;
+      let lateral: Prisma.Sql = Prisma.empty;
+      let keyOf: (r: KeyRow) => (string | number | boolean | null)[];
+      if (q.sort === 'on_hand') {
+        orderBy = Prisma.sql`p."trackStock" DESC, ${onHand} ASC, lower(p."name"), p."id"`;
+        const c = decodeKeyset(q.cursor, ['boolean', 'number', 'string', 'string']);
+        if (c) {
+          const [t, oh, n, id] = c as [boolean, number, string, string];
+          after = Prisma.sql`AND (p."trackStock" < ${t} OR (p."trackStock" = ${t} AND (${onHand}, lower(p."name"), p."id") > (${oh}::int, ${n}, ${id})))`;
+        }
+        keyOf = (r) => [r.trackStock, Number(r.k_on_hand), r.k_name, r.id];
+      } else if (q.sort === 'last_movement') {
+        lateral = Prisma.sql`LEFT JOIN LATERAL (SELECT max(m."createdAt") AS "at" FROM "stock_movements" m WHERE m."shopId" = p."shopId" AND m."productId" = p."id") mv ON true`;
+        orderBy = Prisma.sql`mv."at" DESC NULLS LAST, lower(p."name"), p."id"`;
+        const c = decodeKeyset(q.cursor, ['date?', 'string', 'string']);
+        if (c) {
+          const [at, n, id] = c as [Date | null, string, string];
+          after = at
+            ? Prisma.sql`AND (mv."at" < ${at} OR (mv."at" = ${at} AND (lower(p."name"), p."id") > (${n}, ${id})) OR mv."at" IS NULL)`
+            : Prisma.sql`AND mv."at" IS NULL AND (lower(p."name"), p."id") > (${n}, ${id})`;
+        }
+        keyOf = (r) => [r.k_last ? r.k_last.toISOString() : null, r.k_name, r.id];
+      } else {
+        orderBy = Prisma.sql`lower(p."name"), p."sku", p."id"`;
+        const c = decodeKeyset(q.cursor, ['string', 'string', 'string']);
+        if (c) after = Prisma.sql`AND (lower(p."name"), p."sku", p."id") > (${c[0] as string}, ${c[1] as string}, ${c[2] as string})`;
+        keyOf = (r) => [r.k_name, r.sku, r.id];
+      }
+      const lastCol = q.sort === 'last_movement' ? Prisma.sql`mv."at"` : Prisma.sql`NULL::timestamp`;
+      const rows = await tx.$queryRaw<KeyRow[]>`
+        SELECT p.*, lower(p."name") AS "k_name", ${onHand}::int AS "k_on_hand", ${lastCol} AS "k_last"
+          FROM ${from} ${lateral} WHERE ${cond} ${after} ORDER BY ${orderBy} LIMIT ${q.limit + 1}`;
       const more = rows.length > q.limit;
       const page = rows.slice(0, q.limit);
+      const last = page[page.length - 1];
       const dtos = await productDtos(tx, page, this.opts(actor, shop.currency));
-      return { items: dtos.map((d) => ({ ...d, rankGroup: 'ANY', isSuggested: false })), nextCursor: more ? encodeOffset(offset + q.limit) : null };
+      return {
+        items: dtos.map((d) => ({ ...d, rankGroup: 'ANY', isSuggested: false })),
+        nextCursor: more && last ? encodeKeyset(keyOf(last)) : null,
+        // Sprint 6 (G17): any product, archived included.
+        hasAny: await hasAnyRows({ itemCount: page.length, cursor: q.cursor }, () => tx.product.findFirst({ select: { id: true } })),
+      };
     });
   }
 
@@ -239,7 +273,9 @@ export class ProductsService {
       const p = await tx.product.findFirst({ where: { id }, select: { id: true } });
       if (!p) throw notFound();
       const shop = await loadShopInfo(tx);
-      const offset = decodeOffset(q.cursor);
+      // Sprint 6 (P4.2): keyset on (last movement DESC, ticketId DESC) instead of OFFSET.
+      const c = decodeKeyset(q.cursor, ['date', 'string']) as [Date, string] | null;
+      const having = c ? Prisma.sql`HAVING (max(m."createdAt") < ${c[0]} OR (max(m."createdAt") = ${c[0]} AND m."ticketId" < ${c[1]}))` : Prisma.empty;
       const rows = await tx.$queryRaw<{ ticketId: string; net: number; last: Date; number: number; statusName: string; category: string }[]>`
         SELECT m."ticketId", (-sum(m."quantity"))::int AS "net", max(m."createdAt") AS "last", t."number", s."name" AS "statusName", t."statusCategory" AS "category"
           FROM "stock_movements" m
@@ -248,8 +284,9 @@ export class ProductsService {
          WHERE m."shopId" = app_current_shop_id() AND m."productId" = ${id} AND m."ticketId" IS NOT NULL
            AND m."kind" IN ('TICKET_USE', 'TICKET_RETURN')
          GROUP BY m."ticketId", t."number", s."name", t."statusCategory"
+         ${having}
          ORDER BY max(m."createdAt") DESC, m."ticketId" DESC
-         LIMIT ${q.limit + 1} OFFSET ${offset}`;
+         LIMIT ${q.limit + 1}`;
       const more = rows.length > q.limit;
       return {
         items: rows.slice(0, q.limit).map((r) => ({
@@ -257,7 +294,7 @@ export class ProductsService {
           netQuantity: Number(r.net),
           lastMovementAt: r.last.toISOString(),
         })),
-        nextCursor: more ? encodeOffset(offset + q.limit) : null,
+        nextCursor: more && rows[q.limit - 1] ? encodeKeyset([rows[q.limit - 1]!.last.toISOString(), rows[q.limit - 1]!.ticketId]) : null,
       };
     });
   }
@@ -564,15 +601,4 @@ export class ProductsService {
       return this.detail(tx, actor, id, shop.currency);
     });
   }
-}
-
-export function encodeOffset(n: number): string {
-  return Buffer.from(String(n), 'utf8').toString('base64url');
-}
-
-export function decodeOffset(cursor: string | undefined): number {
-  if (!cursor) return 0;
-  const n = Number(Buffer.from(cursor, 'base64url').toString('utf8'));
-  if (!Number.isInteger(n) || n < 0 || n > 1_000_000) throw validationFailed([{ path: ['cursor'], message: 'Invalid cursor' }]);
-  return n;
 }

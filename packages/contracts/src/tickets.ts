@@ -468,6 +468,8 @@ export const TicketListResponse = z.object({
   total: z.number().int().min(0),
   totalCapped: z.boolean(),
   serverNow: IsoDateTime,
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type TicketListResponse = z.infer<typeof TicketListResponse>;
 

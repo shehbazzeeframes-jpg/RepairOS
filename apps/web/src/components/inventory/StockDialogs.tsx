@@ -45,6 +45,7 @@ import { useSession } from '@/lib/shop-context';
 import { apiPath } from '@/lib/sprint3-queries';
 import { adjustPreview, onHandText, signedQty } from '@/lib/stock-display';
 import { DialogFooter, MoneyField, minorToInput, parseMoneyField, useStockWarnings } from './fields';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type P = Pick<InventoryProduct, 'id' | 'name' | 'stock' | 'version' | 'currency' | 'costMinor' | 'kind' | 'preferredSupplier' | 'sku'>;
 
@@ -374,7 +375,7 @@ export function StartTrackingDialog({ product, onClose }: { product: P; onClose:
         {save.isError ? <Banner status="error" title={errorMessage(save.error)} /> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button
+          <WriteButton
             label="Start tracking"
             variant="primary"
             isLoading={save.isPending}
@@ -474,7 +475,7 @@ export function EditCostDialog({ product, onClose }: { product: P; onClose: () =
         {save.isError ? <Banner status="error" title={errorMessage(save.error)} /> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button
+          <WriteButton
             label="Save cost"
             variant="primary"
             isLoading={save.isPending}

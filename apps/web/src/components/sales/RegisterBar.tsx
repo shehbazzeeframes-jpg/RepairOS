@@ -20,6 +20,7 @@ import { sessionStatusText } from '@/lib/sales-display';
 import { useSession } from '@/lib/shop-context';
 import { SessionStatus } from './Badges';
 import { CashMovementDialog, CloseRegisterDialog, OpenRegisterDialog } from './RegisterDialogs';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type DialogState = { kind: 'open' } | { kind: 'move'; move: CashMovementKind } | { kind: 'close'; sessionId: string } | null;
 
@@ -64,7 +65,7 @@ export function RegisterBar({ reg }: { reg: RegisterState }) {
             ]}
           />
         ) : (
-          <Button label="Open register" size="sm" variant="primary" onClick={() => setDialog({ kind: 'open' })} />
+          <WriteButton label="Open register" size="sm" variant="primary" onClick={() => setDialog({ kind: 'open' })} />
         )
       ) : null}
       {dialog?.kind === 'open' ? <OpenRegisterDialog register={r} onClose={() => setDialog(null)} /> : null}
@@ -118,7 +119,7 @@ export function RequireSession({ register, title = 'Open the register to take pa
         status={reason ? 'error' : 'warning'}
         title={reason ? `${register.name} was just closed. Open it again to continue.` : title}
         description={reason ? undefined : `${register.name} is closed.`}
-        endContent={can('register.operate') ? <Button label="Open register" size="sm" variant="primary" onClick={() => setOpen(true)} /> : undefined}
+        endContent={can('register.operate') ? <WriteButton label="Open register" size="sm" variant="primary" onClick={() => setOpen(true)} /> : undefined}
       />
       {open ? <OpenRegisterDialog register={register} onClose={() => setOpen(false)} /> : null}
     </>

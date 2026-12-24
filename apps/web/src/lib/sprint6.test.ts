@@ -217,3 +217,40 @@ describe('dashboard', () => {
     expect(gettingStartedDescription('tax_rates', { country: 'GB', trialDaysLeft: 0 })).toBe('Check the tax rates we set up for the UK.');
   });
 });
+
+describe('Sprint 6 error copy (§12.2, §18)', () => {
+  const err = (statusCode: number, code: string, message: string, details?: Record<string, unknown>) =>
+    new ApiRequestError({ statusCode, code, message, ...(details ? { details } : {}) });
+
+  it('SHOP_LIMIT_REACHED is keyed by details.reason, with the blocking shop name', async () => {
+    const { errorMessage } = await import('./errors');
+    expect(errorMessage(err(403, 'SHOP_LIMIT_REACHED', 'x', { reason: 'UNPAID_SHOP', blockingShop: { id: 's1', name: 'Fix-It Camden' } }))).toBe(
+      'Each shop has its own subscription and free trial. Subscribe Fix-It Camden before you create another shop.',
+    );
+    expect(errorMessage(err(403, 'SHOP_LIMIT_REACHED', 'x', { reason: 'CAP', blockingShop: null }))).toMatch(/^You own 10 shops/);
+    expect(errorMessage(err(403, 'SHOP_LIMIT_REACHED', 'x', { reason: 'RATE', blockingShop: null }))).toMatch(/last hour/);
+    // Without details: the contract copy (10 shops).
+    expect(errorMessage(err(403, 'SHOP_LIMIT_REACHED', 'x'))).toBe('You can own up to 10 shops. Contact support if you need more.');
+  });
+
+  it('SHOP_READ_ONLY explains the reason instead of a generic error', async () => {
+    const { errorMessage } = await import('./errors');
+    expect(errorMessage(err(402, 'SHOP_READ_ONLY', 'x', { reason: 'PAYMENT_FAILED' }))).toMatch(/because a payment failed/);
+  });
+
+  it('billing and report codes use the §18 copy; SEATS_IN_USE keeps the API sentence', async () => {
+    const { errorMessage } = await import('./errors');
+    expect(errorMessage(err(422, 'EXPORT_TOO_LARGE', 'x'))).toBe('This export has more than 100,000 rows. Pick a shorter period.');
+    expect(errorMessage(err(409, 'SMS_BUNDLE_UNAVAILABLE', 'x'))).toBe("SMS bundles aren't available in Pakistan yet. WhatsApp messages don't use SMS.");
+    expect(errorMessage(err(409, 'SEATS_IN_USE', 'You have 7 users. Deactivate 1 before removing a seat.'))).toBe('You have 7 users. Deactivate 1 before removing a seat.');
+  });
+
+  it('the request id comes from the error body when the header is missing', () => {
+    const e = new ApiRequestError({ statusCode: 500, code: 'INTERNAL', message: 'x', requestId: 'req_1' });
+    expect(e.requestId).toBe('req_1');
+  });
+
+  it('a CSV that starts with the BOM and ends with Total is complete', () => {
+    expect(isCompleteCsv('\uFEFFDay,Net\r\n2026-12-01,1.00\r\nTotal,1.00\r\n')).toBe(true);
+  });
+});

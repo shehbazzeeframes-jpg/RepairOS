@@ -52,6 +52,7 @@ import { errorMessage, fillTemplate } from '@/lib/errors';
 import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useTicketStatuses } from '@/lib/sprint2-queries';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const updatePath = (id: string) =>
   TICKET_STATUS_PATHS.update.replace(':id', encodeURIComponent(id));
@@ -228,7 +229,7 @@ function StatusDialog({
           </FormLayout>
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={onClose} />
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label={status ? 'Save status' : 'Add status'}
@@ -317,7 +318,7 @@ export function TicketStatusesPage() {
           title="Ticket statuses"
           description="Rename and order the steps a repair goes through. Categories decide where tickets show up: In progress, Waiting, Ready, Closed."
         />
-        <Button
+        <WriteButton
           label="Add status"
           variant="primary"
           icon={<Icon icon={PlusIcon} />}

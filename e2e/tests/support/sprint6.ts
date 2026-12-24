@@ -179,6 +179,252 @@ export function taxReport(search: URLSearchParams) {
   });
 }
 
+const person = (userId: string, name: string, active = true) => ({ userId, name, active });
+const ALEX = person('usr_1', 'Alex Morgan');
+const SAM = person('usr_2', 'Sam Lee');
+const PRIYA = person('usr_3', 'Priya Shah');
+const ago = (days: number, hour = 10) => {
+  const d = new Date(Date.now() - days * 86_400_000);
+  d.setUTCHours(hour, 0, 0, 0);
+  return d.toISOString();
+};
+const dayOf = (iso: string) => iso.slice(0, 10);
+
+export function itemsReport(search: URLSearchParams, opts: { cost?: boolean } = {}) {
+  const cost = opts.cost ?? true;
+  const row = (key: string, name: string, kind: 'PART' | 'ACCESSORY' | 'SERVICE' | 'CUSTOM', sold: number, refunded: number, net: number, c: number | null) => ({
+    key,
+    productId: kind === 'PART' || kind === 'ACCESSORY' ? key : null,
+    serviceId: kind === 'SERVICE' ? key : null,
+    kind,
+    name,
+    sku: kind === 'PART' || kind === 'ACCESSORY' ? `SKU-${key}` : null,
+    categoryId: kind === 'PART' || kind === 'ACCESSORY' ? 'cat_1' : null,
+    categoryName: kind === 'PART' || kind === 'ACCESSORY' ? 'Screens' : null,
+    quantitySold: sold,
+    quantityRefunded: refunded,
+    netSalesMinor: net,
+    ...(cost ? { cogsMinor: c ?? undefined, grossProfitMinor: c === null ? undefined : net - c, ...(c === null ? {} : { marginBp: Math.round(((net - c) / net) * 10000) }) } : {}),
+  });
+  const rows = [
+    row('svc_1', 'iPhone 13 screen replacement', 'SERVICE', 14, 1, 167800, 0),
+    row('prd_1', 'iPhone 13 screen (OEM)', 'PART', 14, 1, 84000, 42000),
+    row('svc_2', 'Battery replacement', 'SERVICE', 9, 0, 53100, 0),
+    row('prd_2', 'USB-C cable 1 m', 'ACCESSORY', 22, 2, 21780, 6600),
+    row('prd_3', 'Tempered glass protector', 'ACCESSORY', 31, 0, 30690, null),
+    row('custom', 'Custom lines', 'CUSTOM', 6, 0, 12000, 0),
+  ];
+  const sum = (k: 'quantitySold' | 'quantityRefunded' | 'netSalesMinor') => rows.reduce((a, r) => a + r[k], 0);
+  return REPORT_RESPONSE_SCHEMAS.items.parse({
+    meta: meta('items', search, cost, rows.length),
+    totals: {
+      quantitySold: sum('quantitySold'),
+      quantityRefunded: sum('quantityRefunded'),
+      netSalesMinor: sum('netSalesMinor'),
+      ...(cost ? { cogsMinor: 48600, grossProfitMinor: sum('netSalesMinor') - 48600, marginBp: 8240 } : {}),
+    },
+    rows,
+    ...(cost ? { costUnknown: { lines: 31, netMinor: 30690 }, warrantyCostMinor: 3000 } : {}),
+  });
+}
+
+export function staffReport(search: URLSearchParams) {
+  const fig = (invoices: number, net: number, disc: number, refunds: number, voids: number, payments: number) => ({
+    invoices,
+    netSalesMinor: net,
+    discountsMinor: disc,
+    discountBp: Math.round((disc / (net + disc)) * 10000),
+    refundsCount: refunds,
+    refundsMinor: refunds * 2500,
+    voidsCount: voids,
+    voidsMinor: voids * 4000,
+    paymentsCount: invoices + 2,
+    paymentsMinor: payments,
+  });
+  const rows = [
+    { person: ALEX, ...fig(42, 214500, 6500, 2, 0, 221000) },
+    { person: SAM, ...fig(31, 118900, 2100, 1, 1, 120400) },
+    { person: person('usr_9', 'Jordan Ex-staff', false), ...fig(4, 9600, 0, 0, 0, 9600) },
+  ];
+  return REPORT_RESPONSE_SCHEMAS.staff.parse({
+    meta: meta('staff', search, false, rows.length),
+    totals: fig(77, 343000, 8600, 3, 1, 351000),
+    rows,
+  });
+}
+
+export function refundsReport(search: URLSearchParams) {
+  const rows = [
+    { type: 'refund', id: 'ref_1', businessDate: dayOf(ago(2)), documentLabel: 'CN-00007', invoiceId: 'inv_7', invoiceNumberDisplay: 'INV-00071', ticketId: 'tkt_1', customerName: 'Jane Smith', reason: 'FAULTY', note: 'Screen flickers after repair', amountMinor: 8900, moneyOut: [{ method: 'CARD', methodLabel: 'Card', amountMinor: 8900 }], restockedUnits: 1, user: ALEX },
+    { type: 'deposit_refund', id: 'ref_2', businessDate: dayOf(ago(5)), documentLabel: 'Deposit refund', invoiceId: null, invoiceNumberDisplay: null, ticketId: 'tkt_2', customerName: 'Tom Brown', reason: 'CUSTOMER_TOOK_BACK', note: null, amountMinor: 2000, moneyOut: [{ method: 'CASH', methodLabel: 'Cash', amountMinor: 2000 }], restockedUnits: 0, user: SAM },
+    { type: 'void', id: 'inv_9', businessDate: dayOf(ago(8)), documentLabel: 'INV-00064 VOID', invoiceId: 'inv_9', invoiceNumberDisplay: 'INV-00064', ticketId: null, customerName: 'Walk-in', reason: 'WRONG_PRICE', note: null, amountMinor: 4500, moneyOut: [], restockedUnits: 2, user: SAM },
+  ];
+  return REPORT_RESPONSE_SCHEMAS.refunds.parse({
+    meta: meta('refunds', search, false, rows.length),
+    totals: {
+      count: 3,
+      amountMinor: 15400,
+      byType: [
+        { type: 'refund', count: 1, amountMinor: 8900 },
+        { type: 'deposit_refund', count: 1, amountMinor: 2000 },
+        { type: 'void', count: 1, amountMinor: 4500 },
+      ],
+      byReason: [
+        { reason: 'FAULTY', count: 1, amountMinor: 8900 },
+        { reason: 'WRONG_PRICE', count: 1, amountMinor: 4500 },
+        { reason: 'CUSTOMER_TOOK_BACK', count: 1, amountMinor: 2000 },
+      ],
+    },
+    rows,
+    nextCursor: null,
+  });
+}
+
+export function ticketsReport(search: URLSearchParams) {
+  const days = [6, 5, 4, 3, 2, 1, 0].map((d) => dayOf(ago(d)));
+  const rows = days.map((d, i) => ({ bucket: d, bucketFrom: d, bucketTo: d, checkedIn: 4 + (i % 3), completed: 3 + (i % 2), collected: 2 + (i % 3), cancelled: i === 2 ? 1 : 0, warranty: i === 4 ? 1 : 0 }));
+  const tot = rows.reduce((a, r) => ({ checkedIn: a.checkedIn + r.checkedIn, completed: a.completed + r.completed, collected: a.collected + r.collected, cancelled: a.cancelled + r.cancelled, warranty: a.warranty + r.warranty }), { checkedIn: 0, completed: 0, collected: 0, cancelled: 0, warranty: 0 });
+  return REPORT_RESPONSE_SCHEMAS.tickets.parse({
+    meta: meta('tickets', search, false, rows.length),
+    totals: tot,
+    rows,
+    cancelledByReason: [{ reason: 'CUSTOMER_DECLINED', count: 1 }],
+    turnaround: { count: tot.completed, medianHours: 57.5, p90Hours: 140 },
+    waitingForPickup: { count: tot.collected, medianHours: 19 },
+    timeToPay: { count: tot.collected, medianHours: 2.5 },
+    byDeviceType: [
+      { deviceType: 'PHONE', completed: 18, medianHours: 49 },
+      { deviceType: 'LAPTOP', completed: 4, medianHours: 96 },
+      { deviceType: 'TABLET', completed: 2, medianHours: 70 },
+    ],
+    byBrand: [
+      { brand: 'Apple', completed: 14, medianHours: 46 },
+      { brand: 'Samsung', completed: 6, medianHours: 58 },
+      { brand: 'Other', completed: 4, medianHours: 88 },
+    ],
+    openNow: [
+      { statusId: 'st_new', name: 'New', category: 'OPEN', count: 3, oldest: { ticketId: 'tkt_1', numberLabel: 'T-1031', since: ago(4) } },
+      { statusId: 'st_parts', name: 'Waiting for parts', category: 'WAITING', count: 2, oldest: { ticketId: 'tkt_2', numberLabel: 'T-1022', since: ago(9) } },
+      { statusId: 'st_ready', name: 'Ready for pickup', category: 'READY', count: 5, oldest: { ticketId: 'tkt_3', numberLabel: 'T-1018', since: ago(6) } },
+    ],
+  });
+}
+
+export function techniciansReport(search: URLSearchParams, opts: { cost?: boolean } = {}) {
+  const cost = opts.cost ?? true;
+  const fig = (completed: number, med: number | null, rev: number, parts: number, returns: number, open: number, overdue: number) => ({
+    completed,
+    medianTurnaroundHours: med,
+    repairRevenueMinor: rev,
+    ...(cost ? { partsCostMinor: parts, grossProfitMinor: rev - parts, warrantyCostMinor: returns * 1500 } : {}),
+    warrantyReturns: returns,
+    warrantyRateBp: completed ? Math.round((returns / completed) * 10000) : 0,
+    openNow: open,
+    overdue,
+  });
+  const rows = [
+    { person: PRIYA, unassigned: false, ...fig(16, 41, 192000, 64000, 1, 4, 1) },
+    { person: SAM, unassigned: false, ...fig(7, 70, 81000, 30000, 0, 3, 0) },
+    { person: null, unassigned: true, ...fig(1, 120, 6000, 0, 0, 2, 1) },
+  ];
+  return REPORT_RESPONSE_SCHEMAS.technicians.parse({
+    meta: meta('technicians', search, cost, rows.length),
+    totals: fig(24, 52, 279000, 94000, 1, 9, 2),
+    rows,
+  });
+}
+
+export function inventoryValueReport(search: URLSearchParams, opts: { cost?: boolean } = {}) {
+  const cost = opts.cost ?? true;
+  const row = (id: string, name: string, cat: string, onHand: number, avg: number | null, price: number, sold: number | null) => ({
+    productId: id,
+    sku: `SKU-${id}`,
+    name,
+    categoryId: cat === 'Screens' ? 'cat_1' : 'cat_2',
+    categoryName: cat,
+    archived: false,
+    onHand,
+    ...(cost ? { avgCostMinor: avg, valueAtCostMinor: avg === null ? null : avg * onHand } : {}),
+    valueAtPriceMinor: price * onHand,
+    lastSoldAt: sold === null ? null : ago(sold),
+  });
+  const rows = [
+    row('p1', 'iPhone 13 screen (OEM)', 'Screens', 6, 3000, 6000, 2),
+    row('p2', 'Galaxy S22 screen', 'Screens', 3, 5200, 9900, 21),
+    row('p3', 'USB-C cable 1 m', 'Accessories', 40, 300, 990, 1),
+    row('p4', 'Tempered glass protector', 'Accessories', 55, null, 990, 0),
+    row('p5', 'Lightning dock connector', 'Accessories', 4, 450, 1500, 140),
+  ];
+  const units = rows.reduce((a, r) => a + r.onHand, 0);
+  const atPrice = rows.reduce((a, r) => a + r.valueAtPriceMinor, 0);
+  const atCost = rows.reduce((a, r) => a + ((r as { valueAtCostMinor?: number | null }).valueAtCostMinor ?? 0), 0);
+  const byCat = (c: string) => {
+    const rs = rows.filter((r) => r.categoryName === c);
+    return {
+      categoryId: rs[0]!.categoryId,
+      categoryName: c,
+      products: rs.length,
+      units: rs.reduce((a, r) => a + r.onHand, 0),
+      ...(cost ? { valueAtCostMinor: rs.reduce((a, r) => a + ((r as { valueAtCostMinor?: number | null }).valueAtCostMinor ?? 0), 0) } : {}),
+      valueAtPriceMinor: rs.reduce((a, r) => a + r.valueAtPriceMinor, 0),
+    };
+  };
+  return REPORT_RESPONSE_SCHEMAS['inventory-value'].parse({
+    meta: meta('inventory-value', search, cost, rows.length),
+    totals: { products: rows.length, units, ...(cost ? { valueAtCostMinor: atCost } : {}), valueAtPriceMinor: atPrice },
+    byCategory: [byCat('Screens'), byCat('Accessories')],
+    rows,
+    negative: [{ ...row('p6', 'Back glass (black)', 'Screens', -1, 800, 2500, 3), valueAtPriceMinor: 0, ...(cost ? { valueAtCostMinor: 0 } : {}) }],
+    ...(cost ? { costUnknown: { products: 1 } } : {}),
+    priceIsToday: !!search.get('asOf') && search.get('asOf') !== TODAY,
+  });
+}
+
+export function registersReport(search: URLSearchParams) {
+  const row = (n: number, daysAgo: number, closer: typeof ALEX, expected: number, counted: number, note: string | null = null) => {
+    const opened = ago(daysAgo, 8);
+    const closed = ago(daysAgo, 18);
+    return {
+      sessionId: `ses_${n}`,
+      registerId: 'reg_1',
+      registerName: 'Front counter',
+      number: n,
+      openedBy: closer,
+      openedAt: opened,
+      closedBy: closer,
+      closedAt: closed,
+      closedDate: dayOf(closed),
+      expectedCashMinor: expected,
+      countedCashMinor: counted,
+      overShortMinor: counted - expected,
+      beyondThreshold: Math.abs(counted - expected) > 500,
+      openingVarianceMinor: 0,
+      closeNote: note,
+      notesCount: note ? 1 : 0,
+      cardTerminalDifferenceMinor: null,
+    };
+  };
+  const rows = [row(41, 6, ALEX, 32050, 32050), row(42, 5, SAM, 28800, 28050, 'Gave change from the tips jar'), row(43, 3, ALEX, 41200, 41300), row(44, 2, SAM, 19950, 19950), row(45, 1, ALEX, 36100, 35600)];
+  const diffs = rows.map((r) => r.overShortMinor);
+  return REPORT_RESPONSE_SCHEMAS.registers.parse({
+    meta: meta('registers', search, false, rows.length),
+    thresholdMinor: 500,
+    totals: {
+      sessions: rows.length,
+      overMinor: diffs.filter((d) => d > 0).reduce((a, d) => a + d, 0),
+      shortMinor: diffs.filter((d) => d < 0).reduce((a, d) => a + d, 0),
+      netMinor: diffs.reduce((a, d) => a + d, 0),
+      beyondThreshold: rows.filter((r) => r.beyondThreshold).length,
+    },
+    byCloser: [
+      { person: ALEX, sessions: 3, netMinor: -400, beyondThreshold: 0 },
+      { person: SAM, sessions: 2, netMinor: -750, beyondThreshold: 1 },
+    ],
+    openSessions: [{ sessionId: 'ses_46', registerName: 'Front counter', openedAt: ago(0, 8), openedBy: ALEX }],
+    rows,
+  });
+}
+
 // ---------- billing ----------
 
 export interface BillingWorld {
@@ -189,6 +435,8 @@ export interface BillingWorld {
   seatsUsed: number;
   credits: number;
   version: number;
+  /** Interval of the last subscription checkout (POST /api/billing/checkout). */
+  checkoutInterval?: 'month' | 'year';
   /** The fake checkout session the GET answers as expired (older than 30 minutes or replaced). */
   checkoutExpired?: boolean;
 }
@@ -288,10 +536,10 @@ export function fakeCheckoutSession(w: BillingWorld, sessionId: string, origin: 
     sessionId,
     kind: sms ? 'sms_bundle' : 'subscription',
     shopName: SHOP.name,
-    interval: sms ? null : w.interval,
+    interval: sms ? null : (w.checkoutInterval ?? w.interval),
     priceRegion: 'GB',
     currency: prices.currency,
-    amountMinor: sms ? (prices.smsBundle?.amountMinor ?? 0) : w.interval === 'year' ? prices.standard.year : prices.standard.month,
+    amountMinor: sms ? (prices.smsBundle?.amountMinor ?? 0) : (w.checkoutInterval ?? w.interval) === 'year' ? prices.standard.year : prices.standard.month,
     firstChargeAt: trialKept ? new Date(Date.now() + (w.state === 'trial_ending' ? 3 : 10) * 86_400_000).toISOString() : null,
     segments: sms ? 1000 : null,
     expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
@@ -332,6 +580,13 @@ export async function mockSprint6(page: Page, opts: Sprint6Options = {}): Promis
     payments: (s) => paymentsReport(s),
     'low-stock': (s) => lowStockReport(s),
     tax: (s) => taxReport(s),
+    items: (s) => itemsReport(s, { cost: baseMe.permissions.includes('inventory.view_cost') }),
+    staff: (s) => staffReport(s),
+    refunds: (s) => refundsReport(s),
+    tickets: (s) => ticketsReport(s),
+    technicians: (s) => techniciansReport(s, { cost: baseMe.permissions.includes('inventory.view_cost') }),
+    'inventory-value': (s) => inventoryValueReport(s, { cost: baseMe.permissions.includes('inventory.view_cost') }),
+    registers: (s) => registersReport(s),
     ...opts.reports,
   };
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
@@ -346,7 +601,10 @@ export async function mockSprint6(page: Page, opts: Sprint6Options = {}): Promis
     'GET /api/billing': (r) => json(r, billingDetails(billing)),
     'GET /api/billing/status': (r) => json(r, billingStatus(billing, isOwner)),
     // The real API (fake provider) answers `${WEB_ORIGIN}/settings/billing/test-checkout?session=<signed id>`.
-    'POST /api/billing/checkout': (r) => json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-checkout?session=${FAKE_SUB_SESSION}` }),
+    'POST /api/billing/checkout': (r) => {
+      billing.checkoutInterval = ((r.request().postDataJSON() ?? {}) as { interval?: 'month' | 'year' }).interval;
+      return json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-checkout?session=${FAKE_SUB_SESSION}` });
+    },
     'POST /api/billing/sms-bundles/checkout': (r) => json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-checkout?session=${FAKE_SMS_SESSION}` }),
     'POST /api/billing/portal': (r) => json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-portal` }),
     'GET /api/billing/test/checkout': (r) => {

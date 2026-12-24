@@ -11,6 +11,7 @@ import { Button } from '@astryxdesign/core/Button';
 import type { ISODateString } from '@astryxdesign/core/Calendar';
 import { DateRangeInput } from '@astryxdesign/core/DateRangeInput';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { EmptyStateAction, WriteButton } from '@/components/billing/BillingBanner';
 import { HStack } from '@astryxdesign/core/HStack';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -76,13 +77,14 @@ import { TicketTable } from './TicketTable';
 
 const TAB_VIEWS: TicketView[] = ['open', 'mine', 'unassigned', 'ready', 'overdue', 'closed'];
 
+/** Spec sprint6 §14.2: an empty tab without filters (the shop has tickets, just none in this view). */
 const EMPTY_VIEW: Record<TicketView, string> = {
   open: 'No open tickets.',
-  mine: 'Nothing assigned to you.',
+  mine: 'Nothing assigned to you. Tickets you’re assigned to show here.',
   unassigned: 'Every ticket has someone on it.',
-  ready: 'Nothing waiting for pickup.',
-  overdue: 'Nothing overdue. Nice.',
-  closed: 'No closed tickets yet.',
+  ready: 'Nothing waiting for pickup. Tickets show here when the repair is done.',
+  overdue: 'Nothing overdue. Tickets past their due date show here.',
+  closed: 'No closed tickets yet. Collected and cancelled tickets show here.',
   all: 'No tickets yet.',
 };
 
@@ -238,8 +240,12 @@ export function TicketListPage() {
   const rows = data?.items ?? [];
   const now = data ? Date.parse(data.serverNow) : undefined;
   const filtered = hasTicketFilters(filters);
+  // ES1.2 / G17: first use only when the shop has no tickets at all. `hasAny` decides when the API sends it (filters
+  // or not); without it, the Sprint 2 rule (Open tab, no filters, zero open).
   const emptyShop =
-    !filtered && filters.view === 'open' && counts.data?.open === 0 && rows.length === 0;
+    rows.length === 0 &&
+    (data?.hasAny === false ||
+      (data?.hasAny === undefined && !filtered && filters.view === 'open' && counts.data?.open === 0));
   const tabViews = filters.view === 'all' ? [...TAB_VIEWS, 'all' as const] : TAB_VIEWS;
 
   return (
@@ -250,7 +256,7 @@ export function TicketListPage() {
         {can('tickets.create') ? (
           <HStack gap={2} vAlign="center">
             <ShortcutHint keys="n" label="New ticket" />
-            <Button
+            <WriteButton
               label="New ticket"
               variant="primary"
               icon={<Icon icon={PlusIcon} />}
@@ -400,7 +406,10 @@ export function TicketListPage() {
             options={
               filters.view === 'closed'
                 ? [{ value: 'closed', label: 'Closed (newest)' }, ...SORT_OPTIONS]
-                : SORT_OPTIONS
+                : // Sprint 6: dashboard "Waiting for pickup" → View all opens Ready sorted by first ready, oldest first.
+                  filters.view === 'ready' || filters.sort === 'ready_asc'
+                  ? [...SORT_OPTIONS, { value: 'ready_asc', label: 'Waiting longest' }]
+                  : SORT_OPTIONS
             }
             width={220}
           />
@@ -427,10 +436,10 @@ export function TicketListPage() {
           headingLevel={2}
           icon={<Icon icon={InboxStackIcon} size="lg" color="secondary" />}
           title="No tickets yet"
-          description="Check in your first device."
+          description="Check in a device to start tracking a repair."
           actions={
             can('tickets.create') ? (
-              <Button label="New ticket" variant="primary" href="/tickets/new" />
+              <EmptyStateAction label="Check in a device" variant="primary" href="/tickets/new" />
             ) : undefined
           }
         />

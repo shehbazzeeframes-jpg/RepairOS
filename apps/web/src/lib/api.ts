@@ -15,7 +15,7 @@ export class ApiRequestError extends Error {
     this.name = 'ApiRequestError';
     this.status = body.statusCode;
     this.body = body;
-    this.requestId = meta.requestId ?? null;
+    this.requestId = meta.requestId ?? body.requestId ?? null;
     this.retryAfterSeconds = meta.retryAfterSeconds ?? null;
   }
 }

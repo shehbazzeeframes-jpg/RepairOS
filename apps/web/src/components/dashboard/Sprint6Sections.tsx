@@ -19,6 +19,7 @@ import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import {
   ArrowTrendingDownIcon,
   ArrowTrendingUpIcon,
@@ -31,6 +32,7 @@ import {
   DocumentTextIcon,
   EllipsisHorizontalCircleIcon,
   ScaleIcon,
+  ShoppingCartIcon,
 } from '@heroicons/react/24/outline';
 import {
   DASHBOARD_GETTING_STARTED_DISMISS_PATH,
@@ -171,9 +173,13 @@ export function BusinessRow({
   );
 }
 
+/** §13.2: at 1024 the row's Check out becomes icon-only (label "Check out T-1042" stays as its name). */
+const ICON_ONLY_CHECKOUT_QUERY = '(max-width: 1180px)';
+
 export function WaitingForPickupCard({ data }: { data: WaitingForPickup }) {
   const can = useCan();
   const { shop } = useSession();
+  const iconOnly = useMediaQuery(ICON_ONLY_CHECKOUT_QUERY);
   return (
     <Card padding={5}>
       <VStack gap={3} as="section" aria-labelledby="waiting-title">
@@ -201,7 +207,15 @@ export function WaitingForPickupCard({ data }: { data: WaitingForPickup }) {
                   <HStack gap={2} vAlign="center">
                     {t.paymentState ? <PaymentStateBadge state={t.paymentState as TicketPaymentState} /> : null}
                     {can('pos.sell') ? (
-                      <WriteButton label="Check out" aria-label={`Check out ${t.numberLabel}`} size="sm" variant="ghost" href={`/tickets/${encodeURIComponent(t.ticketId)}?checkout=1`} />
+                      <WriteButton
+                        label={iconOnly ? `Check out ${t.numberLabel}` : 'Check out'}
+                        aria-label={`Check out ${t.numberLabel}`}
+                        icon={iconOnly ? <Icon icon={ShoppingCartIcon} /> : undefined}
+                        isIconOnly={iconOnly}
+                        size="sm"
+                        variant="ghost"
+                        href={`/tickets/${encodeURIComponent(t.ticketId)}?checkout=1`}
+                      />
                     ) : null}
                   </HStack>
                 }

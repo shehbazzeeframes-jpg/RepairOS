@@ -37,6 +37,7 @@ import { formatDateTime, formatShortDate, formatTime } from '@/lib/timezone';
 import { SessionStatus } from './Badges';
 import { CashMovementDialog, CloseRegisterDialog, OpenRegisterDialog } from './RegisterDialogs';
 import { useSalesRegister } from './SalesFrame';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 // ---------- ZReportView (§4.7) ----------
 
@@ -253,12 +254,12 @@ function CurrentSessionCard({
           {operate ? (
             session ? (
               <HStack gap={2}>
-                <Button label="Pay in" size="sm" variant="secondary" onClick={() => onAction('in')} />
-                <Button label="Pay out" size="sm" variant="secondary" onClick={() => onAction('out')} />
-                <Button label="Close register" size="sm" variant="primary" onClick={() => onAction('close')} />
+                <WriteButton label="Pay in" size="sm" variant="secondary" onClick={() => onAction('in')} />
+                <WriteButton label="Pay out" size="sm" variant="secondary" onClick={() => onAction('out')} />
+                <WriteButton action="register_close" label="Close register" size="sm" variant="primary" onClick={() => onAction('close')} />
               </HStack>
             ) : (
-              <Button label="Open register" size="sm" variant="primary" onClick={() => onAction('open')} />
+              <WriteButton label="Open register" size="sm" variant="primary" onClick={() => onAction('open')} />
             )
           ) : null}
         </HStack>
@@ -401,7 +402,7 @@ export function SessionPage({ id }: { id: string }) {
               <TextArea label="Add a note" value={note} onChange={setNote} description="Notes can't be edited or removed." />
               {add.isError ? <Banner status="error" title={errorMessage(add.error)} /> : null}
               <HStack>
-                <Button label="Add note" size="sm" variant="secondary" isDisabled={note.trim().length < 3} isLoading={add.isPending} onClick={() => add.mutate()} />
+                <WriteButton label="Add note" size="sm" variant="secondary" isDisabled={note.trim().length < 3} isLoading={add.isPending} onClick={() => add.mutate()} />
               </HStack>
             </VStack>
           ) : null}

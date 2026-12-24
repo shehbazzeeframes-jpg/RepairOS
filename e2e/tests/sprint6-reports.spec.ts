@@ -219,3 +219,22 @@ test('a wide report prints landscape', async ({ page }) => {
   await expect(page.getByRole('table', { name: /Sales summary/ })).toBeVisible();
   await expect(page.locator('[data-report-root]')).toHaveAttribute('data-orientation', 'landscape');
 });
+
+for (const [key, heading, sample] of [
+  ['items', 'Sales by item', 'iPhone 13 screen replacement'],
+  ['staff', 'Staff sales', 'Sam Lee'],
+  ['refunds', 'Refunds and voids', 'CN-00007'],
+  ['tickets', 'Tickets and turnaround', 'Waiting for parts'],
+  ['technicians', 'Technician performance', 'Priya Shah'],
+  ['inventory-value', 'Inventory value', 'Galaxy S22 screen'],
+  ['registers', 'Register sessions and variance', 'Front counter'],
+] as const) {
+  test(`${key} report renders its real data with totals`, async ({ page }) => {
+    await mockSprint6(page);
+    await page.goto(`/reports/${key}`);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await expect(page.getByRole('table').first()).toBeVisible();
+    await expect(page.getByText(sample).first()).toBeVisible();
+    await expect(page.getByText("We couldn't load this page")).toHaveCount(0);
+  });
+}

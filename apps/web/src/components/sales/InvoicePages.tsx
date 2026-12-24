@@ -267,7 +267,7 @@ export function InvoiceDetailPage({ id }: { id: string }) {
           <Text color="secondary">{`${formatDateTime(inv.issuedAt, shop)} · ${inv.register.name} · ${inv.createdByName}`}</Text>
         </VStack>
         <HStack gap={2} wrap="wrap">
-          {!isVoid && inv.actions.takePayment && inv.balanceDueMinor > 0 ? <Button label="Take payment" variant="primary" onClick={() => setDialog('pay')} /> : null}
+          {!isVoid && inv.actions.takePayment && inv.balanceDueMinor > 0 ? <WriteButton label="Take payment" variant="primary" onClick={() => setDialog('pay')} /> : null}
           <DropdownMenu
             button={{ label: 'Print', variant: 'secondary', icon: <Icon icon={PrinterIcon} /> }}
             items={[
@@ -276,7 +276,7 @@ export function InvoiceDetailPage({ id }: { id: string }) {
             ]}
           />
           <Button label="Email" variant="secondary" onClick={() => setDialog('email')} />
-          {!isVoid && can('pos.refund') && inv.actions.refund ? <Button label="Refund" variant="secondary" onClick={() => setDialog('refund')} /> : null}
+          {!isVoid && can('pos.refund') && inv.actions.refund ? <WriteButton label="Refund" variant="secondary" onClick={() => setDialog('refund')} /> : null}
           {!isVoid ? (
             <MoreMenu
               label="More actions"
@@ -528,7 +528,7 @@ function VoidDialog({ invoice, onClose, onVoided }: { invoice: InvoiceDetail; on
         {save.isError ? <Banner status="error" title={errorMessage(save.error)} /> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" isDisabled={save.isPending} onClick={onClose} />
-          <Button label="Void invoice" variant="destructive" isLoading={save.isPending} isDisabled={reason === 'OTHER' && !note.trim()} onClick={() => save.mutate()} />
+          <WriteButton label="Void invoice" variant="destructive" isLoading={save.isPending} isDisabled={reason === 'OTHER' && !note.trim()} onClick={() => save.mutate()} />
         </DialogFooter>
       </VStack>
     </Dialog>

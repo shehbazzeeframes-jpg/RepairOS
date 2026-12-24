@@ -48,6 +48,7 @@ import { priceModeLabel } from '@/lib/quote';
 import { useSession } from '@/lib/shop-context';
 import { apiPath } from '@/lib/sprint3-queries';
 import { DialogFooter, MoneyField, minorToInput, parseMoneyField } from './fields';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const NEW_CATEGORY = '__new__';
 const st = (m: string | undefined) => (m ? { type: 'error' as const, message: m } : undefined);
@@ -462,8 +463,8 @@ function ProductForm({
         <TextArea label="Notes" isOptional description="Only staff see this." value={f.notes} onChange={(v) => set('notes', v)} />
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={close} />
-          {isNew ? <Button label="Save and add another" variant="ghost" isDisabled={save.isPending} onClick={() => submit(true)} /> : null}
-          <Button label="Save product" variant="primary" isLoading={save.isPending} onClick={() => submit()} />
+          {isNew ? <WriteButton label="Save and add another" variant="ghost" isDisabled={save.isPending} onClick={() => submit(true)} /> : null}
+          <WriteButton label="Save product" variant="primary" isLoading={save.isPending} onClick={() => submit()} />
         </DialogFooter>
       </VStack>
       <AlertDialog
@@ -511,7 +512,7 @@ function ModelsEditor({ models, onChange, error }: { models: CompatibleModelInpu
       ))}
       {error ? <Banner status="error" title={error} /> : null}
       <HStack>
-        <Button
+        <WriteButton
           label="Add model"
           variant="ghost"
           size="sm"

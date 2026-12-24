@@ -43,6 +43,7 @@ import { meQueryKey } from '@/lib/me';
 import { qk, useShopSettings, useTaxRates } from '@/lib/queries';
 import { useSession, useShopId } from '@/lib/shop-context';
 import { useServices } from '@/lib/sprint3-queries';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const MARKET_HINT: Record<CountryCode, string> = {
   GB: 'UK shops usually show prices including VAT.',
@@ -429,7 +430,7 @@ function RatesTable({ showArchived, locale }: { showArchived: boolean; locale: s
       />
       {canManage ? (
         <HStack>
-          <Button
+          <WriteButton
             label="Add tax rate"
             variant="primary"
             icon={<Icon icon={PlusIcon} />}

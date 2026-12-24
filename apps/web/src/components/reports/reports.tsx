@@ -763,7 +763,7 @@ export function TicketsReport({ rs }: { rs: ReportState }) {
             <Heading level={2} id="r-counts">
               Counts by {rs.state.groupBy ?? 'day'}
             </Heading>
-            <Grid columns={{ minWidth: 420, max: 2 }} gap={4}>
+            <Grid columns={{ minWidth: 560, max: 2 }} gap={4}>
               <ReportTable caption={ctx.caption} columns={cols(d)} rows={d.rows} rowKey={(r) => r.bucket} hasCost={false} onVisibleCountChange={ctx.setColumnCount} />
               <ReportTable
                 caption="Cancelled by reason"

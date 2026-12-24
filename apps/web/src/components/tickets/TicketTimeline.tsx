@@ -46,6 +46,7 @@ import { MessageTimelineItem } from '@/components/notifications/MessageTimelineI
 import { useTicketMessages } from '@/lib/sprint3-queries';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import type { TicketMessage } from '@repairos/contracts';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 function Actor({ name }: { name: string | null }) {
   return name ? (
@@ -133,7 +134,7 @@ function NoteRow({
             hasAutoFocus
           />
           <HStack gap={2}>
-            <Button
+            <WriteButton
               label="Save note"
               size="sm"
               variant="primary"
@@ -386,7 +387,7 @@ export function TicketTimeline({
             ) : null}
             <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
               <ShortcutHint keys="mod+enter" label="Post" />
-              <Button type="submit" label="Add note" variant="primary" isLoading={add.isPending} />
+              <WriteButton type="submit" label="Add note" variant="primary" isLoading={add.isPending} />
             </HStack>
           </VStack>
         </Card>

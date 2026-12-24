@@ -156,7 +156,13 @@ function SubscribeBlock({ d, note }: { d: BillingDetails; note?: ReactNode }) {
   const [interval, setInterval] = useState<BillingInterval>('month');
   const m = useMoneyIn(d.prices.currency);
   const amount = m(interval === 'month' ? d.prices.standard.month : d.prices.standard.year);
-  const a = useAction(() => startCheckout(interval), (r) => goTo(r.url));
+  const a = useAction(
+    () => startCheckout(interval),
+    (r) => {
+      rememberReadOnlyBeforeCheckout(shop.id, d.mode === 'READ_ONLY');
+      goTo(r.url);
+    },
+  );
   return (
     <VStack gap={3}>
       <IntervalChoice d={d} interval={interval} onChange={setInterval} />
@@ -499,6 +505,26 @@ function rememberCreditsBefore(shopId: string, credits: number) {
   }
 }
 
+const READ_ONLY_BEFORE_KEY = (shopId: string) => `repairos.readOnlyBeforeCheckout:${shopId}`;
+
+function rememberReadOnlyBeforeCheckout(shopId: string, readOnly: boolean) {
+  try {
+    window.sessionStorage.setItem(READ_ONLY_BEFORE_KEY(shopId), readOnly ? '1' : '0');
+  } catch {
+    // storage off
+  }
+}
+
+function takeWasReadOnly(shopId: string): boolean | null {
+  try {
+    const raw = window.sessionStorage.getItem(READ_ONLY_BEFORE_KEY(shopId));
+    window.sessionStorage.removeItem(READ_ONLY_BEFORE_KEY(shopId));
+    return raw === null ? null : raw === '1';
+  } catch {
+    return null;
+  }
+}
+
 function takeCreditsBefore(shopId: string): number | null {
   try {
     const raw = window.sessionStorage.getItem(CREDITS_BEFORE_KEY(shopId));
@@ -678,8 +704,9 @@ function useCheckoutReturn(isOwner: boolean, d: BillingDetails | null) {
   // Initial state straight from the return URL (no setState in the effect).
   const [state, setState] = useState<CheckoutState>(() => (!isOwner ? null : checkout === 'cancelled' ? 'cancelled' : checkout === 'success' ? 'syncing' : null));
   const [bundleState, setBundleState] = useState<'adding' | 'added' | 'late' | 'cancelled' | null>(() => (!isOwner ? null : bundle === 'cancelled' ? 'cancelled' : bundle === 'success' ? 'adding' : null));
-  // Read once on arrival (this hook mounts with the details loaded).
-  const [wasReadOnly] = useState(() => d?.mode === 'READ_ONLY');
+  // "Everything is unlocked": the fake provider (and a fast webhook) applies the subscription before the browser is
+  // back, so read-only is remembered when the owner leaves for checkout; arrival state is the fallback.
+  const [wasReadOnly] = useState(() => takeWasReadOnly(shop.id) ?? d?.mode === 'READ_ONLY');
   const started = useRef(false);
   const poll = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -731,11 +758,16 @@ function useCheckoutReturn(isOwner: boolean, d: BillingDetails | null) {
         () => setBundleState('added'),
       );
     }
-    return () => {
-      if (poll.current) clearTimeout(poll.current);
-    };
+    // No cleanup here: router.replace above clears `checkout`/`bundle`, which re-runs this effect, and a cleanup
+    // would cancel the poll that just started. The unmount effect below stops it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOwner, checkout, bundle]);
+  useEffect(
+    () => () => {
+      if (poll.current) clearTimeout(poll.current);
+    },
+    [],
+  );
 
   const bundleBanner =
     bundleState === 'adding' ? (

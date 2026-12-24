@@ -3,7 +3,6 @@
 /* Settings → Tickets (spec §8.2): turnaround, number prefix + next number, passcode deletion on close. */
 
 import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { HStack } from '@astryxdesign/core/HStack';
 import { NumberInput } from '@astryxdesign/core/NumberInput';
@@ -30,6 +29,7 @@ import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useTicketSettings } from '@/lib/sprint2-queries';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 function Editor({ settings }: { settings: TicketSettings }) {
   const { shop } = useSession();
@@ -139,7 +139,7 @@ function Editor({ settings }: { settings: TicketSettings }) {
           <Text color="secondary">Only owners and managers can change these settings.</Text>
         ) : (
           <HStack>
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label="Save changes"

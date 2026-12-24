@@ -21,6 +21,7 @@ import { errorMessage, hasErrorCode } from '@/lib/errors';
 import { addWarrantyItem } from '@/lib/sales-api';
 import { warrantyText } from '@/lib/sales-display';
 import { useSession } from '@/lib/shop-context';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const keyOf = (l: WarrantyLine) => l.invoiceLineId ?? l.ticketItemId ?? l.description;
 
@@ -96,7 +97,7 @@ export function WarrantyRepairDialog({
         ) : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" isDisabled={add.isPending} onClick={onClose} />
-          <Button label="Add free repair" variant="primary" isLoading={add.isPending} isDisabled={!line} onClick={() => line && add.mutate(line)} />
+          <WriteButton label="Add free repair" variant="primary" isLoading={add.isPending} isDisabled={!line} onClick={() => line && add.mutate(line)} />
         </DialogFooter>
       </VStack>
     </Dialog>

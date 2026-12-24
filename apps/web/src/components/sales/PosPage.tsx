@@ -86,6 +86,7 @@ import { CartLineDialog, CustomerPickerDialog, OrderDiscountDialog, PosCustomLin
 import { PaymentDialog } from './PaymentDialog';
 import { RequireSession } from './RegisterBar';
 import { useSalesRegister } from './SalesFrame';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type Dlg =
   | { kind: 'custom' | 'discount' | 'customer' | 'clear' | 'pay' }
@@ -276,7 +277,7 @@ function Pos() {
             endContent={
               <HStack gap={2}>
                 {cart.lines.length ? (
-                  <Button
+                  <WriteButton
                     label="Move retail items to a new sale"
                     size="sm"
                     variant="secondary"
@@ -289,7 +290,7 @@ function Pos() {
                     }}
                   />
                 ) : null}
-                {mismatch.ticketId ? <Button label="Remove ticket" size="sm" variant="ghost" onClick={() => update((c) => removeTicket(c, mismatch.ticketId!))} /> : null}
+                {mismatch.ticketId ? <WriteButton label="Remove ticket" size="sm" variant="ghost" onClick={() => update((c) => removeTicket(c, mismatch.ticketId!))} /> : null}
               </HStack>
             }
           />
@@ -304,7 +305,7 @@ function Pos() {
               endContent={
                 <HStack gap={2}>
                   {x.invoice ? <Link href={`/sales/invoices/${x.invoice.id}`}>{`Open ${x.invoice.numberDisplay}`}</Link> : null}
-                  {x.ticketId ? <Button label="Remove from sale" size="sm" variant="ghost" onClick={() => update((c) => removeTicket(c, x.ticketId!))} /> : null}
+                  {x.ticketId ? <WriteButton label="Remove from sale" size="sm" variant="ghost" onClick={() => update((c) => removeTicket(c, x.ticketId!))} /> : null}
                 </HStack>
               }
             />
@@ -475,7 +476,7 @@ function Pos() {
             ) : (
               <HStack gap={2} hAlign="between" vAlign="center">
                 <Text>Walk-in customer</Text>
-                <Button label="Add customer" size="sm" variant="secondary" onClick={() => setDialog({ kind: 'customer' })} />
+                <WriteButton label="Add customer" size="sm" variant="secondary" onClick={() => setDialog({ kind: 'customer' })} />
               </HStack>
             )}
           </VStack>

@@ -102,6 +102,16 @@ export function WriteButton(props: React.ComponentProps<typeof Button> & { actio
 }
 
 /**
+ * ES1 / D13 exception: an empty state's first-use action is shown only when the user can write now (read-only or
+ * offline: no button, the frame banner already explains why).
+ */
+export function EmptyStateAction(props: React.ComponentProps<typeof Button>) {
+  const w = useCanWrite();
+  if (!w.canWrite) return null;
+  return <Button {...props} />;
+}
+
+/**
  * §8.3: a dialog whose save got 402 SHOP_READ_ONLY keeps its input and shows this at the top; owners get a link to
  * billing in a new tab so the cart and the dialog survive.
  */

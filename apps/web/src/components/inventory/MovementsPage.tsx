@@ -32,6 +32,7 @@ import { InventoryFrame } from './InventoryFrame';
 import { MovementTable } from './MovementTable';
 import { ProductDialogs, type ProductDialog } from './ProductDialogs';
 import { ProductPicker } from './ProductPicker';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const KINDS: StockMovementKind[] = ['RECEIVE_PO', 'MANUAL_RECEIVE', 'TICKET_USE', 'TICKET_RETURN', 'ADJUSTMENT', 'COUNT', 'IMPORT'];
 
@@ -90,7 +91,7 @@ export function MovementsPage() {
               )
             }
           />
-          {can('inventory.adjust') ? <Button label="Adjust stock…" onClick={() => setPickingAdjust((v) => !v)} /> : null}
+          {can('inventory.adjust') ? <WriteButton label="Adjust stock…" onClick={() => setPickingAdjust((v) => !v)} /> : null}
         </HStack>
       }
     >
@@ -143,7 +144,7 @@ export function MovementsPage() {
             showProduct
             canCost={can('inventory.view_cost')}
             emptyState={
-              hasFilters ? (
+              hasFilters && list.data.hasAny !== false ? (
                 <EmptyState isCompact title="No movements match these filters" actions={<Button label="Clear filters" variant="ghost" onClick={() => router.push(pathname)} />} />
               ) : (
                 <EmptyState isCompact title="No stock changes yet" description="Receiving, counting and using parts on tickets show here." />

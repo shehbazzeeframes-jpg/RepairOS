@@ -198,7 +198,7 @@ export function CustomerListPage() {
       <HStack gap={4} hAlign="between" vAlign="center" wrap="wrap">
         <Heading level={1}>Customers</Heading>
         {can('customers.manage') ? (
-          <Button
+          <WriteButton
             label="New customer"
             variant="primary"
             icon={<Icon icon={PlusIcon} />}

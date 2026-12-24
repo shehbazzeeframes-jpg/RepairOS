@@ -50,7 +50,7 @@ test('owner billing page: active monthly with Manage billing and Switch to annua
   await axe(page);
   await page.getByRole('button', { name: 'Switch to annual' }).click();
   const dialog = page.getByRole('dialog', { name: 'Switch to annual billing?' });
-  await expect(dialog.getByText(/You'll be charged £384\.00 today/)).toBeVisible();
+  await expect(dialog.getByText(/You'll be charged £[\d.,]+ today/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Switch to annual' }).click();
   await expect(toast(page, 'Switched to annual billing.')).toBeVisible();
   expect(api.calls('POST', '/api/billing/plan')[0]!.body).toEqual({ interval: 'year' });

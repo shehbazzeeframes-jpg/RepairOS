@@ -83,6 +83,7 @@ import {
   missingConsentSources,
   type ConsentValue,
 } from './ConsentEditor';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type TabKey = 'tickets' | 'devices' | 'invoices' | 'details';
 
@@ -183,7 +184,7 @@ function ConsentDialog({ customer, onClose }: { customer: CustomerDetail; onClos
           />
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={onClose} />
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label="Save consent"
@@ -519,7 +520,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
           description="Hidden from lists and search. Their tickets and history stay."
           endContent={
             can('customers.manage') ? (
-              <Button label="Restore" size="sm" onClick={() => archive.mutate('restore')} />
+              <WriteButton label="Restore" size="sm" onClick={() => archive.mutate('restore')} />
             ) : undefined
           }
         />
@@ -553,7 +554,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
         <VStack gap={3}>
           {can('customers.manage') && !isArchived ? (
             <HStack>
-              <Button
+              <WriteButton
                 label="Add device"
                 icon={<Icon icon={PlusIcon} />}
                 onClick={() => setDeviceDialog({ device: null })}

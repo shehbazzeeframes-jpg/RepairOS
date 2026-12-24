@@ -81,6 +81,24 @@ export function sprint6Screenshots() {
         });
       }
 
+      for (const [name, path, heading] of [
+        ['report-items', '/reports/items', 'Sales by item'],
+        ['report-staff', '/reports/staff', 'Staff sales'],
+        ['report-refunds', '/reports/refunds', 'Refunds and voids'],
+        ['report-tickets', '/reports/tickets', 'Tickets and turnaround'],
+        ['report-technicians', '/reports/technicians', 'Technician performance'],
+        ['report-inventory-value', '/reports/inventory-value', 'Inventory value'],
+        ['report-registers', '/reports/registers', 'Register sessions and variance'],
+      ] as const) {
+        test(name, async ({ page }) => {
+          await mockSprint6(page);
+          await page.goto(path);
+          await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+          await expect(page.getByRole('table').first()).toBeVisible();
+          await shot(page, name);
+        });
+      }
+
       test('report-low-stock', async ({ page }) => {
         await mockSprint6(page);
         await page.goto('/reports/low-stock');
@@ -186,8 +204,12 @@ export function sprint6Screenshots() {
       });
 
       test('report load error with request id', async ({ page }) => {
-        // No refunds fixture: the fake answers 404, so the page shows the load error with Try again.
-        await mockSprint6(page);
+        await mockSprint6(page, {
+          handlers: {
+            'GET /api/reports/:key': (r) =>
+              r.fulfill({ status: 500, headers: { 'x-request-id': 'req_7f3a9c2e' }, json: { statusCode: 500, code: 'INTERNAL', message: 'Something went wrong', requestId: 'req_7f3a9c2e' } }),
+          },
+        });
         await page.goto('/reports/refunds');
         await expect(page.getByRole('heading', { name: "We couldn't load this page" })).toBeVisible();
         await shot(page, 'report-load-error', false);

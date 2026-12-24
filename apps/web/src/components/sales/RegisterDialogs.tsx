@@ -43,6 +43,7 @@ import { useSession } from '@/lib/shop-context';
 import { formatTime } from '@/lib/timezone';
 import { DenominationCounter } from './DenominationCounter';
 import { DialogFooter } from '@/components/inventory/fields';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const st = (m: string | null | undefined) => (m ? { type: 'error' as const, message: m } : undefined);
 
@@ -137,7 +138,7 @@ export function OpenRegisterDialog({ register, onClose, onOpened }: { register: 
         ) : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" isDisabled={open.isPending} onClick={onClose} />
-          <Button label="Open register" variant="primary" isLoading={open.isPending} onClick={submit} />
+          <WriteButton label="Open register" variant="primary" isLoading={open.isPending} onClick={submit} />
         </DialogFooter>
       </VStack>
     </Dialog>
@@ -462,7 +463,7 @@ export function CloseRegisterDialog({
             ) : null}
             <DialogFooter>
               <Button label="Back" variant="secondary" isDisabled={busy} onClick={() => setStep('count')} />
-              <Button label="Close register" variant="primary" isLoading={closeM.isPending} onClick={submitClose} />
+              <WriteButton action="register_close" label="Close register" variant="primary" isLoading={closeM.isPending} onClick={submitClose} />
             </DialogFooter>
           </VStack>
         ) : null}

@@ -49,6 +49,7 @@ import {
   todayInZone,
   type LocalDateRange,
 } from '@/lib/timezone';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 interface EntryRow extends Record<string, unknown> {
   entry: TimeEntry;
@@ -206,7 +207,7 @@ function TimesheetsContent() {
             />
           ) : null}
           {can('timesheet.edit') ? (
-            <Button
+            <WriteButton
               label="Add entry"
               variant="primary"
               icon={<Icon icon={PlusIcon} />}

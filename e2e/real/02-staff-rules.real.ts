@@ -36,7 +36,7 @@ test.describe('Seat limit (S2.6, S3.3, rules)', () => {
   }) => {
     await signInContext(page, SEED.owner);
     await page.goto('/settings/staff');
-    await expect(page.getByText('5 of 5 users')).toBeVisible();
+    await expect(page.getByText('5 of 5 used')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Invite staff' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -63,7 +63,7 @@ test.describe('Seat limit (S2.6, S3.3, rules)', () => {
 
     await signInContext(page, owner.email);
     await page.goto('/settings/staff');
-    await expect(page.getByText('5 of 5 users')).toBeVisible();
+    await expect(page.getByText('5 of 5 used')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Invite staff' })).toHaveAttribute(
       'aria-disabled',
       'true',
@@ -74,7 +74,7 @@ test.describe('Seat limit (S2.6, S3.3, rules)', () => {
       `UPDATE invitations SET "expiresAt" = now() - interval '1 day' WHERE lower(email) = '${emails[0]}'`,
     );
     await page.reload();
-    await expect(page.getByText('4 of 5 users')).toBeVisible();
+    await expect(page.getByText('4 of 5 used')).toBeVisible();
     const expiredRow = page.getByRole('row', {
       name: new RegExp(emails[0]!.replace(/\./g, '\\.')),
     });
@@ -100,7 +100,7 @@ test.describe('Seat limit (S2.6, S3.3, rules)', () => {
     const dialog = page.getByRole('dialog', { name: 'Invite staff' });
     await dialog.getByLabel('Email').fill(uniqueEmail('seat5b'));
     await dialog.getByRole('button', { name: 'Send invite' }).click();
-    await expect(page.getByText('5 of 5 users')).toBeVisible();
+    await expect(page.getByText('5 of 5 used')).toBeVisible();
     const expired = (await staffItems(owner.ctx)).find((i) => i.email === emails[0])!;
     const resend = await owner.ctx.post(`/api/staff/invites/${expired.id}/resend`, {
       headers: jsonHeaders,
@@ -120,7 +120,7 @@ test.describe('Seat limit (S2.6, S3.3, rules)', () => {
       ).status(),
     ).toBeLessThan(300);
     await page.reload();
-    await expect(page.getByText('4 of 5 users')).toBeVisible();
+    await expect(page.getByText('4 of 5 used')).toBeVisible();
   });
 
   test('SEAT-03 seat race: two invites at once with one seat left, exactly one succeeds', async () => {

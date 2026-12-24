@@ -163,12 +163,26 @@ export function lowStockTileValues(s: InventorySummary): {
   };
 }
 
-function LowStockTile({ reportLink = false }: { reportLink?: boolean }) {
+/**
+ * Low stock. In the Business row (`reports.view`) the number is `business.lowStock`, the report's own rule (reorder
+ * point set and on hand at or below it), so tile and report agree; otherwise the Sprint 4 inventory summary.
+ */
+function LowStockTile({ reportLink = false, business }: { reportLink?: boolean; business?: { count: number | undefined } }) {
   const q = useInventorySummary();
   const can = useCan();
   const [isOrdering, setIsOrdering] = useState(false);
   if (q.data && q.data.trackedCount === 0) return null;
-  const v = q.data ? lowStockTileValues(q.data) : null;
+  const v = business
+    ? business.count === undefined
+      ? null
+      : {
+          value: business.count,
+          hint: business.count ? 'At or below reorder point' : 'Nothing at or below reorder point',
+          ariaLabel: `Low stock: ${business.count}, at or below reorder point`,
+        }
+    : q.data
+      ? lowStockTileValues(q.data)
+      : null;
   return (
     <>
       {isOrdering ? <FromLowStockDialog onClose={() => setIsOrdering(false)} /> : null}
@@ -189,8 +203,8 @@ function LowStockTile({ reportLink = false }: { reportLink?: boolean }) {
         icon={ArrowTrendingDownIcon}
         hint={v?.hint ?? ''}
         ariaLabel={v?.ariaLabel}
-        isLoading={q.isPending}
-        isError={q.isError}
+        isLoading={business ? business.count === undefined : q.isPending}
+        isError={business ? false : q.isError}
         onRetry={() => void q.refetch()}
       />
     </>
@@ -390,7 +404,7 @@ export function Dashboard() {
           business={query.data?.business}
           Tile={Tile}
           state={tileState}
-          lowStockTile={can('inventory.view') ? <LowStockTile reportLink /> : null}
+          lowStockTile={can('inventory.view') ? <LowStockTile reportLink business={{ count: query.data?.business?.lowStock }} /> : null}
         />
       ) : null}
       {query.data?.waitingForPickup ? <WaitingForPickupCard data={query.data.waitingForPickup} /> : null}

@@ -7,7 +7,6 @@
  */
 
 import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { List, ListItem } from '@astryxdesign/core/List';
@@ -29,6 +28,7 @@ import { useDeviceWarranty } from '@/lib/sales-queries';
 import { formatShortDate } from '@/lib/timezone';
 import { qk3 } from '@/lib/sprint3-queries';
 import { WarrantyBadge, WarrantyText } from './Badges';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 function lineKey(l: WarrantyLine): string {
   return l.invoiceLineId ?? l.ticketItemId ?? l.description;
@@ -114,7 +114,7 @@ export function WarrantyCard({ ticket }: { ticket: TicketDetail }) {
               action={(l) =>
                 canAdd && l.status !== 'REFUNDED' && (l.invoiceLineId || l.ticketItemId) ? (
                   <HStack>
-                    <Button
+                    <WriteButton
                       label="Add as warranty repair"
                       size="sm"
                       variant="secondary"

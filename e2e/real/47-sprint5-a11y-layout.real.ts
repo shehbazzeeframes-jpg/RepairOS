@@ -110,9 +110,7 @@ test('A11Y5-print print views (invoice, credit note, Z-report): h1, axe, no hori
 });
 
 test('A11Y5-h1 each Sales page has exactly one h1 (invoice, credit note and session pages add a second h1 under "Sales")', async ({ page }) => {
-  // BUG-04: SalesFrame renders <Heading level={1}>Sales</Heading> (apps/web/src/components/sales/SalesFrame.tsx:52) and the
-  // detail pages add their own level-1 heading (InvoicePages.tsx:262 and :634, RegisterPage.tsx:378), so those pages have two h1s.
-  test.fail(true, 'BUG-04 two h1 headings on invoice / credit note / session pages');
+  // Regression for QA S5 BUG-04 (fixed on fix/s5-qa): on detail pages SalesFrame's "Sales" is plain text.
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInContext(page, s.owner.email);
   const out: string[] = [];

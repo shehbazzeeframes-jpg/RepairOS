@@ -73,7 +73,14 @@ export function owedOnCollect(t: StatusTicket): number {
   return p.balanceDueMinor ?? 0;
 }
 
-const BalanceDueDetails = z.object({ balanceDueMinor: z.number().int() });
+/** Not invoiced and the deposits already cover the quoted price: Collect needs a checkout (QA S5 O2). */
+export function depositsCoverPrice(t: StatusTicket): boolean {
+  const p = t.payment;
+  if (!p || (p.invoice && p.invoice.status !== 'VOID')) return false;
+  return p.quoteTotalMinor != null && p.quoteTotalMinor > 0 && (p.depositNetMinor ?? 0) >= p.quoteTotalMinor;
+}
+
+const BalanceDueDetails = z.object({ balanceDueMinor: z.number().int(), coveredByDeposits: z.boolean().optional() });
 
 const toRef = (s: TicketStatus): StatusRef => ({
   id: s.id,
@@ -213,7 +220,7 @@ export function useStatusChanger() {
   /** Ask for whatever the target needs, or change at once. */
   const request = (ticket: StatusTicket, target: TicketStatus) => {
     if (target.requiresNote) setNoteFor({ ticket, target });
-    else if (target.systemRole === 'COLLECTED' && owedOnCollect(ticket) > 0) setOwedFor({ ticket, target, owedMinor: owedOnCollect(ticket) });
+    else if (target.systemRole === 'COLLECTED' && (owedOnCollect(ticket) > 0 || depositsCoverPrice(ticket))) setOwedFor({ ticket, target, owedMinor: owedOnCollect(ticket) });
     else if (target.systemRole === 'COLLECTED') setCollectFor({ ticket, target });
     else change.mutate({ ticket, target });
   };

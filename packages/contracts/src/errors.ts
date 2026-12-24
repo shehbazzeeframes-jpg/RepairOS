@@ -301,6 +301,13 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
 };
 
 /** Default user-facing messages (the API may substitute {placeholders} with real values). */
+/**
+ * `409 BALANCE_DUE` when the ticket's deposits cover its whole price (QA S5 O2): nothing is owed, but the invoice
+ * still has to be issued at checkout (any excess deposit goes back there). Details `{ balanceDueMinor: 0,
+ * coveredByDeposits: true }`.
+ */
+export const BALANCE_DUE_COVERED_MESSAGE = '{ticket} is fully covered by deposits. Check out to issue the invoice.';
+
 export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   FORBIDDEN: 'Your role does not allow this action',
   SHOP_LIMIT_REACHED: 'You can own up to 3 shops for now. Contact support if you need more.',

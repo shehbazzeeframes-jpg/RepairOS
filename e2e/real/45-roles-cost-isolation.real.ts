@@ -32,7 +32,9 @@ test('ROLE5-01 permission matrix: every Sprint 5 route answers per role (O, M, F
     ['session history', 'GET', '/api/register-sessions', undefined, [ALLOW, ALLOW, 403, 403]],
     ['session note', 'POST', `/api/register-sessions/${s.sessionId}/notes`, { body: 'x' }, [400, 400, 403, 403]],
     ['close check', 'POST', `/api/register-sessions/${s.sessionId}/close/check`, { countedCashMinor: -1 }, [400, 400, 400, 403]],
-    ['Z print data', 'GET', `/api/register-sessions/${s.sessionId}/print-data`, undefined, [ALLOW, ALLOW, 403, 403]],
+    // The session is open: no Z-report yet (409 REGISTER_SESSION_OPEN since the live=1 fix); its X-report is `?live=1`.
+    ['Z print data', 'GET', `/api/register-sessions/${s.sessionId}/print-data`, undefined, [409, 409, 403, 403]],
+    ['X print data', 'GET', `/api/register-sessions/${s.sessionId}/print-data?live=1`, undefined, [ALLOW, ALLOW, 403, 403]],
     ['preview', 'POST', '/api/sales/preview', { ticketIds: [], lines: [pl(p.id)] }, [ALLOW, ALLOW, ALLOW, 403]],
     ['checkout', 'POST', '/api/sales/checkout', { sessionId: s.sessionId }, [400, 400, 400, 403]],
     ['invoice list', 'GET', '/api/invoices', undefined, [ALLOW, ALLOW, ALLOW, 403]],

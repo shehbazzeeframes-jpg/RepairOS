@@ -159,6 +159,9 @@ export class QuotesService {
       if (input.priceOverride && item.kind === 'CUSTOM') {
         throw validationFailed([{ path: ['priceOverride'], message: 'Set the price of a custom line directly' }]);
       }
+      if (input.warrantyDays !== undefined && item.kind !== 'CUSTOM') {
+        throw validationFailed([{ path: ['warrantyDays'], message: 'Only a custom line’s warranty can be changed here' }]);
+      }
       const ctx = await lineContext(tx, actor, t, now);
       let unit = item.unitPriceMinor;
       let overrideReason = item.priceOverrideReason;
@@ -199,6 +202,8 @@ export class QuotesService {
       track('unitPriceMinor', item.unitPriceMinor, unit);
       track('discountMinor', item.discountMinor, amounts.discountMinor);
       track('totalMinor', item.totalMinor, amounts.totalMinor);
+      const warrantyDays = input.warrantyDays === undefined ? item.warrantyDays : input.warrantyDays || null;
+      track('warrantyDays', item.warrantyDays, warrantyDays);
       if (changes.length === 0) return [];
       // Sprint 4 TP2.2: a quantity change on a line that took stock moves the difference (more → TICKET_USE; less →
       // TICKET_RETURN, or written off with returnToStock false). Products/levels are locked last (after the ticket).
@@ -215,6 +220,7 @@ export class QuotesService {
           discountReason,
           discountNote,
           stockedQuantity: stock.stockedQuantity,
+          warrantyDays,
           ...amountsData(amounts),
         },
       });

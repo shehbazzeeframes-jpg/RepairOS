@@ -1,7 +1,7 @@
 import type { GlobalSearchResponse, Permission, TicketPaymentSummary, TicketTimelineItem } from '@repairos/contracts';
 import { describe, expect, it } from 'vitest';
 import { searchItems } from '@/components/CommandSearch';
-import { owedOnCollect } from '@/components/tickets/status-change';
+import { depositsCoverPrice, owedOnCollect } from '@/components/tickets/status-change';
 import { resolveScanAnywhere } from '@/lib/scan';
 import { timelineSentence } from '@/lib/timeline-text';
 import { depositGiveBack } from './CancelDeposit';
@@ -44,6 +44,16 @@ describe('collect guard (§8.4)', () => {
       owedOnCollect({ id: 't', numberLabel: 'T', status: status('READY'), payment: { quoteTotalMinor: 12900, depositNetMinor: 0, invoice: { numberDisplay: 'INV-1', status: 'PAID', balanceDueMinor: 0 } } }),
     ).toBe(0);
     expect(owedOnCollect({ id: 't', numberLabel: 'T', status: status('READY'), payment: { balanceDueMinor: 4000 } })).toBe(4000);
+  });
+  it('knows when deposits cover the whole price (Collect goes through checkout, QA S5 O2)', () => {
+    const t = (payment: Parameters<typeof depositsCoverPrice>[0]['payment']) => ({ id: 't', numberLabel: 'T', status: status('READY'), payment });
+    expect(depositsCoverPrice(t({ quoteTotalMinor: 5000, depositNetMinor: 5000, invoice: null }))).toBe(true);
+    expect(owedOnCollect(t({ quoteTotalMinor: 5000, depositNetMinor: 6000, invoice: null }))).toBe(0);
+    expect(depositsCoverPrice(t({ quoteTotalMinor: 5000, depositNetMinor: 6000, invoice: null }))).toBe(true);
+    expect(depositsCoverPrice(t({ quoteTotalMinor: 5000, depositNetMinor: 4000, invoice: null }))).toBe(false);
+    expect(depositsCoverPrice(t({ quoteTotalMinor: 0, depositNetMinor: 0, invoice: null }))).toBe(false);
+    expect(depositsCoverPrice(t({ quoteTotalMinor: 5000, depositNetMinor: 5000, invoice: { numberDisplay: 'INV-1', status: 'PAID', balanceDueMinor: 0 } }))).toBe(false);
+    expect(depositsCoverPrice(t(undefined))).toBe(false);
   });
 });
 

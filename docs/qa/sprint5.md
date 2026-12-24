@@ -93,6 +93,22 @@ Notes: VOID-02 ages an invoice (and its payments) past the 10-minute window with
 - **Where:** `apps/web/src/components/sales/SalesFrame.tsx:52` renders `<Heading level={1}>Sales</Heading>` around every Sales page; `InvoicePages.tsx:262`, `:634` and `RegisterPage.tsx:378` add their own level-1 heading. Make the frame heading level 1 only on the tab pages, or the detail headings level 2.
 - **Test:** `47` A11Y5-h1 (`test.fail`).
 
+## Fix status (`fix/s5-qa`)
+
+All five bugs are fixed; their `test.fail` markers are removed and the tests pass on the real stack.
+
+| Bug | Fix | Tests |
+| --- | --- | --- |
+| BUG-01 | `refundDepositInTx`: without `pos.refund`, each give-back row (per `method:otherMethodId`) must fit within the deposits taken by that method minus earlier returns (403 otherwise). | `42` CAN-01b; API `sales-checkout` cash + card cancel (FD 403 variants, original tenders OK, manager may switch) |
+| BUG-03 | `ProductsService.create` / `update` write `warrantyDays` (null = shop default); product DTO returns it; `product.updated` audits it. | `46` WAR-01b; API `sales-checkout` product warranty days |
+| BUG-02 | `refundLineAmounts`: quantity refunds slice the line **total** by largest remainder (currency unit, PKR whole rupees), then derive tax at the original rate (same split as amount refunds) clamped to what is left; the refund taking the last units takes exactly the remaining net/tax/total. `GET /invoices/:id/refundable` adds `quantityCreditsMinor` (credit for 1…n units from the same helper) and the refund wizard shows it. Credit-note print uses the stored refund amounts. | `43` REF-01b; contracts `sales-helpers.test.ts` (£9.99 × 3, odd totals, US exclusive, PKR); API `sales-refunds` |
+| BUG-05 | Ticket list Payment column `flex(156)`. | `22` LAYOUT-S2-badges, LAYOUT-S2-1024/1440 |
+| BUG-04 | `SalesFrame isDetailPage`: "Sales" is plain text on the invoice, credit note and session pages; their own title is the only h1. | `47` A11Y5-h1 |
+| O2 | Deposits covering the whole price: `409 BALANCE_DUE` "{T} is fully covered by deposits. Check out to issue the invoice." with `details.coveredByDeposits`; the collect dialog says so and offers only Check out (opened directly when the ticket shows deposits ≥ quote). | `42` COL-01; API `sales-checkout`; web `sprint5.test.ts` |
+| O4 | Custom ticket lines take optional `warrantyDays` (0–730) on add and edit (`CUSTOM` only), shown in the Custom line and Edit item dialogs, snapshotted onto the invoice line. | `46` WAR-01c; API `sales-checkout`; web `sprint3-lib.test.ts`, mocked `fix-s3-web` |
+
+`45` ROLE5-01 now expects `409 REGISTER_SESSION_OPEN` for the Z print data of an open session and checks the X-report with `?live=1` (behaviour from the `live=1` fix, which landed after this report was written).
+
 ## Observations (not bugs)
 
 - **O1 UK inclusive VAT rounding.** The engine rounds the **net** half-up and takes VAT = gross − net (Sprint 3 convention): £9.99 → net £8.33, VAT £1.66 (VAT computed directly would be £1.665 → £1.67). Both are HMRC-acceptable; TAX5-02 pins the current behaviour.

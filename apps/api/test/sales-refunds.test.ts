@@ -115,6 +115,9 @@ describe('refunds (RF1–RF3)', () => {
     expect((await req([{ method: 'CARD', amountMinor: one }])).body.code).toBe('STALE_RECORD');
     const r1 = RefundableResponse.parse((await team.manager.agent.get(`/api/invoices/${body.invoice.id}/refundable`).expect(200)).body);
     expect(r1.lines[0]).toMatchObject({ refundedQuantity: 1, remainingQty: 1 });
+    // QA S5 BUG-02: the wizard's per-quantity credits come from the same helper as the refund.
+    expect(r0.lines[0]!.quantityCreditsMinor).toEqual([cn.totalMinor, body.invoice.lines[0]!.totalMinor]);
+    expect(r1.lines[0]!.quantityCreditsMinor).toEqual([body.invoice.lines[0]!.totalMinor - cn.totalMinor]);
     const over = await team.manager.agent
       .post(`/api/invoices/${body.invoice.id}/refunds`)
       .set('Idempotency-Key', key())

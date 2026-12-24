@@ -7,6 +7,8 @@
  * Idempotency-Key (one per open). `sessionId` is this computer's open session (the API issues the UNPAID invoice in it
  * when the ticket has none yet). When the shop asks for a pickup signature (or the API answers SIGNATURE_REQUIRED),
  * the Sprint 3 `CollectDialog` signature step runs before the request and its capture is sent as `pickupSignature`.
+ * `owedMinor` 0 = deposits cover the whole price (409 BALANCE_DUE `coveredByDeposits`): nothing is owed, but the
+ * invoice is issued at checkout, so only Check out is offered (QA S5 O2).
  */
 
 import { Banner } from '@astryxdesign/core/Banner';
@@ -98,7 +100,8 @@ export function CollectBalanceDialog({
     router.push(`/sales?ticket=${ticket.id}`);
   };
   const close = (o: boolean) => !o && !save.isPending && onClose();
-  const later = allowUnpaid && choice === 'later';
+  const covered = owedMinor === 0;
+  const later = allowUnpaid && !covered && choice === 'later';
   const ok = !later || (reason && (reason !== 'OTHER' || note.trim()));
   if (signing) {
     return (
@@ -116,9 +119,14 @@ export function CollectBalanceDialog({
   }
   return (
     <Dialog isOpen onOpenChange={close} purpose={save.isPending ? 'required' : 'form'} width={520}>
-      <DialogHeader title={`${ticket.numberLabel} has ${money(owedMinor)} to pay`} onOpenChange={close} />
+      <DialogHeader
+        title={covered ? `${ticket.numberLabel} is fully covered by deposits` : `${ticket.numberLabel} has ${money(owedMinor)} to pay`}
+        onOpenChange={close}
+      />
       <VStack gap={4} padding={6}>
-        {allowUnpaid ? (
+        {covered ? (
+          <Text>Check out to issue the invoice. Nothing more to pay; any deposit above the price is given back there.</Text>
+        ) : allowUnpaid ? (
           <>
             <Banner status="warning" title={`${money(owedMinor)} hasn't been paid`} />
             <RadioList label="What now?" value={choice} onChange={(v) => setChoice(v as 'checkout' | 'later')}>

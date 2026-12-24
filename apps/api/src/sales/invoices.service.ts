@@ -284,6 +284,15 @@ export class InvoicesService {
           remainingQty: left.quantityRemaining,
           totalMinor: l.totalMinor,
           remainingAmountMinor: left.totalRemainingMinor,
+          quantityCreditsMinor: Array.from({ length: left.quantityRemaining }, (_, k) => {
+            const r = refundLineAmounts(
+              { id: l.id, quantity: l.quantity, netMinor: l.netMinor, taxMinor: l.taxMinor, totalMinor: l.totalMinor, taxClass: l.taxClass as TaxClass, rateMilliPct: l.rateMilliPct },
+              refunded.get(l.id) ?? [],
+              { quantity: k + 1 },
+              inv.currency as CurrencyCode,
+            );
+            return r.ok ? r.totalMinor : 0;
+          }),
           taxRateName: l.taxRateName,
           rateMilliPct: l.rateMilliPct,
           isTracked,

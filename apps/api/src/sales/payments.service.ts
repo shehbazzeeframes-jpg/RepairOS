@@ -76,8 +76,8 @@ export async function refuseInvoicedTicket(tx: ScopedTx, t: Pick<Ticket, 'invoic
 
 /**
  * Gives a ticket's deposits back (kind DEPOSIT credit record, no number, E28): DEPOSIT_RETURN rows linked to the
- * refund. `full`: the whole net deposit must go back (ticket Cancel). `methodCheck`: give-back on a method no
- * deposit was taken by needs `pos.refund` (E24).
+ * refund. `full`: the whole net deposit must go back (ticket Cancel). `methodCheck`: without `pos.refund`, each method can
+ * give back at most the net deposit taken by that method (E24).
  */
 export async function refundDepositInTx(
   tx: ScopedTx,
@@ -97,9 +97,16 @@ export async function refundDepositInTx(
     throw apiError('REFUND_TENDER_MISMATCH', { amount: fmtMoney(net, money) });
   }
   if (opts.methodCheck && !hasPermission(actor.role, 'pos.refund')) {
-    const original = new Set(deposits.filter((d) => d.kind === 'DEPOSIT').map((d) => `${d.method}:${d.otherMethodId ?? ''}`));
-    if (back.rows.some((r) => !original.has(`${r.method}:${r.otherMethodId ?? ''}`))) {
-      throw forbidden('Only an owner or manager can give a deposit back by another method.');
+    // Per method (method + custom method id): deposits taken − earlier give-backs. Each give-back row must stay within
+    // what is left on that method, so a card deposit can't leave the drawer as cash (E24).
+    const key = (r: { method: string; otherMethodId: string | null }) => `${r.method}:${r.otherMethodId ?? ''}`;
+    const left = new Map<string, number>();
+    for (const d of deposits) left.set(key(d), (left.get(key(d)) ?? 0) + d.amountMinor);
+    for (const r of back.rows) {
+      const k = key(r);
+      const remaining = (left.get(k) ?? 0) + r.amountMinor; // r.amountMinor is negative (money out)
+      if (remaining < 0) throw forbidden('Only an owner or manager can give a deposit back by another method.');
+      left.set(k, remaining);
     }
   }
   const customer = t.customerId ? await tx.customer.findFirst({ where: { id: t.customerId } }) : null;

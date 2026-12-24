@@ -262,3 +262,16 @@ test('L4: an owner can add an Exempt custom line', async ({ page }) => {
   await expect(custom).toHaveCount(0);
   expect(api.s3.itemWrites.at(-1)?.body).toMatchObject({ item: { kind: 'CUSTOM', taxClass: 'EXEMPT' } });
 });
+
+test('Sprint 5 WA1.2: a custom line takes an optional warranty in days', async ({ page }) => {
+  const api = await openTicket(page);
+  await page.getByRole('button', { name: 'Custom line' }).click();
+  const custom = page.getByRole('dialog', { name: 'Custom line' });
+  await expect(custom.getByText('No warranty')).toBeVisible();
+  await custom.getByRole('textbox', { name: 'Description' }).fill('Board rework');
+  await custom.getByRole('textbox', { name: 'Price' }).fill('45');
+  await custom.getByLabel('Warranty days').fill('60');
+  await custom.getByRole('button', { name: 'Add line' }).click();
+  await expect(custom).toHaveCount(0);
+  expect(api.s3.itemWrites.at(-1)?.body).toMatchObject({ item: { kind: 'CUSTOM', description: 'Board rework', warrantyDays: 60 } });
+});

@@ -115,6 +115,17 @@ describe('Edit line plan (B3/B4, R1 preview via computeLine)', () => {
     expect(custom.body).toEqual({ unitPriceMinor: 10000 });
   });
 
+  it('a custom line carries an optional warranty (Sprint 5 WA1.2); other lines never send one', () => {
+    const c = item({ kind: 'CUSTOM', serviceId: null, listUnitPriceMinor: null, warrantyDays: null });
+    expect(planLineUpdate(c, { ...draftFromItem(c, 'GBP'), warrantyDays: 30 }, { ...GBP, canDiscount: false }).body).toEqual({ warrantyDays: 30 });
+    const w = item({ kind: 'CUSTOM', serviceId: null, listUnitPriceMinor: null, warrantyDays: 30 });
+    expect(planLineUpdate(w, draftFromItem(w, 'GBP'), { ...GBP, canDiscount: false }).body).toBeNull();
+    expect(planLineUpdate(w, { ...draftFromItem(w, 'GBP'), warrantyDays: null }, { ...GBP, canDiscount: false }).body).toEqual({ warrantyDays: null });
+    expect(planLineUpdate(w, { ...draftFromItem(w, 'GBP'), warrantyDays: 0 }, { ...GBP, canDiscount: false }).body).toEqual({ warrantyDays: null });
+    const svc = item();
+    expect(planLineUpdate(svc, { ...draftFromItem(svc, 'GBP'), warrantyDays: 5 }, { ...GBP, canDiscount: true }).body).toBeNull();
+  });
+
   it("OTHER needs a note; a discount over the line amount is the engine's error", () => {
     const i = item();
     const other = planLineUpdate(i, { ...draftFromItem(i, 'GBP'), discount: '5', reason: 'OTHER' }, { ...GBP, canDiscount: true });

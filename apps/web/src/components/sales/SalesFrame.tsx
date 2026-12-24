@@ -1,12 +1,16 @@
 'use client';
 
-/* Sales frame (spec sprint5 §1.1, §3.1): h1 "Sales" + RegisterBar, link tabs New sale · Invoices · Register. */
+/*
+ * Sales frame (spec sprint5 §1.1, §3.1): h1 "Sales" + RegisterBar, link tabs New sale · Invoices · Register. On a
+ * detail page (invoice, credit note, session) the page's own title is the h1, so "Sales" is plain text (one h1 per
+ * page, QA S5 BUG-04).
+ */
 
 import { Badge } from '@astryxdesign/core/Badge';
 import { HStack } from '@astryxdesign/core/HStack';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
-import { Heading } from '@astryxdesign/core/Text';
+import { Heading, Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { Permission } from '@repairos/contracts';
 import { createContext, useContext, type ReactNode } from 'react';
@@ -35,7 +39,7 @@ export function useSalesRegister(): RegisterState {
   return r;
 }
 
-export function SalesFrame({ tab, children }: { tab: SalesTab; children: ReactNode }) {
+export function SalesFrame({ tab, isDetailPage = false, children }: { tab: SalesTab; isDetailPage?: boolean; children: ReactNode }) {
   const can = useCan();
   const allowed = can('pos.sell') || can('register.operate');
   const reg = useRegister(allowed);
@@ -49,7 +53,13 @@ export function SalesFrame({ tab, children }: { tab: SalesTab; children: ReactNo
     <RegisterContext.Provider value={reg}>
       <VStack gap={5}>
         <HStack gap={3} hAlign="between" vAlign="center" wrap="wrap">
-          <Heading level={1}>Sales</Heading>
+          {isDetailPage ? (
+            <Text type="large" weight="semibold" color="secondary">
+              Sales
+            </Text>
+          ) : (
+            <Heading level={1}>Sales</Heading>
+          )}
           <RegisterBar reg={reg} />
         </HStack>
         <TabList value={tab} onChange={() => undefined} hasDivider aria-label="Sales">

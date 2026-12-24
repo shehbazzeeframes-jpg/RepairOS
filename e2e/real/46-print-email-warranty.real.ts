@@ -204,13 +204,38 @@ test('WAR-01 warranty: ends on business date + days, device warranty list, zero-
 });
 
 test('WAR-01b a product\'s own warranty days (WA1.1) are saved and used on the invoice instead of the shop default', async () => {
-  // BUG-03: products.warrantyDays exists in the schema and the contracts (CreateProductInput / UpdateProductInput /
-  // InventoryProductDetail) but apps/api/src/inventory/products.service.ts never writes or returns it, so every
-  // part and accessory gets the shop default (90 days).
-  test.fail(true, 'BUG-03 product warrantyDays is dropped on create/update');
+  // Regression for QA S5 BUG-03 (fixed on fix/s5-qa): products.service.ts writes and returns warrantyDays.
   const s = await shop5('US', 'WarrProd');
   const p = await item(s.owner.ctx, 'USD', uniq('US 30-day cable'), 1000, 5, { warrantyDays: 30 });
   expect(sql(`select coalesce("warrantyDays"::text, 'null') from products where id='${p.id}'`), 'stored').toBe('30');
   const sale = await sellOk(s.fd.ctx, s.sessionId, { lines: [pl(p.id)] });
   expect(sale.invoice.lines[0].warrantyDays).toBe(30);
+});
+
+test('WAR-01c a custom ticket line carries the optional warranty from the line editor (WA1.2) onto the invoice and receipt', async () => {
+  // QA S5 O4 (ruled in scope, fixed on fix/s5-qa): CUSTOM ticket items take `warrantyDays` on add and edit.
+  const s = await shop5('GB', 'WarrCustom');
+  const t = await ticketWith(s, [{ description: 'Labour', priceMinor: 2000 }], { ready: false });
+  let items = await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}/items`);
+  items = await ok(s.owner.ctx, 'POST', `/api/tickets/${t.id}/items`, {
+    itemsVersion: items.itemsVersion,
+    item: { kind: 'CUSTOM', description: 'Board rework', unitPrice: { amountMinor: 4500, currency: 'GBP' }, taxClass: 'SERVICES', warrantyDays: 60 },
+    quantity: 1,
+  });
+  const rework = (items.items as Json[]).find((i) => i.description === 'Board rework')!;
+  expect(rework.warrantyDays).toBe(60);
+  expect(sql(`select "warrantyDays"::text from ticket_items where id='${rework.id}'`)).toBe('60');
+  // Front desk edits it to 45 (tickets.edit is enough for a custom line).
+  items = await ok(s.fd.ctx, 'PATCH', `/api/tickets/${t.id}/items/${rework.id}`, { itemsVersion: items.itemsVersion, warrantyDays: 45 });
+  expect((items.items as Json[]).find((i) => i.id === rework.id)!.warrantyDays).toBe(45);
+  await ok(s.owner.ctx, 'POST', `/api/tickets/${t.id}/status`, { statusId: s.statuses['Ready for pickup'].id });
+  const sale = await sellOk(s.fd.ctx, s.sessionId, { ticketIds: [t.id] });
+  const inv = await ok(s.owner.ctx, 'GET', `/api/invoices/${sale.invoice.id}`);
+  const line = (n: string) => (inv.lines as Json[]).find((l) => l.description === n)!;
+  const plus = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  expect(line('Board rework')).toMatchObject({ warrantyDays: 45, warrantyEndsOn: plus(inv.businessDate as string, 45), warranty: { status: 'ACTIVE' } });
+  // The ticketWith custom line had none: custom lines default to no warranty.
+  expect(line('Labour')).toMatchObject({ warrantyDays: null, warrantyEndsOn: null });
+  const print = await ok(s.owner.ctx, 'GET', `/api/invoices/${inv.id}/print-data?paper=THERMAL_80`);
+  expect((print.lines as Json[]).find((l) => l.description === 'Board rework')).toMatchObject({ warrantyDays: 45 });
 });

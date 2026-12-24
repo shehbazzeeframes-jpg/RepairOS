@@ -110,6 +110,7 @@ const ITEM_FIELD_LABELS: Record<string, string> = {
   unitPriceMinor: 'price',
   discountMinor: 'discount',
   totalMinor: 'total',
+  warrantyDays: 'warranty',
 };
 
 function money(m: Money, shop: { locale: string }): string {

@@ -482,13 +482,31 @@ export type RefundLineResult =
   | { ok: false; code: 'REFUND_EXCEEDS' | 'VALIDATION_FAILED' };
 
 /**
+ * Splits a credit `amountMinor` (tax included) into net and tax at the line's ORIGINAL rate (`computeLine` in
+ * tax-inclusive arithmetic, whatever the invoice's price mode), clamped so neither part exceeds what is left of the
+ * line. The caller guarantees `amountMinor` ≤ the line's remaining total.
+ */
+function splitCredit(line: RefundableLineInput, left: RefundableLine, amountMinor: number, currency: CurrencyCode): { netMinor: number; taxMinor: number } {
+  if (amountMinor <= 0) return { netMinor: 0, taxMinor: 0 };
+  const split = computeLine({ quantity: 1, unitPriceMinor: amountMinor, taxClass: line.taxClass, rateMilliPct: line.rateMilliPct }, { pricesIncludeTax: true, currency });
+  let tax = Math.min(split.taxMinor, left.taxRemainingMinor, amountMinor);
+  let net = amountMinor - tax;
+  if (net > left.netRemainingMinor) {
+    net = left.netRemainingMinor;
+    tax = amountMinor - net;
+  }
+  return { netMinor: net, taxMinor: tax };
+}
+
+/**
  * RF1.3 (E16): the credit for one invoice line.
- * - Quantity refund: the line's own net and tax are split over its units by largest remainder (in the currency's
- *   rounding unit), and the units after those already refunded are taken, so refunding every unit returns exactly the
- *   line's net, tax and total. Clamped to what earlier (amount) refunds left.
+ * - Quantity refund (QA S5 BUG-02): the line's TOTAL is split over its units by largest remainder (in the currency's
+ *   rounding unit) and the units after those already refunded are taken, so 1 of 3 × £9.99 credits £9.99. Net and tax
+ *   are then derived at the original rate (as for an amount refund). The refund that takes the last remaining units
+ *   takes exactly what is left of the line's net, tax and total, so refunding every unit returns the line exactly.
+ *   Clamped to what earlier (amount) refunds left.
  * - Amount refund (`amountMinor` = the money credited, tax included): split into net and tax at the line's ORIGINAL
- *   rate with `computeLine` in tax-inclusive arithmetic (whatever the invoice's price mode, the amount is what goes
- *   back), clamped so neither part exceeds what is left. `quantity` is 0.
+ *   rate, clamped so neither part exceeds what is left. `quantity` is 0.
  * A 0-value line (included part) refunds 0 (restock only).
  */
 export function refundLineAmounts(line: RefundableLineInput, earlier: readonly RefundedSoFar[], req: RefundLineRequest, currency: CurrencyCode): RefundLineResult {
@@ -497,21 +515,21 @@ export function refundLineAmounts(line: RefundableLineInput, earlier: readonly R
   if (req.quantity !== undefined) {
     if (!Number.isInteger(req.quantity) || req.quantity < 1) return { ok: false, code: 'VALIDATION_FAILED' };
     if (req.quantity > left.quantityRemaining) return { ok: false, code: 'REFUND_EXCEEDS' };
-    const net = Math.min(unitSlice(line.netMinor, line.quantity, left.quantityRefunded, req.quantity, unit), left.netRemainingMinor);
-    const tax = Math.min(unitSlice(line.taxMinor, line.quantity, left.quantityRefunded, req.quantity, unit), left.taxRemainingMinor);
-    return { ok: true, quantity: req.quantity, netMinor: net, taxMinor: tax, totalMinor: net + tax };
+    if (req.quantity === left.quantityRemaining) {
+      // The last units: whatever is left (net + tax = total for every stored refund line).
+      const tax = Math.min(left.taxRemainingMinor, left.totalRemainingMinor);
+      const net = Math.min(left.netRemainingMinor, left.totalRemainingMinor - tax);
+      return { ok: true, quantity: req.quantity, netMinor: net, taxMinor: tax, totalMinor: net + tax };
+    }
+    const total = Math.min(unitSlice(line.totalMinor, line.quantity, left.quantityRefunded, req.quantity, unit), left.totalRemainingMinor);
+    const { netMinor, taxMinor } = splitCredit(line, left, total, currency);
+    return { ok: true, quantity: req.quantity, netMinor, taxMinor, totalMinor: total };
   }
   const amount = req.amountMinor;
   if (!Number.isSafeInteger(amount) || amount < 1 || amount % unit !== 0) return { ok: false, code: 'VALIDATION_FAILED' };
   if (amount > left.totalRemainingMinor) return { ok: false, code: 'REFUND_EXCEEDS' };
-  const split = computeLine({ quantity: 1, unitPriceMinor: amount, taxClass: line.taxClass, rateMilliPct: line.rateMilliPct }, { pricesIncludeTax: true, currency });
-  let tax = Math.min(split.taxMinor, left.taxRemainingMinor);
-  let net = amount - tax;
-  if (net > left.netRemainingMinor) {
-    net = left.netRemainingMinor;
-    tax = amount - net;
-  }
-  return { ok: true, quantity: 0, netMinor: net, taxMinor: tax, totalMinor: amount };
+  const { netMinor, taxMinor } = splitCredit(line, left, amount, currency);
+  return { ok: true, quantity: 0, netMinor, taxMinor, totalMinor: amount };
 }
 
 /** A payment row of the invoice for the refund tender proposal. */

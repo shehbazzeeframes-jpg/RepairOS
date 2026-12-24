@@ -9,7 +9,7 @@ import { SalesFrame } from '@/components/sales/SalesFrame';
 export default function Page() {
   const { id } = useParams<{ id: string }>();
   return (
-    <SalesFrame tab="invoices">
+    <SalesFrame tab="invoices" isDetailPage>
       <Suspense>
         <InvoiceDetailPage id={id} />
       </Suspense>

@@ -8,7 +8,7 @@ import { SalesFrame } from '@/components/sales/SalesFrame';
 export default function Page() {
   const { id } = useParams<{ id: string }>();
   return (
-    <SalesFrame tab="register">
+    <SalesFrame tab="register" isDetailPage>
       <SessionPage id={id} />
     </SalesFrame>
   );

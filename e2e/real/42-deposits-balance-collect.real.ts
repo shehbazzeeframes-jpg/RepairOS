@@ -161,6 +161,10 @@ test('COL-01 collect guard: FD BALANCE_DUE; zero-total collects with no invoice;
   expect((await deposit(s, s.fd.ctx, covered.id, cashTender(5000))).status).toBe(201);
   const cov = await setStatus(s.fd.ctx, covered.id, s.statuses.Collected.id);
   expect(cov.body.code).toBe('BALANCE_DUE');
+  // QA S5 O2 (fixed on fix/s5-qa): the copy says the deposits cover it, not "has $0.00 to pay".
+  expect(cov.body).toMatchObject({ details: { balanceDueMinor: 0, coveredByDeposits: true } });
+  expect(cov.body.message).toMatch(/is fully covered by deposits\. Check out to issue the invoice\./);
+  expect(cov.body.message).not.toMatch(/0\.00/);
 });
 
 test('CAN-01 cancel with deposits: TICKET_HAS_DEPOSIT, FD refunds to the original tenders inside Cancel, other method needs pos.refund', async () => {
@@ -206,9 +210,8 @@ test('CAN-01 cancel with deposits: TICKET_HAS_DEPOSIT, FD refunds to the origina
 });
 
 test('CAN-01b FD cancel with a cash + card deposit cannot give the card part back as cash (E24)', async () => {
-  // BUG-01: the method check in refundDepositInTx only asks "was any deposit taken by this method?", not "how much
-  // per method", so front desk can pay a card deposit out of the drawer as cash once any cash deposit exists.
-  test.fail(true, 'BUG-01 deposit refund on Cancel lets front desk switch card deposits to cash');
+  // Regression for QA S5 BUG-01 (fixed on fix/s5-qa): refundDepositInTx caps each give-back method at the net deposit
+  // taken by that method for users without pos.refund.
   const s = await shop5('GB', 'CancelMix');
   const t = await ticketWith(s, [{ description: 'Water damage', priceMinor: 15000 }], { ready: false });
   expect((await deposit(s, s.fd.ctx, t.id, cashTender(3000))).status).toBe(201);

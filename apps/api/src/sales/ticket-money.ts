@@ -7,7 +7,7 @@
  * - Cancel with an active invoice → 409 TICKET_INVOICED; with deposits → 409 TICKET_HAS_DEPOSIT unless
  *   `depositRefund` gives them back in the same transaction.
  */
-import { type CancelDepositRefundInput, type CollectUnpaidInput, type CurrencyCode, formatTicketNumber, hasPermission } from '@repairos/contracts';
+import { BALANCE_DUE_COVERED_MESSAGE, type CancelDepositRefundInput, type CollectUnpaidInput, type CurrencyCode, formatTicketNumber, hasPermission } from '@repairos/contracts';
 import type { ScopedTx, Ticket } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
@@ -71,7 +71,8 @@ export async function collectMoneyGuard(
   }
   const due = Math.max(0, total - deposits);
   // Deposits that cover the whole price still need the invoice: check out (the excess goes back there).
-  if (!u || due === 0) throw apiError('BALANCE_DUE', { ticket: label, amount: fmtMoney(due, money) }, undefined, { balanceDueMinor: due });
+  if (due === 0) throw apiError('BALANCE_DUE', { ticket: label }, BALANCE_DUE_COVERED_MESSAGE, { balanceDueMinor: 0, coveredByDeposits: true });
+  if (!u) throw apiError('BALANCE_DUE', { ticket: label, amount: fmtMoney(due, money) }, undefined, { balanceDueMinor: due });
   allowUnpaid();
   if (!session) throw apiError('REGISTER_SESSION_REQUIRED');
   const settings = await salesSettings(tx);

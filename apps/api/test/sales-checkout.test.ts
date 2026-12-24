@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditOf } from './fixtures';
 import { createTestApp } from './helpers';
 import { checkInNew } from './s2';
-import { createPart, items, type ShopTeam, shopTeam } from './s3a';
+import { addItem, createPart, items, type ShopTeam, shopTeam } from './s3a';
 import { key, openSession, preview, sell, setStatus, ticketWithLine } from './s5';
 
 let app: NestExpressApplication;
@@ -257,6 +257,65 @@ describe('checkout (CO3–CO5, PY1, SA1)', () => {
   });
 });
 
+describe('product warranty days (WA1.1, E35, QA BUG-03)', () => {
+  it('stores, returns and updates a product’s own warrantyDays; the invoice line snapshots it', async () => {
+    const p0 = await product(5, { warrantyDays: 30 });
+    expect(p0).toMatchObject({ warrantyDays: 30 });
+    expect((await adminDb.product.findFirst({ where: { id: p0.id } }))!.warrantyDays).toBe(30);
+    const got = (await team.owner.agent.get(`/api/products/${p0.id}`).expect(200)).body;
+    expect(got.warrantyDays).toBe(30);
+    const patched = await team.owner.agent.patch(`/api/products/${p0.id}`).send({ version: got.version, warrantyDays: 45 });
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    expect(patched.body.warrantyDays).toBe(45);
+    const sale = await sell(team.owner.agent, session, { lines: [{ kind: 'PRODUCT', productId: p0.id, quantity: 1 }] }, { expect: 201 });
+    expect(sale.body.invoice.lines[0]).toMatchObject({ warrantyDays: 45, warrantyEndsOn: expect.any(String) });
+    // An untouched PATCH keeps it; null goes back to the shop default.
+    const keep = await team.owner.agent.patch(`/api/products/${p0.id}`).send({ version: patched.body.version, name: `${p0.name} v2` }).expect(200);
+    expect(keep.body.warrantyDays).toBe(45);
+    const cleared = await team.owner.agent.patch(`/api/products/${p0.id}`).send({ version: keep.body.version, warrantyDays: null }).expect(200);
+    expect(cleared.body.warrantyDays).toBeNull();
+    // No product warranty → null in the DTO.
+    expect(((await product(1)) as { warrantyDays?: number | null }).warrantyDays).toBeNull();
+  });
+});
+
+describe('custom ticket line warranty (WA1.2, QA S5 O4)', () => {
+  it('a custom line takes an optional warranty on add and edit; the invoice line snapshots it', async () => {
+    const t = await checkInNew(team.owner.agent);
+    const added = await addItem(team.owner.agent, t.id, {
+      item: { kind: 'CUSTOM', description: 'Board repair', unitPrice: gbp(6000), taxClass: 'SERVICES', warrantyDays: 60 },
+      quantity: 1,
+    });
+    const line = added.items.find((i) => i.description === 'Board repair')!;
+    expect(line.warrantyDays).toBe(60);
+    // A custom line without one has none.
+    const plain = await addItem(team.owner.agent, t.id, { item: { kind: 'CUSTOM', description: 'Clean', unitPrice: gbp(1000), taxClass: 'SERVICES' }, quantity: 1 });
+    const clean = plain.items.find((i) => i.description === 'Clean')!;
+    expect(clean.warrantyDays).toBeNull();
+    // Edit: 60 → 45 (front desk can: tickets.edit), timeline item_changed lists the field.
+    const edited = await team.frontDesk.agent.patch(`/api/tickets/${t.id}/items/${line.id}`).send({ itemsVersion: plain.itemsVersion, warrantyDays: 45 });
+    expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+    expect(edited.body.items.find((i: { id: string }) => i.id === line.id).warrantyDays).toBe(45);
+    const ev = await adminDb.ticketEvent.findFirst({ where: { ticketId: t.id, type: 'item_changed' }, orderBy: { createdAt: 'desc' } });
+    expect((ev!.data as { changes: { field: string }[] }).changes.map((c) => c.field)).toContain('warrantyDays');
+    // Out of range → 400.
+    expect((await team.owner.agent.patch(`/api/tickets/${t.id}/items/${line.id}`).send({ itemsVersion: edited.body.itemsVersion, warrantyDays: 731 })).status).toBe(400);
+    await setStatus(team.owner.agent, t.id, 'Ready for pickup');
+    const sale = await sell(team.owner.agent, session, { ticketIds: [t.id] }, { expect: 201 });
+    const inv = sale.body.invoice.lines;
+    expect(inv.find((l) => l.description === 'Board repair')).toMatchObject({ warrantyDays: 45, warrantyEndsOn: expect.any(String) });
+    expect(inv.find((l) => l.description === 'Clean')).toMatchObject({ warrantyDays: null, warrantyEndsOn: null });
+  });
+
+  it('only custom lines take warrantyDays on edit', async () => {
+    const svcTicket = await checkInNew(team.owner.agent);
+    const part = await product(2);
+    const r = await addItem(team.owner.agent, svcTicket.id, { item: { kind: 'PART', productId: part.id }, quantity: 1 });
+    const res = await team.owner.agent.patch(`/api/tickets/${svcTicket.id}/items/${r.items[0]!.id}`).send({ itemsVersion: r.itemsVersion, warrantyDays: 30 });
+    expect(res.status).toBe(400);
+  });
+});
+
 describe('deposits (PY4) and Cancel (E24, E28)', () => {
   it('takes a deposit (≤ quote), applies it at checkout and gives an excess back', async () => {
     const t = await gbTicket(5000, { ready: false });
@@ -304,6 +363,46 @@ describe('deposits (PY4) and Cancel (E24, E28)', () => {
     expect((await auditOf(adminDb, team.owner.shopId, 'deposit.refunded')).length).toBeGreaterThan(0);
   });
 
+  it('Cancel with a cash + card deposit: front desk gives back per method up to what each took (E24, QA BUG-01)', async () => {
+    const t = await gbTicket(8000, { ready: false });
+    for (const tender of [
+      { method: 'CASH', amountMinor: 3000, tenderedMinor: 3000 },
+      { method: 'CARD', amountMinor: 2000, cardLast4: '2222' },
+    ]) {
+      await team.frontDesk.agent.post(`/api/tickets/${t.id}/deposits`).set('Idempotency-Key', key()).send({ sessionId: session, tender }).expect(201);
+    }
+    const body = { reason: 'CUSTOMER_DECLINED', returnedConfirmed: true };
+    const cancel = (agent: typeof team.frontDesk.agent, tenders: unknown[]) =>
+      agent.post(`/api/tickets/${t.id}/cancel`).set('Idempotency-Key', key()).send({ ...body, depositRefund: { sessionId: session, tenders } });
+    // All £50 as cash: the card £20 would leave the drawer as cash → 403 for front desk.
+    expect((await cancel(team.frontDesk.agent, [{ method: 'CASH', amountMinor: 5000 }])).status).toBe(403);
+    // Split but tilted to cash (£40 cash + £10 card) is still over the cash taken → 403.
+    expect((await cancel(team.frontDesk.agent, [{ method: 'CASH', amountMinor: 4000 }, { method: 'CARD', amountMinor: 1000, cardLast4: '2222' }])).status).toBe(403);
+    // Two cash rows that together exceed the cash deposit → 403.
+    expect((await cancel(team.frontDesk.agent, [{ method: 'CASH', amountMinor: 2500 }, { method: 'CASH', amountMinor: 2500 }])).status).toBe(403);
+    const before = await adminDb.payment.count({ where: { ticketId: t.id } });
+    expect(before).toBe(2);
+    // The original tenders are fine.
+    const ok = await cancel(team.frontDesk.agent, [{ method: 'CASH', amountMinor: 3000 }, { method: 'CARD', amountMinor: 2000, cardLast4: '2222' }]);
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body).toMatchObject({ payment: { depositNetMinor: 0 } });
+  });
+
+  it('Cancel with a cash + card deposit: a manager (pos.refund) may give it all back as cash', async () => {
+    const t = await gbTicket(8000, { ready: false });
+    for (const tender of [
+      { method: 'CASH', amountMinor: 3000, tenderedMinor: 3000 },
+      { method: 'CARD', amountMinor: 2000, cardLast4: '2222' },
+    ]) {
+      await team.frontDesk.agent.post(`/api/tickets/${t.id}/deposits`).set('Idempotency-Key', key()).send({ sessionId: session, tender }).expect(201);
+    }
+    const ok = await team.manager.agent
+      .post(`/api/tickets/${t.id}/cancel`)
+      .set('Idempotency-Key', key())
+      .send({ reason: 'CUSTOMER_DECLINED', returnedConfirmed: true, depositRefund: { sessionId: session, tenders: [{ method: 'CASH', amountMinor: 5000 }] } });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+  });
+
   it('a manager refunds part of a deposit (pos.refund); front desk cannot', async () => {
     const t = await gbTicket(5000, { ready: false });
     await team.frontDesk.agent
@@ -342,6 +441,21 @@ describe('Collect guard (E25, E26)', () => {
     const free = await checkInNew(team.owner.agent);
     await setStatus(team.owner.agent, free.id, 'Ready for pickup');
     expect((await setStatus(team.owner.agent, free.id, 'Collected')).status).toBe(200);
+  });
+
+  it('deposits covering the whole price: BALANCE_DUE says so (not "has £0.00 to pay"), even with pos.allow_unpaid', async () => {
+    const t = await gbTicket(5000);
+    await team.frontDesk.agent
+      .post(`/api/tickets/${t.id}/deposits`)
+      .set('Idempotency-Key', key())
+      .send({ sessionId: session, tender: { method: 'CASH', amountMinor: 5000, tenderedMinor: 5000 } })
+      .expect(201);
+    const blocked = await setStatus(team.owner.agent, t.id, 'Collected');
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({ code: 'BALANCE_DUE', details: { balanceDueMinor: 0, coveredByDeposits: true } });
+    expect(blocked.body.message).toMatch(/^T-\d+ is fully covered by deposits\. Check out to issue the invoice\.$/);
+    const unpaid = await setStatus(team.owner.agent, t.id, 'Collected', { unpaid: { reason: 'BUSINESS_ACCOUNT', sessionId: session } }, key());
+    expect(unpaid.body).toMatchObject({ code: 'BALANCE_DUE', details: { coveredByDeposits: true } });
   });
 });
 

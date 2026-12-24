@@ -178,7 +178,7 @@ export async function addLines(
     productNames.set(p.id, p.name);
   } else {
     if (src.unitPrice.currency !== ticket.currency) throw validationFailed([{ path: ['item', 'unitPrice', 'currency'], message: `Use ${ticket.currency}` }]);
-    main = { kind: 'CUSTOM', serviceId: null, productId: null, description: src.description, list: null, unit: src.unitPrice.amountMinor, taxClass: src.taxClass, rateId: null, warrantyDays: null };
+    main = { kind: 'CUSTOM', serviceId: null, productId: null, description: src.description, list: null, unit: src.unitPrice.amountMinor, taxClass: src.taxClass, rateId: null, warrantyDays: src.warrantyDays || null };
   }
   if (state.count + 1 + children.length > MAX_TICKET_LINES) throw apiError('ITEM_LIMIT_REACHED');
 
@@ -205,7 +205,8 @@ export async function addLines(
     taxClass: main.taxClass,
     taxRateId: rate.taxRateId,
     taxRateName: rate.taxRateName,
-    warrantyDays: main.kind === 'SERVICE' ? main.warrantyDays : null,
+    // Services snapshot theirs; custom lines carry the optional editor value (WA1.2); parts take the product's later.
+    warrantyDays: main.kind === 'PART' ? null : main.warrantyDays,
     // Sprint 4: tracked parts are deducted at once (C3); every product line snapshots the average cost (TP4.1).
     stockState: mainStock.tracked ? 'CONSUMED' : 'NOT_TRACKED',
     stockedQuantity: mainStock.tracked ? input.quantity : 0,

@@ -21,7 +21,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useHotkeys } from '@astryxdesign/core/hooks';
 import { CheckCircleIcon } from '@heroicons/react/24/outline';
-import { REFUND_REASON_LABELS, type RefundDetail, type RefundReason } from '@repairos/contracts';
+import { REFUND_REASON_LABELS, type RefundableResponse, type RefundDetail, type RefundReason } from '@repairos/contracts';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DialogFooter } from '@/components/inventory/fields';
@@ -39,6 +39,16 @@ import { useSalesRegister } from './SalesFrame';
 import { TenderPanel } from './TenderPanel';
 
 type Step_ = 'items' | 'money' | 'done';
+
+/**
+ * The credit for refunding `n` units of a line: the API's own figure (`quantityCreditsMinor`, computed with the same
+ * helper as the refund, QA S5 BUG-02), else a proportional estimate of what is left.
+ */
+function qtyCredit(l: RefundableResponse['lines'][number], n: number): number {
+  if (n <= 0 || !l.remainingQty) return 0;
+  const exact = l.quantityCreditsMinor?.[Math.min(n, l.remainingQty) - 1];
+  return exact ?? Math.round((l.remainingAmountMinor * n) / l.remainingQty);
+}
 
 export function RefundWizard({ invoiceId, onClose }: { invoiceId: string; onClose: () => void }) {
   const { shop } = useSession();
@@ -68,7 +78,7 @@ export function RefundWizard({ invoiceId, onClose }: { invoiceId: string; onClos
     ? 0
     : mode === 'amount'
       ? amountMinor
-      : data.lines.reduce((s, l) => s + (l.remainingQty ? Math.round((l.remainingAmountMinor * (qty[l.invoiceLineId] ?? 0)) / l.remainingQty) : 0), 0);
+      : data.lines.reduce((s, l) => s + qtyCredit(l, qty[l.invoiceLineId] ?? 0), 0);
   const balanceReduced = Math.min(credit, data?.balanceDueMinor ?? 0);
   const payOut = Math.max(0, credit - balanceReduced);
   const restockCount = data && mode === 'items' ? data.lines.reduce((n, l) => n + (l.isTracked && restockOf(l.invoiceLineId) ? (qty[l.invoiceLineId] ?? 0) : 0), 0) : 0;
@@ -211,7 +221,7 @@ export function RefundWizard({ invoiceId, onClose }: { invoiceId: string; onClos
                     key: 'refund',
                     header: 'Refund',
                     width: pixel(112),
-                    renderCell: (l) => <Text hasTabularNumbers>{money(l.remainingQty ? Math.round((l.remainingAmountMinor * (qty[l.invoiceLineId] ?? 0)) / l.remainingQty) : 0)}</Text>,
+                    renderCell: (l) => <Text hasTabularNumbers>{money(qtyCredit(l, qty[l.invoiceLineId] ?? 0))}</Text>,
                   },
                 ]}
               />

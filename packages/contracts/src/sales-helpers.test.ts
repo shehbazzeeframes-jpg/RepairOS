@@ -256,14 +256,53 @@ describe('voidCheck (E18, E19)', () => {
 
 describe('refunds (E16, E20)', () => {
   const line: RefundableLineInput = { id: 'l1', quantity: 3, netMinor: 1000, taxMinor: 200, totalMinor: 1200, taxClass: 'GOODS', rateMilliPct: 20_000 };
-  it('quantity refunds take units by largest remainder and add back to the line exactly', () => {
+  it('quantity refunds take units of the line total by largest remainder and add back to the line exactly', () => {
     const first = refundLineAmounts(line, [], { quantity: 1 }, 'GBP');
-    expect(first).toEqual({ ok: true, quantity: 1, netMinor: 334, taxMinor: 67, totalMinor: 401 });
+    // £12.00 / 3 = £4.00; VAT at 20 % inclusive: net 3.33, tax 0.67.
+    expect(first).toEqual({ ok: true, quantity: 1, netMinor: 333, taxMinor: 67, totalMinor: 400 });
     const second = refundLineAmounts(line, [first as never], { quantity: 2 }, 'GBP');
-    expect(second).toEqual({ ok: true, quantity: 2, netMinor: 666, taxMinor: 133, totalMinor: 799 });
+    // The last units take exactly what is left.
+    expect(second).toEqual({ ok: true, quantity: 2, netMinor: 667, taxMinor: 133, totalMinor: 800 });
     const all = refundLineAmounts(line, [], { quantity: 3 }, 'GBP');
     expect(all).toMatchObject({ netMinor: 1000, taxMinor: 200, totalMinor: 1200 });
     expect(refundLineAmounts(line, [first as never, second as never], { quantity: 1 }, 'GBP')).toEqual({ ok: false, code: 'REFUND_EXCEEDS' });
+  });
+  it('QA S5 BUG-02: 1 of 3 × £9.99 credits £9.99, never £10.00; every split sums back to the line', () => {
+    // Sold 3 × £9.99 = £29.97 inclusive VAT: net 24.98, VAT 4.99.
+    const cable: RefundableLineInput = { id: 'c', quantity: 3, netMinor: 2498, taxMinor: 499, totalMinor: 2997, taxClass: 'GOODS', rateMilliPct: 20_000 };
+    const one = refundLineAmounts(cable, [], { quantity: 1 }, 'GBP');
+    expect(one).toEqual({ ok: true, quantity: 1, netMinor: 833, taxMinor: 166, totalMinor: 999 });
+    const toRow = (r: ReturnType<typeof refundLineAmounts>) => {
+      if (!r.ok) throw new Error('refund failed');
+      return { quantity: r.quantity, netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor };
+    };
+    // One at a time: 9.99 × 3, the last one takes the tax remainder.
+    const rows = [toRow(one)];
+    rows.push(toRow(refundLineAmounts(cable, rows, { quantity: 1 }, 'GBP')));
+    rows.push(toRow(refundLineAmounts(cable, rows, { quantity: 1 }, 'GBP')));
+    expect(rows.map((r) => r.totalMinor)).toEqual([999, 999, 999]);
+    expect(rows.reduce((s, r) => s + r.netMinor, 0)).toBe(2498);
+    expect(rows.reduce((s, r) => s + r.taxMinor, 0)).toBe(499);
+    for (const r of rows) expect(r.netMinor + r.taxMinor).toBe(r.totalMinor);
+    // A total that doesn't divide: 3 × 3.33 = 10.00 after a discount → 3.34, 3.33, 3.33.
+    const odd: RefundableLineInput = { id: 'o', quantity: 3, netMinor: 833, taxMinor: 167, totalMinor: 1000, taxClass: 'GOODS', rateMilliPct: 20_000 };
+    const a = toRow(refundLineAmounts(odd, [], { quantity: 1 }, 'GBP'));
+    const b = toRow(refundLineAmounts(odd, [a], { quantity: 1 }, 'GBP'));
+    const c = toRow(refundLineAmounts(odd, [a, b], { quantity: 1 }, 'GBP'));
+    expect([a, b, c].map((r) => r.totalMinor)).toEqual([334, 333, 333]);
+    expect([a, b, c].reduce((s, r) => s + r.taxMinor, 0)).toBe(167);
+    // US exclusive tax (8.875 %): the credit carries the tax in proportion; the last refund takes the remainder.
+    const us: RefundableLineInput = { id: 'u', quantity: 3, netMinor: 2997, taxMinor: 266, totalMinor: 3263, taxClass: 'GOODS', rateMilliPct: 8_875 };
+    const u1 = toRow(refundLineAmounts(us, [], { quantity: 1 }, 'USD'));
+    expect(u1.totalMinor).toBe(1088);
+    const u2 = toRow(refundLineAmounts(us, [u1], { quantity: 2 }, 'USD'));
+    expect(u1.netMinor + u2.netMinor).toBe(2997);
+    expect(u1.taxMinor + u2.taxMinor).toBe(266);
+    // After an amount refund, a quantity refund of the rest is clamped to what is left.
+    const amt = toRow(refundLineAmounts(cable, [], { amountMinor: 500 }, 'GBP'));
+    const rest = toRow(refundLineAmounts(cable, [amt], { quantity: 3 }, 'GBP'));
+    expect(amt.totalMinor + rest.totalMinor).toBe(2997);
+    expect(amt.taxMinor + rest.taxMinor).toBe(499);
   });
   it('PKR proportional splits stay whole rupees and sum back', () => {
     const pk: RefundableLineInput = { id: 'p', quantity: 3, netMinor: 100_000, taxMinor: 18_000, totalMinor: 118_000, taxClass: 'GOODS', rateMilliPct: 18_000 };
@@ -272,8 +311,11 @@ describe('refunds (E16, E20)', () => {
       if (!r.ok) throw new Error('refund failed');
       return [...acc, { q: r.quantity, netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor }];
     }, []);
-    for (const p of parts) for (const v of [p.netMinor, p.taxMinor]) expect(v % 100).toBe(0);
+    for (const p of parts) for (const v of [p.netMinor, p.taxMinor, p.totalMinor]) expect(v % 100).toBe(0);
     expect(parts.reduce((s, p) => s + p.totalMinor, 0)).toBe(118_000);
+    // Rs 1,180 / 3 → Rs 394, 393, 393 (the line total in proportion, whole rupees).
+    expect(parts.map((p) => p.totalMinor)).toEqual([39_400, 39_300, 39_300]);
+    expect(parts.reduce((s, p) => s + p.taxMinor, 0)).toBe(18_000);
   });
   it('amount refunds split at the original rate (tax included) and are capped', () => {
     const repair: RefundableLineInput = { id: 'r', quantity: 1, netMinor: 10_750, taxMinor: 2_150, totalMinor: 12_900, taxClass: 'SERVICES', rateMilliPct: 20_000 };

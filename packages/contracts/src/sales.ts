@@ -1009,6 +1009,11 @@ export const RefundableResponse = z.object({
       remainingQty: z.number().int(),
       totalMinor: z.number().int(),
       remainingAmountMinor: z.number().int(),
+      /**
+       * QA S5 BUG-02: the credit (tax included) for refunding k = 1…`remainingQty` units now, from
+       * `refundLineAmounts` (the same helper the refund uses), so the wizard shows exactly what will be credited.
+       */
+      quantityCreditsMinor: z.array(z.number().int()).optional(),
       taxRateName: z.string().nullable(),
       rateMilliPct: z.number().int(),
       isTracked: z.boolean(),

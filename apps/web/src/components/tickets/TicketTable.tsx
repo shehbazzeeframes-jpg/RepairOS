@@ -162,7 +162,8 @@ export function TicketTable({
           {
             key: 'payment',
             header: 'Payment',
-            width: flex(120),
+            // Fits "Deposit $40.00" / "To pay $129.00" with its icon at 1440 (QA S5 BUG-05); badges never wrap.
+            width: flex(156),
             renderCell: (t: TicketListItem) =>
               t.payment ? <PaymentStateBadge state={t.payment.state} depositMinor={t.payment.depositMinor} balanceDueMinor={t.payment.balanceDueMinor} emptyText="—" /> : <Text color="secondary">—</Text>,
           },

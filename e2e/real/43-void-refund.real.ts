@@ -163,9 +163,7 @@ test('REF-01 refund by quantity with and without restock; proportional amounts a
 });
 
 test('REF-01b refunding 1 of 3 × £9.99 credits £9.99 (the line total in proportion), not £10.00', async () => {
-  // BUG-02: refundLineAmounts slices net and tax separately with largest remainder (packages/contracts/src/
-  // sales-helpers.ts:500-502), so both round up on the first unit: net 8.33 + VAT 1.67 = £10.00 for a £9.99 item.
-  test.fail(true, 'BUG-02 partial quantity refund total is not the proportional line total');
+  // Regression for QA S5 BUG-02 (fixed on fix/s5-qa): refundLineAmounts slices the line total, then derives tax.
   const s = await shop5('GB', 'RefUnit');
   const p = await item(s.owner.ctx, 'GBP', uniq('UK cable'), 999, 10);
   const sale = await sellOk(s.fd.ctx, s.sessionId, { lines: [pl(p.id, 3)] }, [{ method: 'CARD', amountMinor: 2997, cardLast4: '4242' }]);

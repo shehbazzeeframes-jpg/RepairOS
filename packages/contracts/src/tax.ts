@@ -150,5 +150,16 @@ export const TAX_RATE_ARCHIVE_PATHS = {
 export const UpdateTaxSettingsInput = z.object({ pricesIncludeTax: z.boolean() }).strict();
 export type UpdateTaxSettingsInput = z.infer<typeof UpdateTaxSettingsInput>;
 
-export const TaxSettings = z.object({ pricesIncludeTax: z.boolean() });
+export const TaxSettings = z.object({
+  pricesIncludeTax: z.boolean(),
+  /**
+   * Sprint 6 (G16, F36 "Tax rates checked"): when the owner last confirmed or changed the tax setup. Set by
+   * PATCH tax-settings, any tax-rate create/update/archive, and POST `TAX_REVIEWED_PATH` ("These are right").
+   * null for a fresh shop. Optional so older responses still parse.
+   */
+  taxReviewedAt: IsoDateTime.nullable().optional(),
+});
 export type TaxSettings = z.infer<typeof TaxSettings>;
+
+/** POST · `tax.manage` → 200 `TaxSettings`: "These are right" on the Tax page (G16). Allowed while read-only: no. */
+export const TAX_REVIEWED_PATH = '/api/shop/tax-settings/reviewed';

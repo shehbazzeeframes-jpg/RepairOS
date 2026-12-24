@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BillingProviderName, MeBilling, ShopCreation } from './billing';
 import { IsoDateTime } from './common';
 import { CountryCode, CurrencyCode } from './markets';
 import { Permission } from './permissions';
@@ -274,7 +275,14 @@ export const MeResponse = z.object({
    * The deployment the API runs as. `staging` (REPAIROS_ENV=staging): a tester deployment where emails and SMS are
    * not sent; the web app shows a banner. Optional so older responses still parse.
    */
-  deployment: z.object({ staging: z.boolean() }).optional(),
+  deployment: z.object({ staging: z.boolean(), billingProvider: BillingProviderName.optional() }).optional(),
+  /**
+   * Sprint 6 (B6.4, contract ask 1): the active shop's access mode, read-only reason and banner for this user.
+   * Absent without an active shop; optional so older responses still parse.
+   */
+  billing: MeBilling.optional(),
+  /** Sprint 6 (B8, contract ask 2): whether "Create a new shop" will succeed, and why not. */
+  shopCreation: ShopCreation.optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

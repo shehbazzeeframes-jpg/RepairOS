@@ -873,6 +873,8 @@ export type MessageLogQuery = z.infer<typeof MessageLogQuery>;
 export const MessageLogResponse = z.object({
   items: z.array(TicketMessage.extend({ ticket: z.object({ id: z.string(), numberLabel: z.string() }).nullable() })),
   nextCursor: z.string().nullable(),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type MessageLogResponse = z.infer<typeof MessageLogResponse>;
 

@@ -971,6 +971,8 @@ export const InvoiceListResponse = z.object({
   items: z.array(InvoiceListItem),
   nextCursor: z.string().nullable(),
   owedTotalMinor: z.number().int().nullable(),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type InvoiceListResponse = z.infer<typeof InvoiceListResponse>;
 

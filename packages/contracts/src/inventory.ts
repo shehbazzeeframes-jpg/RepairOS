@@ -219,12 +219,14 @@ export const InventoryProductListQuery = z.object({
   archived: ArchivedFilter.default('active'),
   sort: ProductSort.default('name'),
   deviceId: IdParam.optional(),
+  /** Sprint 6 (screen spec §4.4): `missing` = tracked parts/accessories without an average or last cost. */
+  cost: z.enum(['missing']).optional(),
   cursor: CursorQuery,
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type InventoryProductListQuery = z.infer<typeof InventoryProductListQuery>;
 
-export const InventoryProductListResponse = z.object({ items: z.array(InventoryProductRow), nextCursor: z.string().nullable() });
+export const InventoryProductListResponse = z.object({ items: z.array(InventoryProductRow), nextCursor: z.string().nullable(), hasAny: z.boolean().optional() });
 export type InventoryProductListResponse = z.infer<typeof InventoryProductListResponse>;
 
 const productWriteFields = {
@@ -521,7 +523,7 @@ export const StockMovementListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type StockMovementListQuery = z.infer<typeof StockMovementListQuery>;
-export const StockMovementListResponse = z.object({ items: z.array(StockMovement), nextCursor: z.string().nullable() });
+export const StockMovementListResponse = z.object({ items: z.array(StockMovement), nextCursor: z.string().nullable(), hasAny: z.boolean().optional() });
 export type StockMovementListResponse = z.infer<typeof StockMovementListResponse>;
 
 export const STOCK_MOVEMENT_CSV_COLUMNS = ['date', 'product', 'sku', 'kind', 'quantity', 'on_hand_after', 'reference', 'user', 'reason', 'note'] as const;

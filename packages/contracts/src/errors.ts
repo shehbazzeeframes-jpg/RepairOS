@@ -158,6 +158,19 @@ export const ApiErrorCode = z.enum([
   'TICKET_HAS_DEPOSIT',
   'EMAIL_REQUIRED',
   'WARRANTY_LINE_NOT_COVERED',
+  // Sprint 6: reports, billing (story Part A/B; copy from docs/screens/sprint6.md §18)
+  'SHOP_READ_ONLY',
+  'SUBSCRIPTION_EXISTS',
+  'SUBSCRIPTION_REQUIRED',
+  'PLAN_CHANGE_NOT_ALLOWED',
+  'SEATS_IN_USE',
+  'SMS_BUNDLE_UNAVAILABLE',
+  'BILLING_NOT_CONFIGURED',
+  'BILLING_PROVIDER_ERROR',
+  'REPORT_RANGE_TOO_LONG',
+  'INVALID_DATE_RANGE',
+  'REPORT_NOT_FOUND',
+  'REPORT_TIMEOUT',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
@@ -298,6 +311,18 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   TICKET_HAS_DEPOSIT: 409,
   EMAIL_REQUIRED: 400,
   WARRANTY_LINE_NOT_COVERED: 409,
+  SHOP_READ_ONLY: 402,
+  SUBSCRIPTION_EXISTS: 409,
+  SUBSCRIPTION_REQUIRED: 409,
+  PLAN_CHANGE_NOT_ALLOWED: 409,
+  SEATS_IN_USE: 409,
+  SMS_BUNDLE_UNAVAILABLE: 409,
+  BILLING_NOT_CONFIGURED: 503,
+  BILLING_PROVIDER_ERROR: 502,
+  REPORT_RANGE_TOO_LONG: 400,
+  INVALID_DATE_RANGE: 400,
+  REPORT_NOT_FOUND: 404,
+  REPORT_TIMEOUT: 503,
 };
 
 /** Default user-facing messages (the API may substitute {placeholders} with real values). */
@@ -439,6 +464,18 @@ export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   TICKET_HAS_DEPOSIT: 'Decide what happens to the {amount} deposit first.',
   EMAIL_REQUIRED: 'Enter an email address.',
   WARRANTY_LINE_NOT_COVERED: 'Not covered. Ask a manager to add it free.',
+  SHOP_READ_ONLY: "This shop is read-only. The owner can subscribe in Settings → Billing.",
+  SUBSCRIPTION_EXISTS: "This shop already has a subscription.",
+  SUBSCRIPTION_REQUIRED: "Subscribe to buy SMS bundles.",
+  PLAN_CHANGE_NOT_ALLOWED: "To switch back to monthly, contact support.",
+  SEATS_IN_USE: "You have {used} users. Deactivate {n} before removing a seat.",
+  SMS_BUNDLE_UNAVAILABLE: "SMS bundles aren't available in Pakistan yet. WhatsApp messages don't use SMS.",
+  BILLING_NOT_CONFIGURED: "Billing isn't set up on this server yet.",
+  BILLING_PROVIDER_ERROR: "Stripe is not responding. Try again in a minute.",
+  REPORT_RANGE_TOO_LONG: "Pick up to one year.",
+  INVALID_DATE_RANGE: "The end date is before the start date.",
+  REPORT_NOT_FOUND: "This report doesn't exist.",
+  REPORT_TIMEOUT: "This report took too long. Pick a shorter period.",
 };
 
 /** Message for 409 TRANSITION_NOT_ALLOWED when trying to collect an open/waiting ticket (§5.4). */
@@ -459,6 +496,9 @@ export const ApiError = z.object({
    * Sprint 5: `VOID_NOT_ALLOWED { reason }`, `TOTALS_CHANGED { preview }` (a `SalesPreviewResponse`), `TICKET_ALREADY_INVOICED
    * { ticketId, invoiceId, numberDisplay }`, `REGISTER_SESSION_OPEN { sessionId, openedAt, openedByName }`,
    * `PAYMENT_EXCEEDS_BALANCE { balanceDueMinor }`, `BALANCE_DUE { balanceDueMinor }`, `DEPOSIT_EXCEEDS_QUOTE { maxMinor }`.
+   * Sprint 6: `SHOP_READ_ONLY { reason }` (`ShopReadOnlyDetails`), `SEAT_LIMIT_REACHED { limit, canAddSeats, isTrial }`
+   * (`SeatLimitReachedDetails`), `SHOP_LIMIT_REACHED { reason, blockingShop }` (`ShopLimitReachedDetails`),
+   * `SEATS_IN_USE { used, newLimit, mustRemove }`, `EXPORT_TOO_LARGE { limit }`.
    */
   details: z.record(z.unknown()).optional(),
 });

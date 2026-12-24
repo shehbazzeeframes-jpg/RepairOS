@@ -102,7 +102,7 @@ export const SupplierListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type SupplierListQuery = z.infer<typeof SupplierListQuery>;
-export const SupplierListResponse = z.object({ items: z.array(Supplier), nextCursor: z.string().nullable() });
+export const SupplierListResponse = z.object({ items: z.array(Supplier), nextCursor: z.string().nullable(), hasAny: z.boolean().optional() });
 export type SupplierListResponse = z.infer<typeof SupplierListResponse>;
 export const SupplierNamesResponse = z.object({ items: z.array(SupplierRef) });
 export type SupplierNamesResponse = z.infer<typeof SupplierNamesResponse>;
@@ -244,7 +244,7 @@ export const PurchaseOrderListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type PurchaseOrderListQuery = z.infer<typeof PurchaseOrderListQuery>;
-export const PurchaseOrderListResponse = z.object({ items: z.array(PurchaseOrderSummary), nextCursor: z.string().nullable() });
+export const PurchaseOrderListResponse = z.object({ items: z.array(PurchaseOrderSummary), nextCursor: z.string().nullable(), hasAny: z.boolean().optional() });
 export type PurchaseOrderListResponse = z.infer<typeof PurchaseOrderListResponse>;
 
 const PoQty = z.number().int().min(1, 'Use 1 or more').max(MAX_STOCK_QUANTITY, 'Use 99,999 or less');

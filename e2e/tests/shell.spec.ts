@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { ME_WITH_SHOP, SHOP, mockApi } from './support/mock-api';
 
-const NAV = ['Dashboard', 'Tickets', 'Customers', 'POS', 'Inventory', 'Reports', 'Settings'];
+const NAV = ['Dashboard', 'Tickets', 'Customers', 'Sales', 'Inventory', 'Reports', 'Settings'];
 
 test('renders the shell for a user with a shop', async ({ page }) => {
   await mockApi(page, { me: ME_WITH_SHOP });
@@ -30,10 +30,7 @@ test('nav placeholders say which sprint delivers them', async ({ page }) => {
   await mockApi(page, { me: ME_WITH_SHOP });
   await page.goto('/');
   const sideNav = page.getByRole('navigation', { name: 'Main' });
-  const expected: [string, number][] = [
-    ['POS', 5],
-    ['Reports', 6],
-  ];
+  const expected: [string, number][] = [['Reports', 6]];
   for (const [label, sprint] of expected) {
     await sideNav.getByRole('link', { name: label }).click();
     await expect(page.getByRole('heading', { level: 1, name: label })).toBeVisible();

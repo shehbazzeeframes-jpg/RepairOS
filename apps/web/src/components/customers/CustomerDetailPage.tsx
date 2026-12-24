@@ -7,6 +7,7 @@
  * open) live in the More menu.
  */
 
+import { CustomerInvoicesTab, OwesBadge } from '@/components/sales/CustomerInvoices';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -54,6 +55,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { DeviceDialog } from '@/components/devices/DeviceDialog';
+import { DeviceWarranty } from '@/components/sales/WarrantyCard';
 import { LoadError, NoAccess, RowsSkeleton } from '@/components/PageStates';
 import { useCan } from '@/components/RequirePermission';
 import { TicketTable } from '@/components/tickets/TicketTable';
@@ -82,7 +84,7 @@ import {
   type ConsentValue,
 } from './ConsentEditor';
 
-type TabKey = 'tickets' | 'devices' | 'details';
+type TabKey = 'tickets' | 'devices' | 'invoices' | 'details';
 
 const devicePath = (key: 'archive' | 'restore', id: string) =>
   DEVICE_ACTION_PATHS[key].replace(':id', encodeURIComponent(id));
@@ -299,6 +301,7 @@ function EraseDialog({
           <List density="compact" aria-label="Kept">
             <ListItem label="Tickets with numbers, dates, statuses, issues, checklist and estimate" />
             <ListItem label="Device type, brand and model" />
+            <ListItem label="Invoices and credit notes with the billing name and address (kept for tax records)" />
             {pv && pv.otherPhotos > 0 && !deleteAllPhotos ? (
               <ListItem label="Device photos not marked as showing a person" />
             ) : null}
@@ -350,7 +353,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
       ),
   });
   const tab: TabKey =
-    (['tickets', 'devices', 'details'] as const).find((t) => t === sp.get('tab')) ?? 'tickets';
+    (['tickets', 'devices', 'invoices', 'details'] as const).find((t) => t === sp.get('tab')) ?? 'tickets';
   const [dialog, setDialog] = useState<'archive' | 'erase' | 'consent' | null>(null);
   const [deviceDialog, setDeviceDialog] = useState<{ device: Device | null } | null>(null);
   const [archivingDevice, setArchivingDevice] = useState<Device | null>(null);
@@ -461,6 +464,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
             <Heading level={1}>{c.displayName}</Heading>
             {c.kind === 'BUSINESS' ? <Badge label="Business" /> : null}
             {isArchived ? <Badge label="Archived" /> : null}
+            {can('pos.sell') ? <OwesBadge balanceDueMinor={c.balanceDueMinor} /> : null}
           </HStack>
           {c.businessContactName ? (
             <Text color="secondary">Contact: {c.businessContactName}</Text>
@@ -524,8 +528,11 @@ export function CustomerDetailPage({ id }: { id: string }) {
       <TabList value={tab} onChange={setTab} hasDivider aria-label="Customer sections">
         <Tab value="tickets" label="Tickets" endContent={<Badge label={String(c.ticketCount)} />} />
         <Tab value="devices" label="Devices" endContent={<Badge label={String(c.deviceCount)} />} />
+        {can('pos.sell') ? <Tab value="invoices" label="Invoices" /> : null}
         <Tab value="details" label="Details" />
       </TabList>
+
+      {tab === 'invoices' && can('pos.sell') ? <CustomerInvoicesTab customerId={c.id} /> : null}
 
       {tab === 'tickets' ? (
         tickets.isPending ? (
@@ -597,6 +604,12 @@ export function CustomerDetailPage({ id }: { id: string }) {
                   header: 'Passcode on file',
                   width: pixel(132),
                   renderCell: (d) => <Text>{d.passcodeOnFile ? 'Yes' : 'No'}</Text>,
+                },
+                {
+                  key: 'warranty',
+                  header: 'Warranty',
+                  width: proportional(1, { minWidth: 200 }),
+                  renderCell: (d) => <DeviceWarranty deviceId={d.id} />,
                 },
                 {
                   key: 'tickets',

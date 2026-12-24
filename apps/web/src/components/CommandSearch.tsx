@@ -19,6 +19,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { useCan } from './RequirePermission';
 import { onHandText } from '@/lib/stock-display';
+import { formatMoney } from '@/lib/format';
+import { invoiceStatusLabel } from '@/lib/sales-display';
 import { apiFetch } from '@/lib/api';
 import { readRecent } from '@/lib/recent-items';
 import { useSession } from '@/lib/shop-context';
@@ -34,7 +36,7 @@ interface SearchItem {
 export function searchItems(
   q: string,
   r: GlobalSearchResponse,
-  opts: { canTickets: boolean; canCustomers: boolean; canProducts?: boolean },
+  opts: { canTickets: boolean; canCustomers: boolean; canProducts?: boolean; canInvoices?: boolean; locale?: string },
 ): SearchItem[] {
   const items: SearchItem[] = [];
   if (opts.canTickets) {
@@ -49,6 +51,23 @@ export function searchItems(
         },
       });
     }
+  }
+  // Sprint 5 (spec sprint5 §17): Invoices group after Tickets (`pos.sell`); credit notes show a negative total.
+  const invoices = opts.canInvoices ? (r.invoices ?? []).slice(0, 5) : [];
+  for (const i of invoices) {
+    const total = formatMoney(i.kind === 'credit_note' ? -Math.abs(i.totalMinor) : i.totalMinor, { currency: i.currency, locale: opts.locale ?? 'en-US' });
+    items.push({
+      id: `${i.kind}:${i.id}`,
+      label: i.isExactMatch ? `Exact match: ${i.numberDisplay}` : i.numberDisplay,
+      auxiliaryData: {
+        group: 'Invoices',
+        description:
+          i.kind === 'credit_note'
+            ? `credit note · ${total.replace('-', '\u2212')}`
+            : [i.billToName, total, i.status ? invoiceStatusLabel(i.status, i.totalMinor) : null].filter(Boolean).join(' · '),
+        href: i.kind === 'credit_note' ? `/sales/credit-notes/${i.id}` : `/sales/invoices/${i.id}`,
+      },
+    });
   }
   if (opts.canCustomers) {
     for (const c of r.customers) {
@@ -118,6 +137,13 @@ export function searchItems(
       auxiliaryData: { group: 'Tickets', href: `/tickets?view=all&q=${encodeURIComponent(q)}` },
     });
   }
+  if (invoices.length) {
+    items.push({
+      id: `all-invoices:${q}`,
+      label: `See all invoices matching “${q}”`,
+      auxiliaryData: { group: 'Invoices', href: `/sales/invoices?q=${encodeURIComponent(q)}` },
+    });
+  }
   if (products.length) {
     items.push({
       id: `all-products:${q}`,
@@ -142,6 +168,7 @@ export function CommandSearch({
   const canTickets = can('tickets.view');
   const canCustomers = can('customers.view');
   const canProducts = can('inventory.view');
+  const canInvoices = can('pos.sell');
   const canCreate = can('tickets.create');
   const canManage = can('customers.manage');
 
@@ -205,7 +232,7 @@ export function CommandSearch({
             },
           );
           setFailed(false);
-          const items = remember(searchItems(q, r, { canTickets, canCustomers, canProducts }));
+          const items = remember(searchItems(q, r, { canTickets, canCustomers, canProducts, canInvoices, locale: shop.locale }));
           top.current = items[0]?.id ?? null;
           return items;
         } catch {
@@ -214,7 +241,7 @@ export function CommandSearch({
         }
       },
     };
-  }, [me.user.id, shop.id, canTickets, canCustomers, canProducts, canCreate, canManage]);
+  }, [me.user.id, shop.id, shop.locale, canTickets, canCustomers, canProducts, canInvoices, canCreate, canManage]);
 
   // ↵ with nothing highlighted opens the top result (a scanned ticket number or IMEI jumps there).
   useEffect(() => {

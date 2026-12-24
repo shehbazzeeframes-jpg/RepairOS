@@ -15,6 +15,7 @@ import type { ReactNode } from 'react';
 import { DueChip } from '@/components/ui/DueChip';
 import { PhoneText } from '@/components/ui/PhoneText';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { PaymentStateBadge } from '@/components/sales/Badges';
 import { onRowLinkKeyDown } from '@/lib/focus';
 import { useSession } from '@/lib/shop-context';
 import { formatShortDate } from '@/lib/timezone';
@@ -62,6 +63,7 @@ export type TicketColumn =
   | 'device'
   | 'issues'
   | 'status'
+  | 'payment'
   | 'assignee'
   | 'due'
   | 'priority'
@@ -154,6 +156,18 @@ export function TicketTable({
       width: flex(statusColumnMinWidth(rows.map((r) => r.status.name))),
       renderCell: (t: TicketListItem) => <StatusBadge {...t.status} />,
     },
+    // Sprint 5 (§8.7): shown once the API sends `payment` (absent = not invoiced).
+    ...(rows.some((r) => r.payment)
+      ? [
+          {
+            key: 'payment',
+            header: 'Payment',
+            width: flex(120),
+            renderCell: (t: TicketListItem) =>
+              t.payment ? <PaymentStateBadge state={t.payment.state} depositMinor={t.payment.depositMinor} balanceDueMinor={t.payment.balanceDueMinor} emptyText="—" /> : <Text color="secondary">—</Text>,
+          },
+        ]
+      : []),
     {
       key: 'assignee',
       header: 'Assignee',

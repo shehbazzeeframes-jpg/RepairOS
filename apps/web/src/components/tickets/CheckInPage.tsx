@@ -94,6 +94,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { CustomerDuplicatePanel } from '@/components/customers/CustomerDuplicatePanel';
 import { LockFields, lockProblem } from '@/components/devices/LockFields';
 import { PhoneText } from '@/components/ui/PhoneText';
+import { CoveredByCard } from '@/components/sales/WarrantyCard';
 import { RovingGroup } from '@/components/ui/RovingGroup';
 import { ShortcutHint, ShortcutHints } from '@/components/ui/ShortcutHint';
 import { useCan } from '@/components/RequirePermission';
@@ -137,7 +138,7 @@ import {
   useCustomerDevices,
 } from '@/lib/sprint2-queries';
 import { formatDateTime, formatLocalDate, todayInZone } from '@/lib/timezone';
-import type { StagedUpload } from '@repairos/contracts';
+import type { StagedUpload, WarrantyLine } from '@repairos/contracts';
 import { Thumbnail } from '@astryxdesign/core/Thumbnail';
 import { CustomerSignatureView } from '@/components/signature/CustomerSignatureView';
 import type { UploadDropzoneControl } from '@/components/ui/UploadDropzone';
@@ -297,6 +298,7 @@ export function CheckInPage({ prefill }: { prefill: CheckInPrefill }) {
 
   let initial: Partial<CheckInState> | null = null;
   let warrantyLabel: string | null = null;
+  let warrantyLines: WarrantyLine[] = [];
   let warrantyWarning: string | null = null;
   if (warranty.data && warranty.data.status.systemRole !== 'COLLECTED') {
     // M2: only a collected ticket can have a warranty ticket. Say so now, not at Create, and start a
@@ -319,6 +321,7 @@ export function CheckInPage({ prefill }: { prefill: CheckInPrefill }) {
   } else if (warranty.data) {
     const t = warranty.data;
     warrantyLabel = t.numberLabel;
+    warrantyLines = t.warranty ?? [];
     initial = {
       customer: {
         id: t.customer.id,
@@ -347,6 +350,7 @@ export function CheckInPage({ prefill }: { prefill: CheckInPrefill }) {
       key={JSON.stringify(prefill)}
       initial={initial}
       warrantyLabel={warrantyLabel}
+      warrantyLines={warrantyLines}
       warrantyWarning={warrantyWarning}
       prefillError={warranty.error ?? customer.error ?? null}
     />
@@ -358,11 +362,14 @@ export function CheckInPage({ prefill }: { prefill: CheckInPrefill }) {
 function CheckInForm({
   initial,
   warrantyLabel,
+  warrantyLines,
   warrantyWarning,
   prefillError,
 }: {
   initial: Partial<CheckInState> | null;
   warrantyLabel: string | null;
+  /** The original ticket's covered lines (Sprint 5 §15.3 "Covered by"). */
+  warrantyLines: WarrantyLine[];
   warrantyWarning: string | null;
   prefillError: unknown;
 }) {
@@ -1507,6 +1514,8 @@ function CheckInForm({
           </VStack>
         ) : null}
       </SectionCard>
+
+      {isWarranty && warrantyLabel ? <CoveredByCard numberLabel={warrantyLabel} lines={warrantyLines} /> : null}
 
       {/* 3. Issues */}
       <SectionCard index={3} title="Issues" isDone={state.issues.length > 0} sectionRef={issuesRef}>

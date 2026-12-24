@@ -20,7 +20,8 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
-import { LockClosedIcon, PaperAirplaneIcon, PlusIcon } from '@heroicons/react/24/outline';
+import { LockClosedIcon, PaperAirplaneIcon, PlusIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
+import { WarrantyRepairDialog } from '@/components/sales/WarrantyRepairDialog';
 import {
   MAX_TICKET_LINES,
   PUBLIC_PATHS,
@@ -61,7 +62,7 @@ type Dialog =
   | { kind: 'remove'; item: TicketItem }
   | { kind: 'return-qty'; item: TicketItem; quantity: number }
   | { kind: 'return-remove'; item: TicketItem }
-  | { kind: 'custom' | 'send' | 'record' | 'revisions' }
+  | { kind: 'custom' | 'send' | 'record' | 'revisions' | 'warranty' }
   | null;
 
 export function useMoney() {
@@ -384,6 +385,15 @@ export function QuotePanel({
               isDisabled={isFull}
               onClick={() => setDialog({ kind: 'custom' })}
             />
+            {ticket.warrantyOf && can('tickets.edit') ? (
+              <Button
+                label="Add warranty repair"
+                variant="secondary"
+                icon={<Icon icon={ShieldCheckIcon} />}
+                isDisabled={isFull}
+                onClick={() => setDialog({ kind: 'warranty' })}
+              />
+            ) : null}
             <ShortcutHint keys="i" label="Add item" />
           </HStack>
         ) : null}
@@ -467,6 +477,21 @@ export function QuotePanel({
           isPending={remove.isPending}
           onClose={() => setDialog(null)}
           onChoose={(returnToStock) => remove.mutate({ item: dialog.item, withIncluded: true, returnToStock })}
+        />
+      ) : null}
+      {dialog?.kind === 'warranty' && ticket.warrantyOf ? (
+        <WarrantyRepairDialog
+          ticketId={ticket.id}
+          originalLabel={ticket.warrantyOf.numberLabel}
+          lines={ticket.warrantyOf.coveredLines ?? []}
+          itemsVersion={data.itemsVersion}
+          money={money}
+          onClose={() => setDialog(null)}
+          onAdded={(r, l) => {
+            setItems(r);
+            setDialog(null);
+            showToast({ body: `${l.description} added at no charge` });
+          }}
         />
       ) : null}
       {dialog?.kind === 'custom' ? (

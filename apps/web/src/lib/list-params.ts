@@ -11,6 +11,7 @@ import {
   DeviceType,
   PAGE_SIZES,
   StatusCategory,
+  TicketPaymentFilter,
   TicketPriority,
   TicketSort,
   TicketView,
@@ -49,6 +50,8 @@ export interface TicketFilters {
   dueTo: string | null;
   deviceType: DeviceTypeValue[];
   warranty: boolean;
+  /** Sprint 5 (§8.7): Payment filter. */
+  payment: TicketPaymentFilter | null;
   customerId: string | null;
   deviceId: string | null;
   sort: TicketSort;
@@ -80,6 +83,7 @@ export function ticketFiltersFrom(sp: URLSearchParams, defaultView: TicketView):
       (t): t is DeviceTypeValue => DeviceType.safeParse(t).success,
     ),
     warranty: sp.get('warranty') === 'true',
+    payment: TicketPaymentFilter.safeParse(sp.get('payment')).success ? (sp.get('payment') as TicketPaymentFilter) : null,
     customerId: sp.get('customerId') || null,
     deviceId: sp.get('deviceId') || null,
     sort: sort.success ? sort.data : 'default',
@@ -99,6 +103,7 @@ export function hasTicketFilters(f: TicketFilters): boolean {
     f.dueFrom ||
     f.deviceType.length ||
     f.warranty ||
+    f.payment ||
     f.customerId ||
     f.deviceId
   );
@@ -120,6 +125,7 @@ function ticketParams(f: TicketFilters, forApi: boolean): URLSearchParams {
   if (f.dueTo) p.set('dueTo', f.dueTo);
   if (f.deviceType.length) p.set('deviceType', f.deviceType.join(','));
   if (f.warranty) p.set('warranty', 'true');
+  if (f.payment) p.set('payment', f.payment);
   if (f.customerId) p.set('customerId', f.customerId);
   if (f.deviceId) p.set('deviceId', f.deviceId);
   if (f.sort !== 'default' || forApi) p.set('sort', f.sort);
@@ -153,6 +159,7 @@ export function clearTicketFilters(f: TicketFilters): TicketFilters {
     dueTo: null,
     deviceType: [],
     warranty: false,
+    payment: null,
     customerId: null,
     deviceId: null,
   };

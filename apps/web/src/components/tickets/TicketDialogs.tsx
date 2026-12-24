@@ -2,6 +2,9 @@
 
 /* Ticket detail dialogs (spec §7.5): Assign, Cancel, Reopen, Edit details. */
 
+import { useMoney } from '@/components/quote/QuotePanel';
+import { useCancelDeposit } from '@/components/sales/CancelDeposit';
+import { cancelTicketWithDeposit } from '@/lib/sales-api';
 import { isConsumed } from '@/components/quote/QuoteStock';
 import { qk3, useTicketItems } from '@/lib/sprint3-queries';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -212,21 +215,27 @@ export function CancelDialog({
     ...(stocked.length ? { returnLineIds: stocked.filter((l) => !notReturned.has(l.id)).map((l) => l.id) } : {}),
   };
   const parsed = CancelTicketInput.safeParse(input);
+  // Sprint 5 (§8.5): deposits are refunded as part of the cancel.
+  const deposit = useCancelDeposit(ticket.payment);
+  const money = useMoney();
   const issue = (path: string) =>
     tried && !parsed.success
       ? parsed.error.issues.find((i) => i.path[0] === path)?.message
       : undefined;
   const cancel = useMutation({
     mutationFn: (body: CancelTicketInput) =>
-      apiFetch(ticketPath('cancel', { id: ticket.id }), TicketDetail, {
-        method: 'POST',
-        json: body,
-      }),
+      deposit.depositMinor > 0
+        ? cancelTicketWithDeposit(ticket.id, { ...body, depositRefund: deposit.depositRefund }, deposit.idempotencyKey)
+        : apiFetch(ticketPath('cancel', { id: ticket.id }), TicketDetail, {
+            method: 'POST',
+            json: body,
+          }),
     onSuccess: (d) => {
       write(d);
-      showToast({ body: `${d.numberLabel} cancelled` });
+      showToast({ body: deposit.depositMinor > 0 ? `${d.numberLabel} cancelled · ${money(deposit.depositMinor)} refunded` : `${d.numberLabel} cancelled` });
       onClose();
     },
+    onError: () => deposit.markFailed(),
   });
   const needsReturn = reason !== '' && CANCEL_REASONS_REQUIRING_RETURN.includes(reason);
   return (
@@ -238,7 +247,7 @@ export function CancelDialog({
         onSubmit={(e) => {
           e.preventDefault();
           setTried(true);
-          if (parsed.success) cancel.mutate(input as CancelTicketInput);
+          if (parsed.success && deposit.isReady) cancel.mutate(input as CancelTicketInput);
         }}
       >
         <VStack gap={5} padding={6}>
@@ -307,6 +316,7 @@ export function CancelDialog({
                 ))}
               </VStack>
             ) : null}
+            {deposit.section}
             {targets.length > 1 ? (
               <Selector
                 label="Close as"
@@ -318,7 +328,7 @@ export function CancelDialog({
           </FormLayout>
           <Footer
             onClose={onClose}
-            label="Cancel ticket"
+            label={deposit.depositMinor > 0 ? `Cancel ticket and refund ${money(deposit.depositMinor)}` : 'Cancel ticket'}
             variant="destructive"
             isLoading={cancel.isPending}
           />

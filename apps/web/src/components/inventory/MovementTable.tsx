@@ -26,6 +26,9 @@ export function movementWhat(m: Pick<StockMovement, 'kind' | 'reason' | 'note'>)
 
 export function MovementReference({ m }: { m: StockMovement }) {
   const r = m.ref;
+  // Sprint 5: POS sales and refund restocks link to their invoice / credit note.
+  if (r.creditNote) return <Link href={`/sales/credit-notes/${r.creditNote.id}`}>{r.creditNote.numberDisplay}</Link>;
+  if (r.invoice) return <Link href={`/sales/invoices/${r.invoice.id}`}>{r.invoice.numberDisplay}</Link>;
   if (r.ticket) return <Link href={`/tickets/${r.ticket.id}`}>{r.ticket.numberLabel}</Link>;
   if (r.purchaseOrder)
     return <Link href={`/inventory/purchase-orders/${r.purchaseOrder.id}`}>{`${r.purchaseOrder.numberLabel}${r.receiptNumber ? ` · receipt ${r.receiptNumber}` : ''}`}</Link>;

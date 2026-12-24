@@ -630,6 +630,21 @@ export function sprint3Handlers(c: Sprint3Context): Record<string, Handler> {
       q.itemsVersion += 1;
       return json(route, 201, itemsResponse(c, t, { skippedParts: [] }));
     },
+    /** Sprint 5 §15.4 (here for `itemsResponse`): a no-charge copy of the original's covered line. */
+    'POST /api/tickets/:id/items/warranty': async (route, req) => {
+      if (!(await guard(route, req))) return;
+      const t = (await ticketOr404(route, req))!;
+      const q = quoteFor(s3, t);
+      const body = req.postDataJSON() as { itemsVersion: number; fromInvoiceLineId?: string; fromTicketItemId?: string };
+      s3.itemWrites.push({ method: 'POST', body });
+      if (body.itemsVersion !== q.itemsVersion) return json(route, 409, apiError(409, 'STALE_RECORD', 'The quote changed.'));
+      const line = t.warrantyOf?.coveredLines?.find((l) => l.invoiceLineId === body.fromInvoiceLineId || l.ticketItemId === body.fromTicketItemId);
+      if (!line) return json(route, 409, apiError(409, 'WARRANTY_LINE_NOT_COVERED', 'Not covered.'));
+      if (line.status !== 'ACTIVE' && !c.permissions().includes('pos.discount')) return json(route, 409, apiError(409, 'WARRANTY_LINE_NOT_COVERED', 'Not covered.'));
+      q.items.push(makeItem({ description: line.description, unitPriceMinor: 0, listUnitPriceMinor: line.priceMinor, warrantyDays: 0, position: q.items.length }));
+      q.itemsVersion += 1;
+      return json(route, 201, itemsResponse(c, t));
+    },
     'PATCH /api/tickets/:id/items/:itemId': async (route, req) => {
       if (!(await guard(route, req))) return;
       const t = (await ticketOr404(route, req))!;

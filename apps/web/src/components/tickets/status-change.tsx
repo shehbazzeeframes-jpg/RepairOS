@@ -36,11 +36,13 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { apiFetch } from '@/lib/api';
-import { errorMessage, hasErrorCode } from '@/lib/errors';
+import { errorDetails, errorMessage, hasErrorCode } from '@/lib/errors';
 import { qk } from '@/lib/queries';
 import { useSession, useShopId } from '@/lib/shop-context';
 import { useQuoteSettings } from '@/lib/sprint3-queries';
 import { CollectDialog } from './CollectDialog';
+import { CollectBalanceDialog } from '@/components/sales/CollectGuard';
+import { z } from 'zod';
 
 export interface StatusTicket {
   id: string;
@@ -53,7 +55,25 @@ export interface StatusTicket {
   customer?: { displayName: string; erased?: boolean };
   /** BK5: from `TicketDetail.signatureModes` (the list doesn't carry them). */
   signatureModes?: { pickup: SignatureMode };
+  /** Sprint 5 (§8.4): detail = `TicketPaymentSummary`, list = the row's payment badge data. */
+  payment?: {
+    balanceDueMinor?: number | null;
+    invoice?: { numberDisplay: string; status: string; balanceDueMinor: number } | null;
+    quoteTotalMinor?: number | null;
+    depositNetMinor?: number;
+  };
 }
+
+/** What collecting would leave unpaid (0 when paid, unknown or nothing invoiced/quoted). */
+export function owedOnCollect(t: StatusTicket): number {
+  const p = t.payment;
+  if (!p) return 0;
+  if (p.invoice && p.invoice.status !== 'VOID') return p.invoice.balanceDueMinor;
+  if (p.quoteTotalMinor != null) return Math.max(0, p.quoteTotalMinor - (p.depositNetMinor ?? 0));
+  return p.balanceDueMinor ?? 0;
+}
+
+const BalanceDueDetails = z.object({ balanceDueMinor: z.number().int() });
 
 const toRef = (s: TicketStatus): StatusRef => ({
   id: s.id,
@@ -117,8 +137,10 @@ export function useStatusChanger() {
     target: TicketStatus;
   } | null>(null);
   const [collectError, setCollectError] = useState<unknown>(null);
+  const [owedFor, setOwedFor] = useState<{ ticket: StatusTicket; target: TicketStatus; owedMinor: number } | null>(null);
   const [learnedRequired, setLearnedRequired] = useState(false);
   const pickupMode = usePickupSignatureMode(collectFor?.ticket ?? null, learnedRequired);
+  const owedPickupMode = usePickupSignatureMode(owedFor?.ticket ?? null, false);
   const closeCollect = () => {
     setCollectFor(null);
     setCollectError(null);
@@ -176,6 +198,12 @@ export function useStatusChanger() {
         setCollectError(err);
         return;
       }
+      if (collectFor && hasErrorCode(err, 'BALANCE_DUE')) {
+        // The money state changed since the page loaded: the same "check out first" dialog (§8.4).
+        setOwedFor({ ...collectFor, owedMinor: errorDetails(err, BalanceDueDetails)?.balanceDueMinor ?? owedOnCollect(collectFor.ticket) });
+        closeCollect();
+        return;
+      }
       closeCollect();
       showToast({ body: errorMessage(err), type: 'error' });
     },
@@ -185,6 +213,7 @@ export function useStatusChanger() {
   /** Ask for whatever the target needs, or change at once. */
   const request = (ticket: StatusTicket, target: TicketStatus) => {
     if (target.requiresNote) setNoteFor({ ticket, target });
+    else if (target.systemRole === 'COLLECTED' && owedOnCollect(ticket) > 0) setOwedFor({ ticket, target, owedMinor: owedOnCollect(ticket) });
     else if (target.systemRole === 'COLLECTED') setCollectFor({ ticket, target });
     else change.mutate({ ticket, target });
   };
@@ -199,6 +228,26 @@ export function useStatusChanger() {
           error={change.isError ? change.error : null}
           onClose={() => setNoteFor(null)}
           onSave={(note) => change.mutate({ ...noteFor, note })}
+        />
+      ) : null}
+      {owedFor ? (
+        <CollectBalanceDialog
+          ticket={owedFor.ticket}
+          target={owedFor.target}
+          owedMinor={owedFor.owedMinor}
+          invoiceNumber={owedFor.ticket.payment?.invoice?.numberDisplay ?? null}
+          signature={{
+            mode: owedPickupMode,
+            defaultSigner: owedFor.ticket.customer && !owedFor.ticket.customer.erased ? owedFor.ticket.customer.displayName : '',
+            description: owedFor.ticket.accessories
+              ? `Hand the device and these accessories back: ${accessoriesSummary(owedFor.ticket.accessories, owedFor.ticket.accessoriesOther)}.`
+              : 'Hand the device and any accessories left with it back to the customer.',
+          }}
+          onClose={() => setOwedFor(null)}
+          onCollected={() => {
+            setOwedFor(null);
+            void queryClient.invalidateQueries({ queryKey: qk.ticketsAll(shopId) });
+          }}
         />
       ) : null}
       {collectFor ? (

@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type DashboardSummary, hasPermission } from '@repairos/contracts';
-import type { ScopedTx } from '@repairos/db';
+import { reportTx, type ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { BillingAccessService } from '../billing/billing-access.service';
 import { writeAudit } from '../common/audit';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ShopInfo } from '../repair/read';
+import { reportDb } from '../reports';
 import { dashboardBusiness } from './business';
 import { gettingStartedState } from './getting-started';
 import { waitingForPickup } from './waiting-for-pickup';
@@ -13,10 +14,11 @@ import { waitingForPickup } from './waiting-for-pickup';
 export type DashboardS6Blocks = Pick<DashboardSummary, 'business' | 'waitingForPickup' | 'gettingStarted'>;
 
 /**
- * Sprint 6 dashboard blocks (story §P1, F36), added to `GET /api/dashboard` by `TicketQueryService.dashboard` inside
- * its transaction. Each block is one SQL statement and is only computed for users who get it:
- * `business` with `reports.view`, `waitingForPickup` with `tickets.view`, `gettingStarted` for Owners (plus one
- * billing snapshot read), absent when dismissed or all done.
+ * Sprint 6 dashboard blocks (story §P1, F36), added to `GET /api/dashboard` by `TicketQueryService.dashboard`.
+ * Only computed for users who get them: `business` with `reports.view` (the report functions, in their own read-only
+ * `reportTx` snapshot, 9 statements), `waitingForPickup` with `tickets.view` (1 statement in the caller's
+ * transaction), `gettingStarted` for Owners (1 statement plus the billing snapshot read), absent when dismissed or
+ * all done.
  */
 @Injectable()
 export class DashboardS6Service {
@@ -27,7 +29,9 @@ export class DashboardS6Service {
 
   async blocks(tx: ScopedTx, actor: Actor, shop: ShopInfo, now: Date): Promise<DashboardS6Blocks> {
     const out: DashboardS6Blocks = {};
-    if (hasPermission(actor.role, 'reports.view')) out.business = await dashboardBusiness(tx, shop, now);
+    if (hasPermission(actor.role, 'reports.view')) {
+      out.business = await reportTx(this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId }), (rtx) => dashboardBusiness(reportDb(rtx), actor.shopId, now));
+    }
     if (hasPermission(actor.role, 'tickets.view')) out.waitingForPickup = await waitingForPickup(tx, shop, now);
     if (actor.role === 'OWNER') {
       const { access } = await this.billing.inTx(tx, actor.shopId, { now });

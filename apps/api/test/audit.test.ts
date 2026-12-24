@@ -203,6 +203,8 @@ beforeAll(async () => {
   const saleT3 = await s5.ticketWithLine(a, 2000);
   const sale3 = (await s5.sell(a, sess, { ticketIds: [saleT3.id] }, { expect: 201 })).body.invoice;
   await a.post(`/api/invoices/${sale3.id}/void`).set('Idempotency-Key', randomUUID()).send({ reason: 'WRONG_ITEMS' }).expect(200); // invoice.voided
+  // Sprint 6 reports (apps/api/src/reports): a CSV export.
+  await a.get(`/api/reports/sales/export.csv?${range}`).expect(200); // report.exported
   const saleT4 = await s5.ticketWithLine(a, 2500);
   const collected = await s5.setStatus(a, saleT4.id, 'Collected', { unpaid: { reason: 'BUSINESS_ACCOUNT', sessionId: sess } }, randomUUID());
   expect(collected.status).toBe(200); // ticket.collected_unpaid
@@ -274,6 +276,8 @@ const SPRINT5_SALES_ACTIONS = [
 ] as const;
 /** Sprint 6 actions written by the dashboard module and the Tax page (G16, F36). */
 const SPRINT6_DASHBOARD_ACTIONS = ['shop.tax_reviewed', 'shop.getting_started_dismissed', 'shop.getting_started_restored'] as const;
+/** Sprint 6 actions written by the reports module. */
+const SPRINT6_REPORTS_ACTIONS = ['report.exported'] as const;
 const WRITTEN_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
   ...SPRINT2_AUDIT_ACTIONS,
@@ -282,6 +286,7 @@ const WRITTEN_ACTIONS = [
   ...SPRINT4_WRITTEN,
   ...SPRINT5_REGISTER_ACTIONS,
   ...SPRINT5_SALES_ACTIONS,
+  ...SPRINT6_REPORTS_ACTIONS,
   ...SPRINT6_DASHBOARD_ACTIONS,
 ];
 
@@ -290,7 +295,12 @@ describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(17);
     expect(WRITTEN_ACTIONS).toHaveLength(
-      54 + SPRINT4_WRITTEN.length + SPRINT5_REGISTER_ACTIONS.length + SPRINT5_SALES_ACTIONS.length + SPRINT6_DASHBOARD_ACTIONS.length,
+      54 +
+        SPRINT4_WRITTEN.length +
+        SPRINT5_REGISTER_ACTIONS.length +
+        SPRINT5_SALES_ACTIONS.length +
+        SPRINT6_REPORTS_ACTIONS.length +
+        SPRINT6_DASHBOARD_ACTIONS.length,
     );
     // Sprint 4 actions are declared in contracts (foundation); each moves into SPRINT4_WRITTEN when its service is
     // exercised here. Others (e.g. products.imported) and the system action `stock.integrity_mismatch` are covered by
@@ -305,6 +315,7 @@ describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an
         !(SPRINT4_WRITTEN as readonly string[]).includes(x) &&
         !(SPRINT5_REGISTER_ACTIONS as readonly string[]).includes(x) &&
         !(SPRINT5_SALES_ACTIONS as readonly string[]).includes(x) &&
+        !(SPRINT6_REPORTS_ACTIONS as readonly string[]).includes(x) &&
         !(SPRINT6_DASHBOARD_ACTIONS as readonly string[]).includes(x),
     ) as readonly string[];
     expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))));

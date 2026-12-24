@@ -7,7 +7,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DashboardSummary, GETTING_STARTED_ITEMS } from '@repairos/contracts';
 import { PrismaClient, type ScopedTx } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { dashboardBusiness, businessPeriods } from '../src/dashboard-s6/business';
+import { businessPeriods, dashboardBusiness } from '../src/dashboard-s6/business';
+import { reportDb } from '../src/reports';
 import { waitingForPickup } from '../src/dashboard-s6/waiting-for-pickup';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { loadShopInfo } from '../src/repair/read';
@@ -24,6 +25,8 @@ let A: ShopTeam;
 let B: ShopTeam;
 let sessionA: string;
 const DAY = 86_400_000;
+/** Measured statements of GET /api/dashboard for an Owner with every block (see the budget test). */
+const BUDGET = 32;
 
 const dashboard = async (agent: ShopTeam['owner']['agent']) => DashboardSummary.parse((await agent.get('/api/dashboard').expect(200)).body);
 
@@ -140,7 +143,7 @@ describe('business block (reports.view)', () => {
 
   it('this week vs the same days of last week: a week later today’s sales are "last week"', async () => {
     const now = new Date(Date.now() + 7 * DAY);
-    const b = await inShop(A.owner.shopId, A.owner.userId, async (tx) => dashboardBusiness(tx, await loadShopInfo(tx), now));
+    const b = await inShop(A.owner.shopId, A.owner.userId, (tx) => dashboardBusiness(reportDb(tx), A.owner.shopId, now));
     const today = await dashboard(A.owner.agent);
     expect(b.thisWeek).toMatchObject({ netMinor: 0, lastWeekNetMinor: today.business!.thisWeek.netMinor, changePct: -100 });
     expect(b.salesToday).toEqual({ netMinor: 0, count: 0, refundsMinor: 0 });
@@ -164,6 +167,23 @@ describe('business block (reports.view)', () => {
     const mid = hours.length / 2;
     const median = hours.length % 2 ? hours[Math.floor(mid)]! : (hours[mid - 1]! + hours[mid]!) / 2;
     expect((await dashboard(A.owner.agent)).business!.medianTurnaround30d).toBe(Math.round(median * 10) / 10);
+  });
+
+  it('every tile equals the report it links to (same functions, G6)', async () => {
+    const d = (await dashboard(A.owner.agent)).business!;
+    const shop = await inShop(A.owner.shopId, A.owner.userId, (tx) => loadShopInfo(tx));
+    const p = businessPeriods(shop, new Date());
+    const get = async (path: string) => (await A.owner.agent.get(path).expect(200)).body;
+    const today = await get(`/api/reports/sales?from=${p.today}&to=${p.today}&preset=today`);
+    expect(d.salesToday).toEqual({ netMinor: today.totals.totalAfterRefundsMinor, count: today.totals.invoices, refundsMinor: today.totals.refundTotalMinor });
+    const week = await get(`/api/reports/sales?from=${p.weekFrom}&to=${p.today}&preset=custom`);
+    expect(d.thisWeek.netMinor).toBe(week.totals.totalAfterRefundsMinor);
+    const owed = await get('/api/reports/owed');
+    expect(d.moneyOwed).toEqual({ count: owed.totals.count, totalMinor: owed.totals.balanceDueMinor });
+    const low = await get('/api/reports/low-stock');
+    expect(d.lowStock).toBe(low.totals.products);
+    const regs = await get(`/api/reports/registers?from=${p.last7.from}&to=${p.last7.to}&preset=last_7_days`);
+    expect(d.cashVariance7d.sessions).toBe(regs.rows.length);
   });
 
   it('only for reports.view: Front desk and technicians get no business block; managers do', async () => {
@@ -290,17 +310,17 @@ describe('getting started (Owner, F36)', () => {
 });
 
 describe('statement budget (§P1.5, P4.6)', () => {
-  it('each Sprint 6 block is one SQL statement', async () => {
+  it('waiting for pickup is one statement; business is the report functions (9 statements)', async () => {
     const shop = await inShop(A.owner.shopId, A.owner.userId, (tx) => loadShopInfo(tx));
     const now = new Date();
-    const blocks: [string, (tx: ScopedTx) => Promise<unknown>][] = [
-      ['business', (tx) => dashboardBusiness(tx, shop, now)],
-      ['waitingForPickup', (tx) => waitingForPickup(tx, shop, now)],
+    const blocks: [string, number, (tx: ScopedTx) => Promise<unknown>][] = [
+      ['business', 9, (tx) => dashboardBusiness(reportDb(tx), A.owner.shopId, now)],
+      ['waitingForPickup', 1, (tx) => waitingForPickup(tx, shop, now)],
     ];
-    for (const [name, fn] of blocks) {
+    for (const [name, n, fn] of blocks) {
       const before = prisma.statementCount;
       await inShop(A.owner.shopId, A.owner.userId, fn);
-      expect(prisma.statementCount - before, name).toBe(1);
+      expect(prisma.statementCount - before, name).toBe(n);
     }
   });
 
@@ -308,9 +328,10 @@ describe('statement budget (§P1.5, P4.6)', () => {
     const before = prisma.statementCount;
     await A.owner.agent.get('/api/dashboard').expect(200);
     const used = prisma.statementCount - before;
-    // Sprint 2/5 blocks (queue items with their badges, registers) dominate; Sprint 6 adds 4 (business, waiting,
-    // billing snapshot, getting started). Auth (session + membership) is included. The story's 8 is not met yet:
-    // see the PR notes; this guards against regressions.
-    expect(used).toBeLessThanOrEqual(24);
+    // Measured 32: auth + Sprint 2/5 blocks (queue items with their badges, registers) ~20; Sprint 6 adds 12
+    // (business = the report functions, 9; waiting for pickup 1; billing snapshot 1; getting started 1). With
+    // dedicated one-statement tiles it was 24. The story's 8 is not met: see the hand-off notes; this guards against
+    // regressions.
+    expect(used).toBeLessThanOrEqual(BUDGET);
   });
 });

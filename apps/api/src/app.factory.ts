@@ -78,7 +78,7 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
     origin: config.appUrl,
     credentials: true,
     allowedHeaders: ['Content-Type', 'Accept', 'Authorization', 'X-Request-Id', SHOP_ID_HEADER, IDEMPOTENCY_KEY_HEADER],
-    exposedHeaders: [SHOP_ID_HEADER, 'X-Request-Id', 'Content-Disposition'],
+    exposedHeaders: [SHOP_ID_HEADER, 'X-Request-Id', 'Content-Disposition', 'Retry-After'],
   });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new ApiErrorFilter());

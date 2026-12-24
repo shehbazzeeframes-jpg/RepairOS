@@ -5,8 +5,9 @@
  *
  *   pnpm --filter @repairos/db perf:explain:s6 > plans-s6.md
  *
- * The SQL mirrors what the API runs (apps/api/src/dashboard-s6/*, inventory/products.service.ts list(),
- * stock-counts list, the ticket list `ready_asc` sort and the `hasAny` probes); dates are computed in SQL from now().
+ * The SQL mirrors what the API runs (apps/api/src/dashboard-s6/waiting-for-pickup.ts, inventory/products.service.ts list(),
+ * stock-counts list, the ticket list `ready_asc` sort and the `hasAny` probes). The dashboard `business` block runs the
+ * report functions (apps/api/src/reports), measured end to end in PERF-S6.md.
  */
 import { PrismaClient } from '@prisma/client';
 
@@ -39,57 +40,12 @@ async function main() {
         SHOP,
       )
     )[0]!;
-    const today = `(now() AT TIME ZONE 'America/New_York')::date`;
-    const weekFrom = `date_trunc('week', ${today})::date`;
     const productsFrom = `products p
         LEFT JOIN locations loc ON loc."shopId" = p."shopId" AND loc."isPrimary"
         LEFT JOIN stock_levels sl ON sl."shopId" = p."shopId" AND sl."productId" = p.id AND sl."locationId" = loc.id`;
     const listCols = `t.id, t.number, t."statusId", t.priority, t."dueAt", t."assigneeUserId", t."customerId", t."deviceId", t."firstReadyAt"`;
 
     const cases: Case[] = [
-      {
-        name: 'Dashboard business block (one statement)',
-        sql: `WITH inv AS (
-                SELECT count(*) FILTER (WHERE i."businessDate" = ${today})::int AS "todayCount",
-                       coalesce(sum(i."totalMinor") FILTER (WHERE i."businessDate" = ${today}), 0)::bigint AS today,
-                       coalesce(sum(i."totalMinor") FILTER (WHERE i."businessDate" >= ${weekFrom}), 0)::bigint AS week,
-                       coalesce(sum(i."totalMinor") FILTER (WHERE i."businessDate" <= ${today} - 7), 0)::bigint AS "lastWeek"
-                  FROM invoices i
-                 WHERE i."shopId" = $1 AND i.status <> 'VOID' AND i."businessDate" >= ${weekFrom} - 7 AND i."businessDate" <= ${today}
-                   AND (i."businessDate" >= ${weekFrom} OR i."businessDate" <= ${today} - 7)),
-              ref AS (
-                SELECT coalesce(sum(f."totalMinor") FILTER (WHERE f."businessDate" = ${today}), 0)::bigint AS today,
-                       coalesce(sum(f."totalMinor") FILTER (WHERE f."businessDate" >= ${weekFrom}), 0)::bigint AS week,
-                       coalesce(sum(f."totalMinor") FILTER (WHERE f."businessDate" <= ${today} - 7), 0)::bigint AS "lastWeek"
-                  FROM refunds f
-                 WHERE f."shopId" = $1 AND f.kind = 'INVOICE' AND f."businessDate" >= ${weekFrom} - 7 AND f."businessDate" <= ${today}
-                   AND (f."businessDate" >= ${weekFrom} OR f."businessDate" <= ${today} - 7)),
-              tk AS (
-                SELECT count(*) FILTER (WHERE t."firstReadyAt" >= $4::timestamp)::int AS completed,
-                       percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (t."firstReadyAt" - t."createdAt")) / 3600.0)
-                         FILTER (WHERE s."systemRole" IS DISTINCT FROM 'CANCELLED') AS median
-                  FROM tickets t JOIN ticket_statuses s ON s."shopId" = t."shopId" AND s.id = t."statusId"
-                 WHERE t."shopId" = $1 AND t."firstReadyAt" >= $2::timestamp AND t."firstReadyAt" < $3::timestamp),
-              owed AS (
-                SELECT count(*)::int AS count, coalesce(sum(i."balanceDueMinor"), 0)::bigint AS total
-                  FROM invoices i WHERE i."shopId" = $1 AND i."voidedAt" IS NULL AND i."balanceDueMinor" > 0),
-              low AS (
-                SELECT count(*)::int AS n FROM products pr
-                  LEFT JOIN locations loc ON loc."shopId" = pr."shopId" AND loc."isPrimary"
-                  LEFT JOIN stock_levels l ON l."shopId" = pr."shopId" AND l."productId" = pr.id AND l."locationId" = loc.id
-                 WHERE pr."shopId" = $1 AND pr."archivedAt" IS NULL AND pr."trackStock"
-                   AND (coalesce(l."onHand", 0) < 0 OR (pr."reorderPoint" IS NOT NULL AND coalesce(l."onHand", 0) <= pr."reorderPoint"))),
-              thr AS (SELECT (SELECT ss."cashVarianceNoteThresholdMinor" FROM shop_sales_settings ss WHERE ss."shopId" = $1) AS threshold),
-              cash AS (
-                SELECT coalesce(sum(rs."overShortMinor"), 0)::bigint AS net, count(*)::int AS sessions,
-                       count(*) FILTER (WHERE abs(coalesce(rs."overShortMinor", 0)) > coalesce(thr.threshold, 500))::int AS beyond
-                  FROM register_sessions rs CROSS JOIN thr
-                 WHERE rs."shopId" = $1 AND rs.status = 'CLOSED' AND rs."closedAt" >= $4::timestamp AND rs."closedAt" < $3::timestamp)
-              SELECT * FROM inv, ref, tk, owed, low, thr, cash`,
-        // Instants are bound as ISO text cast to timestamp, exactly as the API binds them (utcTs in business.ts): a JS Date
-        // binds as timestamptz and turns the tickets / sessions range into a sequential scan (see PERF-S6.md).
-        params: [SHOP, iso(-30 * DAY), iso(DAY), iso(-7 * DAY)],
-      },
       {
         name: 'Dashboard waiting for pickup > 3 days (top 5 + total)',
         sql: `SELECT t.id, t.number, t."firstReadyAt", t."paymentState", c."displayName", d.brand, d.model, count(*) OVER () AS total

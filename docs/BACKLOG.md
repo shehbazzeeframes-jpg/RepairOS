@@ -83,3 +83,12 @@ Sprint 5 E14 invoice titles, UK full vs simplified VAT invoices, PK sales tax in
 
 ### FBR Tier-1 check for Pakistan pilots (before PK beta)
 Ask pilot shops whether FBR POS integration applies to them (R7). If yes, plan FBR integration before the PK beta.
+
+### Confirm subscription prices (before go-live)
+Sprint 6 R1 uses working figures (PK $20/month USD, UK and extra-user/SMS bundle prices). Product owner confirms.
+
+### Stripe account and go-live (before paid launch)
+Create the Stripe account for the RepairOS entity, test and live keys, statement descriptor, portal branding; run the price setup script; switch production to `BILLING_PROVIDER=stripe` (Sprint 6 R2).
+
+### Accountant: tax on RepairOS subscriptions; legal: subscription terms and data retention (before paid launch)
+Stripe Tax decision (R3); auto-renewal, cancellation, refunds of unused annual time, retention of cancelled shops' data (R4).

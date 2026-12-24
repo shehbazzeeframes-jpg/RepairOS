@@ -42,7 +42,7 @@ import {
   PlusIcon,
   WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline';
-import { API_ERROR_MESSAGES, GLOBAL_SEARCH_PATH, GlobalSearchResponse } from '@repairos/contracts';
+import { GLOBAL_SEARCH_PATH, GlobalSearchResponse } from '@repairos/contracts';
 import { apiFetch } from '@/lib/api';
 import { useKeyClaimed } from '@/lib/hotkey-claims';
 import { resolveScanAnywhere, ticketIdFromPath } from '@/lib/scan';
@@ -65,7 +65,7 @@ import { NAV_GROUPS, activeNavHref } from '@/lib/nav';
 import { can, hiddenMainNav, visibleSettingsNav } from '@/lib/permissions';
 import { dismissShopChanged, useShopChanged } from '@/lib/shop-changed';
 import { useSession } from '@/lib/shop-context';
-import { MAX_OWNED_SHOPS, ownedShopCount, useSignOut, useSwitchShop } from '@/lib/shops';
+import { useSignOut, useSwitchShop } from '@/lib/shops';
 
 const NARROW_QUERY = '(max-width: 1180px)';
 const COMPACT_QUERY = '(max-width: 900px)';
@@ -77,7 +77,6 @@ function UserMenu() {
   const signOut = useSignOut();
   const switchShop = useSwitchShop();
   const showSettings = visibleSettingsNav(me.permissions).length > 0;
-  const atShopLimit = ownedShopCount(me) >= MAX_OWNED_SHOPS;
   const [blocked, setBlocked] = useState(false);
   const creation = me.shopCreation;
   const blockCopy = creation && !creation.allowed ? shopCreationCopy(creation) : null;
@@ -173,8 +172,6 @@ function UserMenu() {
       <DropdownMenuItem
         label="Create a new shop"
         icon={BuildingStorefrontIcon}
-        isDisabled={atShopLimit && !blockCopy}
-        description={atShopLimit && !blockCopy ? API_ERROR_MESSAGES.SHOP_LIMIT_REACHED : undefined}
         onClick={() => (blockCopy ? setBlocked(true) : router.push('/onboarding?new=1'))}
       />
       <DropdownMenuItem

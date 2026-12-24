@@ -167,14 +167,14 @@ test('export downloads the CSV and confirms with a toast', async ({ page }) => {
   await expect(toast(page, 'Downloaded payments-report.csv')).toBeVisible();
 });
 
-test('export: 429 names the retry time; 413 offers Last 30 days; a cut file is flagged', async ({ page }) => {
+test('export: 429 names the retry time; 422 offers Last 30 days; a cut file is flagged', async ({ page }) => {
   let mode: 'rate' | 'large' | 'cut' = 'rate';
   await mockSprint6(page, {
     csv: () =>
       mode === 'rate'
         ? { status: 429, body: JSON.stringify(apiError(429, 'RATE_LIMITED', 'Slow down')), headers: { 'retry-after': '600' } }
         : mode === 'large'
-          ? { status: 413, body: JSON.stringify(apiError(413, 'EXPORT_TOO_LARGE', 'Too big')) }
+          ? { status: 422, body: JSON.stringify(apiError(422, 'EXPORT_TOO_LARGE', 'Too big')) }
           : { status: 200, body: `Day,Net\r\n2026-12-01,1.00\r\n${CSV_TRUNCATION_MARKER}\r\n` },
   });
   await page.goto('/reports/payments');

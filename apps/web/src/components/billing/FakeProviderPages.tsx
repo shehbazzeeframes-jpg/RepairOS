@@ -4,12 +4,14 @@
  * Fake provider pages (spec sprint6 §11, R2, BL11), only when `me.deployment.billingProvider === 'fake'`; otherwise
  * NotFoundView. Never styled like Stripe (D16).
  *
- * Assumed contract (reconcile with the billing API): the fake checkout URL is
- *   /settings/billing/test-checkout?session=<id>[&kind=subscription|sms_bundle][&interval=month|year]
- * Pay     → POST /api/billing/test/checkout_pay {session}   (bundle: sms_bundle_pay) → { url } → browser goes there
- * Fails   → POST /api/billing/test/checkout_fail {session}  → G8: an immediate decline, the page stays
- * Expired → those calls answer 404 / 409 / 410 → "This test checkout has expired".
- * Portal actions → POST /api/billing/test/<action> {} → anything; then billing + me are refetched.
+ * Contract (apps/api/src/billing: fake.provider.ts, billing.controller.ts, billing.service.ts):
+ *   the API's checkout URL is /settings/billing/test-checkout?session=<signed id>
+ *   GET  /api/billing/test/checkout?session=… → FakeCheckoutSession (kind, interval, amount, firstChargeAt, expired,
+ *        successUrl, cancelUrl); 404 when the session is not this shop's
+ *   Pay   → POST /api/billing/test/checkout_pay {sessionId} (bundle: sms_bundle_pay) → { redirectUrl } → go there
+ *   Fails → POST /api/billing/test/checkout_fail {sessionId} → { declined: true }: G8, an immediate decline, the page stays
+ *   Expired → `expired: true` from the GET, or 409 from the POST → "This test checkout has expired"
+ *   Portal actions → POST /api/billing/test/<action> {} → FakeBillingActionResult; then billing + me are refetched.
  */
 
 import { Badge } from '@astryxdesign/core/Badge';
@@ -24,14 +26,14 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
-import { BILLING_RETURN_PATHS, STRIPE_MIN_TRIAL_HOURS, type FakeBillingAction } from '@repairos/contracts';
+import { type FakeBillingAction } from '@repairos/contracts';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { NotFoundView } from '@/components/NotFoundView';
 import { PageLoadError } from '@/components/PageStates';
 import { isApiRequestError } from '@/lib/api';
 import { billingDate } from '@/lib/billing';
-import { goTo, runTestAction, useBillingDetails, useRefreshBilling } from '@/lib/billing-api';
+import { goTo, runTestAction, useBillingDetails, useFakeCheckoutSession, useRefreshBilling } from '@/lib/billing-api';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
 import { useSession } from '@/lib/shop-context';
@@ -42,12 +44,9 @@ function useIsFake() {
   return me.deployment?.billingProvider === 'fake';
 }
 
+/** 404 (not this shop's session) and 409 (expired or replaced) both mean: start again from Billing. */
 function isExpired(err: unknown) {
   return isApiRequestError(err) && [404, 409, 410].includes(err.status);
-}
-
-function urlOf(r: unknown): string | null {
-  return r && typeof r === 'object' && 'url' in r && typeof (r as { url: unknown }).url === 'string' ? (r as { url: string }).url : null;
 }
 
 export function FakeCheckoutPage() {
@@ -55,14 +54,11 @@ export function FakeCheckoutPage() {
   const params = useSearchParams();
   const { shop } = useSession();
   const session = params.get('session');
-  const isBundle = params.get('kind') === 'sms_bundle';
-  const interval = params.get('interval') === 'year' ? 'year' : 'month';
-  const details = useBillingDetails(fake);
+  const q = useFakeCheckoutSession(session, fake);
   const [busy, setBusy] = useState<'pay' | 'fail' | null>(null);
   const [declined, setDeclined] = useState(false);
-  const [expired, setExpired] = useState(!session);
+  const [expiredNow, setExpiredNow] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [now] = useState(() => Date.now());
   if (!fake) return <NotFoundView />;
 
   const frame = (children: React.ReactNode) => (
@@ -72,6 +68,7 @@ export function FakeCheckoutPage() {
       </Card>
     </HStack>
   );
+  const expired = !session || expiredNow || (q.isError && isExpired(q.error)) || q.data?.expired === true;
   if (expired)
     return frame(
       <EmptyState
@@ -81,32 +78,28 @@ export function FakeCheckoutPage() {
         actions={<Button label="Back to billing" variant="primary" href="/settings/billing" />}
       />,
     );
-  if (details.isPending) return frame(<Skeleton height={240} />);
-  if (details.isError) return frame(<PageLoadError error={details.error} onRetry={() => void details.refetch()} headingLevel={1} />);
-  const d = details.data;
-  const m = (n: number) => formatMoney(n, { currency: d.prices.currency, locale: shop.locale });
-  const trialHours = d.trial ? (Date.parse(d.trial.endsAt) - now) / 3_600_000 : 0;
-  const firstCharge = d.trial && trialHours > STRIPE_MIN_TRIAL_HOURS && d.mode === 'FULL' ? `${billingDate(d.trial.endsAt, shop.locale, true)} (end of trial)` : 'Today';
+  if (q.isPending) return frame(<Skeleton height={240} />);
+  if (q.isError) return frame(<PageLoadError error={q.error} onRetry={() => void q.refetch()} headingLevel={1} />);
+  const c = q.data;
+  const isBundle = c.kind === 'sms_bundle';
+  const price = formatMoney(c.amountMinor, { currency: c.currency, locale: shop.locale });
+  const firstCharge = c.firstChargeAt ? `${billingDate(c.firstChargeAt, shop.locale, true)} (end of trial)` : 'Today';
 
   const act = (kind: 'pay' | 'fail') => {
     setBusy(kind);
     setError(null);
     setDeclined(false);
     const action: FakeBillingAction = kind === 'fail' ? 'checkout_fail' : isBundle ? 'sms_bundle_pay' : 'checkout_pay';
-    runTestAction(action, { session })
+    runTestAction(action, { sessionId: c.sessionId })
       .then((r) => {
-        const url = urlOf(r);
-        if (kind === 'pay') goTo(url ?? (isBundle ? BILLING_RETURN_PATHS.bundleSuccess : BILLING_RETURN_PATHS.checkoutSuccess).replace('{CHECKOUT_SESSION_ID}', encodeURIComponent(session!)));
-        else {
+        if (r.declined || kind === 'fail') {
           setBusy(null);
-          if (url) goTo(url);
-          else setDeclined(true);
-        }
+          setDeclined(true);
+        } else goTo(r.redirectUrl ?? c.successUrl);
       })
       .catch((err) => {
         setBusy(null);
-        if (isExpired(err)) setExpired(true);
-        else if (kind === 'fail') setDeclined(true);
+        if (isExpired(err)) setExpiredNow(true);
         else setError(err);
       });
   };
@@ -120,16 +113,16 @@ export function FakeCheckoutPage() {
         <Heading level={1}>Test payment: no money moves</Heading>
       </VStack>
       <MetadataList label={{ position: 'start', width: 120 }}>
-        <MetadataListItem label="For">{shop.name}</MetadataListItem>
+        <MetadataListItem label="For">{c.shopName}</MetadataListItem>
         {isBundle ? (
           <>
-            <MetadataListItem label="Item">{`${d.smsBundle.segments.toLocaleString()} SMS segments`}</MetadataListItem>
-            <MetadataListItem label="Price">{d.smsBundle.amountMinor !== null ? m(d.smsBundle.amountMinor) : '—'}</MetadataListItem>
+            <MetadataListItem label="Item">{`${(c.segments ?? 0).toLocaleString()} SMS segments`}</MetadataListItem>
+            <MetadataListItem label="Price">{price}</MetadataListItem>
           </>
         ) : (
           <>
-            <MetadataListItem label="Plan">{`Standard · ${interval === 'year' ? 'Annual' : 'Monthly'}`}</MetadataListItem>
-            <MetadataListItem label="Price">{interval === 'year' ? `${m(d.prices.standard.year)} a year` : `${m(d.prices.standard.month)} a month`}</MetadataListItem>
+            <MetadataListItem label="Plan">{`Standard · ${c.interval === 'year' ? 'Annual' : 'Monthly'}`}</MetadataListItem>
+            <MetadataListItem label="Price">{c.interval === 'year' ? `${price} a year` : `${price} a month`}</MetadataListItem>
             <MetadataListItem label="First charge">{firstCharge}</MetadataListItem>
           </>
         )}
@@ -139,7 +132,7 @@ export function FakeCheckoutPage() {
       <VStack gap={2}>
         <Button label="Pay" variant="primary" width="100%" isLoading={busy === 'pay'} isDisabled={busy !== null} onClick={() => act('pay')} />
         <Button label="Payment fails" variant="secondary" width="100%" isLoading={busy === 'fail'} isDisabled={busy !== null} onClick={() => act('fail')} />
-        <Button label="Cancel and go back" variant="ghost" width="100%" isDisabled={busy !== null} onClick={() => goTo(isBundle ? BILLING_RETURN_PATHS.bundleCancel : BILLING_RETURN_PATHS.checkoutCancel)} />
+        <Button label="Cancel and go back" variant="ghost" width="100%" isDisabled={busy !== null} onClick={() => goTo(c.cancelUrl)} />
       </VStack>
     </VStack>,
   );

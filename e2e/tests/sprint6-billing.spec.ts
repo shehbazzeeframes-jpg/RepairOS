@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { meAs } from './support/fixtures';
 import { apiError, toast } from './support/mock-api';
-import { meWith, mockSprint6 } from './support/sprint6';
+import { FAKE_SMS_SESSION, FAKE_SUB_SESSION, meWith, mockSprint6 } from './support/sprint6';
 
 /** Sprint 6 billing: banners, read-only mode, Settings → Billing, fake provider pages (spec sprint6 §7–§12). */
 
@@ -80,17 +80,19 @@ test('trial: subscribe goes through the fake checkout and returns subscribed', a
   await expect(page.getByRole('progressbar', { name: 'Trial' })).toBeVisible();
   await page.getByRole('radio', { name: /Annual/ }).click();
   await page.getByRole('button', { name: 'Subscribe' }).click();
-  await expect(page).toHaveURL(/test-checkout\?session=cs_test_1/);
+  await expect(page).toHaveURL(new RegExp(`/settings/billing/test-checkout\\?session=${FAKE_SUB_SESSION}$`));
   expect(api.calls('POST', '/api/billing/checkout')[0]!.body).toEqual({ interval: 'year' });
   await expect(page.getByRole('heading', { level: 1, name: 'Test payment: no money moves' })).toBeVisible();
   await expect(page.getByText('Test mode')).toBeVisible();
   await axe(page);
   await page.getByRole('button', { name: 'Payment fails' }).click();
   await expect(page.getByText('Test card declined. Nothing changed.')).toBeVisible();
+  expect(api.calls('POST', '/api/billing/test/checkout_fail')[0]!.body).toEqual({ sessionId: FAKE_SUB_SESSION });
+  await expect(page.getByText('Standard · Annual')).toBeVisible();
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
   await expect(page.getByRole('heading', { name: "You're subscribed. Thank you!" })).toBeVisible();
   await expect(page).toHaveURL(/\/settings\/billing$/);
-  expect(api.calls('POST', '/api/billing/sync')[0]!.body).toEqual({ sessionId: 'cs_test_1' });
+  expect(api.calls('POST', '/api/billing/sync')[0]!.body).toEqual({ sessionId: FAKE_SUB_SESSION });
 });
 
 test('checkout cancelled shows a no-change banner', async ({ page }) => {
@@ -103,6 +105,60 @@ test('fake checkout without a session has expired; real provider 404s the page',
   await mockSprint6(page, { billing: { state: 'trial', provider: 'fake' } });
   await page.goto('/settings/billing/test-checkout');
   await expect(page.getByRole('heading', { level: 1, name: 'This test checkout has expired' })).toBeVisible();
+});
+
+test('fake checkout the API reports expired, or an unknown session, shows the expired page', async ({ page }) => {
+  await mockSprint6(page, { billing: { state: 'trial', provider: 'fake', checkoutExpired: true } });
+  await page.goto(`/settings/billing/test-checkout?session=${FAKE_SUB_SESSION}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'This test checkout has expired' })).toBeVisible();
+  await page.goto('/settings/billing/test-checkout?session=someone-elses');
+  await expect(page.getByRole('heading', { level: 1, name: 'This test checkout has expired' })).toBeVisible();
+});
+
+test('SMS bundle goes through the fake checkout and the credits arrive', async ({ page }) => {
+  const api = await mockSprint6(page, { billing: { state: 'active', provider: 'fake' } });
+  await page.goto('/settings/billing');
+  await page.getByRole('button', { name: /Buy 1,000 SMS/ }).click();
+  await expect(page).toHaveURL(new RegExp(`session=${FAKE_SMS_SESSION}$`));
+  await expect(page.getByText('1,000 SMS segments')).toBeVisible();
+  await page.getByRole('button', { name: 'Pay', exact: true }).click();
+  expect(api.calls('POST', '/api/billing/test/sms_bundle_pay')[0]!.body).toEqual({ sessionId: FAKE_SMS_SESSION });
+  await expect(page.getByText('1,000 SMS credits added')).toBeVisible();
+});
+
+test('switch to annual and adding users show the preview amount due today', async ({ page }) => {
+  await mockSprint6(page, { billing: { state: 'active', extraSeats: 0, seatsUsed: 3 } });
+  await page.goto('/settings/billing');
+  await page.getByRole('button', { name: 'Switch to annual' }).click();
+  await expect(page.getByRole('dialog').getByText(/You'll be charged £\d[\d.,]* today \(.* credit for the unused part of this month\)\./)).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  const field = page.getByRole('spinbutton', { name: 'Extra users' }).or(page.getByRole('textbox', { name: 'Extra users' }));
+  await field.fill('2');
+  await field.press('Tab');
+  await page.getByRole('button', { name: 'Update users' }).click();
+  await expect(page.getByRole('alertdialog').getByText(/You'll be charged £\d[\d.,]* now for the rest of this billing period\./)).toBeVisible();
+});
+
+test('onboarding shows the SHOP_LIMIT_REACHED reason with a link to the blocking shop billing', async ({ page }) => {
+  await mockSprint6(page, {
+    handlers: {
+      'POST /api/shops': (r) =>
+        r.fulfill({
+          status: 403,
+          json: { ...apiError(403, 'SHOP_LIMIT_REACHED', 'Subscribe Fix It Phones before creating another shop.'), details: { reason: 'UNPAID_SHOP', blockingShop: { id: 'shp_1', name: 'Fix It Phones' } } },
+        }),
+    },
+  });
+  await page.goto('/onboarding?new=1');
+  await page.getByLabel('Shop name').fill('Second Shop');
+  await page.getByRole('combobox', { name: 'Country' }).click();
+  await page.getByRole('option', { name: 'United Kingdom' }).click();
+  await page.getByRole('button', { name: 'Create shop' }).click();
+  await expect(page.getByText('Subscribe Fix It Phones first')).toBeVisible();
+  await expect(page.getByText('Each shop has its own subscription and free trial. Subscribe Fix It Phones before you create another shop.')).toBeVisible();
+  await expect(page.getByLabel('Shop name')).toHaveValue('Second Shop');
+  await page.getByRole('button', { name: 'Go to Fix It Phones billing' }).click();
+  await expect(page).toHaveURL(/\/settings\/billing$/);
 });
 
 test('fake portal and test controls change the state', async ({ page }) => {

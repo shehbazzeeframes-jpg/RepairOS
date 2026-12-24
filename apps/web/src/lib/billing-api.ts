@@ -13,17 +13,30 @@
  *   PUT  /api/billing/seats {extraSeats, version} → BillingDetails (Idempotency-Key)
  *   POST /api/billing/resume              → BillingDetails
  *   POST /api/billing/sms-bundles/checkout {quantity:1} → { url } (Idempotency-Key)
- *   POST /api/billing/test/:action {session?} → BillingDetails | { url } (fake provider only)
+ *   GET  /api/billing/plan/preview?interval=year         → BillingChangePreview
+ *   GET  /api/billing/seats/preview?extraSeats=N         → BillingChangePreview
+ *   GET  /api/billing/test/checkout?session=…            → FakeCheckoutSession (fake provider only, else 404)
+ *   POST /api/billing/test/:action {sessionId?, segments?} → FakeBillingActionResult (fake provider only)
+ * Reconciled with apps/api/src/billing (billing.controller.ts, billing.service.ts, fake.provider.ts):
+ * - the fake checkout URL the API returns is `${WEB_ORIGIN}/settings/billing/test-checkout?session=<signed id>`; the
+ *   page reads kind / interval / price / first charge from GET /api/billing/test/checkout, not from the URL;
+ * - the fake portal URL is `${WEB_ORIGIN}/settings/billing/test-portal`;
+ * - a test action that does not apply to the current state answers 409 CONFLICT (`details.test[action]` is false);
+ *   an expired or replaced checkout answers `expired: true` (GET) or 409 (POST); someone else's session 404.
  * Mutations whose 2xx body is not parsed accept any JSON (`z.unknown()`), then refetch the details.
  */
 
 import {
   BILLING_PATHS,
+  BillingChangePreview,
   BillingDetails,
   BillingRedirectResponse,
   BillingStatusResponse,
   type BillingInterval,
   type FakeBillingAction,
+  FakeBillingActionResult,
+  type FakeBillingActionInput,
+  FakeCheckoutSession,
 } from '@repairos/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -37,6 +50,9 @@ export const billingKeys = {
   all: (shopId: string) => [SHOP_SCOPE, shopId, 'billing'] as const,
   details: (shopId: string) => [SHOP_SCOPE, shopId, 'billing', 'details'] as const,
   status: (shopId: string) => [SHOP_SCOPE, shopId, 'billing', 'status'] as const,
+  planPreview: (shopId: string) => [SHOP_SCOPE, shopId, 'billing', 'preview', 'plan'] as const,
+  seatsPreview: (shopId: string, extraSeats: number) => [SHOP_SCOPE, shopId, 'billing', 'preview', 'seats', extraSeats] as const,
+  fakeCheckout: (shopId: string, session: string) => [SHOP_SCOPE, shopId, 'billing', 'test-checkout', session] as const,
 };
 
 const idem = () => ({ 'Idempotency-Key': newIdempotencyKey() });
@@ -98,9 +114,44 @@ export function startSmsBundleCheckout() {
   return apiFetch(BILLING_PATHS.smsBundleCheckout, BillingRedirectResponse, { method: 'POST', json: { quantity: 1 }, headers: idem() });
 }
 
-/** Fake provider test actions; checkout ones carry the session and answer `{ url }` (the return URL). */
-export function runTestAction(action: FakeBillingAction, body: Record<string, unknown> = {}) {
-  return apiFetch(BILLING_PATHS.test(action), z.union([BillingRedirectResponse, z.unknown()]), { method: 'POST', json: body });
+/** G11: what switching to annual charges today. */
+export function usePlanPreview(enabled: boolean) {
+  const shopId = useShopId();
+  return useQuery({
+    queryKey: billingKeys.planPreview(shopId),
+    queryFn: () => apiFetch(`${BILLING_PATHS.planPreview}?interval=year`, BillingChangePreview),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** G12: what changing the extra users to `extraSeats` charges today. */
+export function useSeatsPreview(extraSeats: number, enabled: boolean) {
+  const shopId = useShopId();
+  return useQuery({
+    queryKey: billingKeys.seatsPreview(shopId, extraSeats),
+    queryFn: () => apiFetch(`${BILLING_PATHS.seatsPreview}?extraSeats=${extraSeats}`, BillingChangePreview),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** The fake checkout page's session (kind, interval, price, first charge, expired). */
+export function useFakeCheckoutSession(session: string | null, enabled: boolean) {
+  const shopId = useShopId();
+  return useQuery({
+    queryKey: billingKeys.fakeCheckout(shopId, session ?? ''),
+    queryFn: () => apiFetch(`${BILLING_PATHS.testCheckout}?session=${encodeURIComponent(session ?? '')}`, FakeCheckoutSession),
+    enabled: enabled && !!session,
+    retry: false,
+  });
+}
+
+/** Fake provider test actions. Checkout ones carry `sessionId` and answer `redirectUrl` (pay) or `declined` (fail). */
+export function runTestAction(action: FakeBillingAction, body: FakeBillingActionInput = {}) {
+  return apiFetch(BILLING_PATHS.test(action), FakeBillingActionResult, { method: 'POST', json: body });
 }
 
 /** `window.location.assign`, behind a seam so e2e and unit tests can see where the browser was sent. */

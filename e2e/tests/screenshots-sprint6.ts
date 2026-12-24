@@ -150,7 +150,7 @@ export function sprint6Screenshots() {
 
       test('fake checkout', async ({ page }) => {
         await mockSprint6(page, { billing: { state: 'trial', provider: 'fake' } });
-        await page.goto('/settings/billing/test-checkout?session=cs_test_1');
+        await page.goto('/settings/billing/test-checkout?session=fcs_sub_test_1');
         await expect(page.getByRole('heading', { level: 1, name: 'Test payment: no money moves' })).toBeVisible();
         await shot(page, 'fake-checkout', false);
       });

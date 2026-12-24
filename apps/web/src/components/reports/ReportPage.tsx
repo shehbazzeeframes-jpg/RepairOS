@@ -261,7 +261,7 @@ function useExport(reportKey: ReportKey, rs: ReportState, onLast30: () => void) 
         if (err instanceof CsvTruncatedError) return setProblem({ kind: 'truncated' });
         const code = errorCode(err);
         const status = isApiRequestError(err) ? err.status : 0;
-        if (code === 'EXPORT_TOO_LARGE' || status === 413) return setProblem({ kind: 'too-large' });
+        if (code === 'EXPORT_TOO_LARGE' || status === 422 || status === 413) return setProblem({ kind: 'too-large' });
         if (code === 'RATE_LIMITED' || status === 429)
           return setProblem({ kind: 'rate', retryAt: retryAtText(isApiRequestError(err) ? err.retryAfterSeconds : null, shop.locale, shop.timezone) });
         if (code === 'REPORT_TIMEOUT' || status === 503) return setProblem({ kind: 'timeout' });

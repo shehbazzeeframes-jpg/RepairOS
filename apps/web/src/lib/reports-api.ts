@@ -5,6 +5,10 @@
  *   GET /api/reports/:key?{query}             → REPORT_RESPONSE_SCHEMAS[key] (reports.view)
  *   GET /api/reports/:key/export.csv?{query}  → text/csv, ends with the "Total" row or CSV_TRUNCATION_MARKER
  *   GET /api/reports/sales/invoice-lines.csv  → the Sales summary detail export
+ * Reconciled with apps/api/src/reports (reports.service.ts): 422 EXPORT_TOO_LARGE (> 100,000 rows, checked before
+ * streaming), 429 RATE_LIMITED with Retry-After (30 exports per user per hour), 503 REPORT_TIMEOUT, 403 without
+ * reports.export / reports.view. The file starts with a UTF-8 BOM and ends with the Total row, or with
+ * CSV_TRUNCATION_MARKER when the stream broke after the headers were sent.
  * The query is the report's URL query as-is (`lib/report-query`), so screen, request and CSV use the same filters.
  */
 
@@ -76,7 +80,7 @@ export function exportPath(key: ReportKey, search: string, detail = false): stri
 
 /**
  * Downloads a report CSV: fetch, check the last line, then hand the blob to an anchor. Throws ApiRequestError
- * (413 EXPORT_TOO_LARGE, 429 RATE_LIMITED with `retryAfterSeconds`, 503 REPORT_TIMEOUT, network = status 0) or
+ * (422 EXPORT_TOO_LARGE, 429 RATE_LIMITED with `retryAfterSeconds`, 503 REPORT_TIMEOUT, network = status 0) or
  * CsvTruncatedError. Returns the saved file name.
  */
 export async function downloadReportCsv(path: string, fallbackName: string, opts: { requireTotal?: boolean } = {}): Promise<string> {
@@ -87,15 +91,17 @@ export async function downloadReportCsv(path: string, fallbackName: string, opts
     throw new ApiRequestError({ statusCode: 0, code: 'NETWORK_ERROR', message: 'Export failed. Check your connection and try again.' });
   }
   if (!res.ok) throw await responseError(res);
-  let text: string;
+  // Bytes, not res.text(): text() drops the UTF-8 BOM the API sends for Excel, and the saved file must keep it.
+  let bytes: ArrayBuffer;
   try {
-    text = await res.text();
+    bytes = await res.arrayBuffer();
   } catch {
     throw new CsvTruncatedError();
   }
+  const text = new TextDecoder('utf-8').decode(bytes);
   if ((opts.requireTotal ?? true) ? !isCompleteCsv(text) : lastCsvLine(text).startsWith(CSV_TRUNCATION_MARKER)) throw new CsvTruncatedError();
   const name = filenameFromDisposition(res.headers.get('Content-Disposition'), fallbackName);
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;

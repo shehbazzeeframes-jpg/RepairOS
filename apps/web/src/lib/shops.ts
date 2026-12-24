@@ -10,10 +10,11 @@ import { meQueryKey } from './me';
 import { clearRecentForUser } from './recent-items';
 
 /**
- * Story §7: a person may own up to 3 shops. Not exported by contracts (it's an API env value);
- * the UI only uses it to pre-disable "Create a new shop", the API's SHOP_LIMIT_REACHED is the rule.
+ * Sprint 6 F28: a person may own up to 10 shops (the safety-net cap, an API env value), and a new shop needs every
+ * owned shop paid or complimentary. The web never pre-disables "Create a new shop" on a count: `me.shopCreation`
+ * says why it can't run (UNPAID_SHOP / CAP / RATE) and the API's 403 SHOP_LIMIT_REACHED is the rule. Kept for copy.
  */
-export const MAX_OWNED_SHOPS = 3;
+export const MAX_OWNED_SHOPS = 10;
 
 export function ownedShopCount(me: MeResponse): number {
   return me.memberships.filter((m) => m.role === 'OWNER' && m.status === 'ACTIVE').length;
@@ -30,6 +31,27 @@ export function useSwitchShop() {
       queryClient.removeQueries({ queryKey: ['shop'] });
       queryClient.setQueryData(meQueryKey, me);
       router.push('/');
+    },
+  });
+}
+
+/**
+ * §12.2 "Go to {shop} billing": switch to the blocking shop when it isn't the active one, then open its Billing page.
+ */
+export function useGoToShopBilling() {
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  return useMutation({
+    mutationFn: async ({ shopId, activeShopId }: { shopId: string; activeShopId: string | null }) => {
+      if (shopId === activeShopId) return null;
+      return apiFetch('/api/me/active-shop', MeResponse, { method: 'POST', json: { shopId } });
+    },
+    onSuccess: (me) => {
+      if (me) {
+        queryClient.removeQueries({ queryKey: ['shop'] });
+        queryClient.setQueryData(meQueryKey, me);
+      }
+      router.push('/settings/billing');
     },
   });
 }

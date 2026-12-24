@@ -17,6 +17,7 @@ import {
   MARKET_DEFAULTS,
   POSTCODE_LABELS,
   Shop,
+  ShopLimitReachedDetails,
 } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -29,11 +30,12 @@ import { FullPageLoader } from '@/components/FullPageLoader';
 import { apiFetch, isApiRequestError } from '@/lib/api';
 import { describeTaxDefaults, formatMoney } from '@/lib/format';
 import { COUNTRY_OPTIONS } from '@/lib/markets';
-import { errorMessage } from '@/lib/errors';
+import { errorCode, errorDetails, errorMessage } from '@/lib/errors';
+import { shopCreationCopy } from '@/lib/shop-creation';
 import { meQueryKey } from '@/lib/me';
 import { SHOP_SCOPE } from '@/lib/queries';
 import { useSessionGate } from '@/lib/session-gate';
-import { useSignOut } from '@/lib/shops';
+import { useGoToShopBilling, useSignOut } from '@/lib/shops';
 
 type FormInput = z.input<typeof CreateShopInput>;
 
@@ -103,6 +105,7 @@ function Onboarding() {
   const newShop = searchParams.get('new') === '1';
   const gate = useSessionGate('onboarding', { newShop });
   const signOut = useSignOut();
+  const goToBilling = useGoToShopBilling();
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -146,6 +149,9 @@ function Onboarding() {
     return <ErrorState message={gate.error.message} onRetry={gate.retry} />;
 
   const onSubmit = handleSubmit((values) => createShop.mutate(values));
+  const limitDetails =
+    errorCode(createShop.error) === 'SHOP_LIMIT_REACHED' ? errorDetails(createShop.error, ShopLimitReachedDetails) : null;
+  const limit = limitDetails ? shopCreationCopy(limitDetails) : null;
   const errorStatus = (message: string | undefined) =>
     message ? { type: 'error' as const, message } : undefined;
 
@@ -177,7 +183,27 @@ function Onboarding() {
     >
       <form onSubmit={onSubmit} noValidate aria-label="Set up your shop">
         <FormLayout defaultOptionality="required">
-          {createShop.isError ? (
+          {limit ? (
+            // §12.2: the same 403 SHOP_LIMIT_REACHED as the user-menu dialog (a race); the form keeps its values.
+            <Banner
+              status="error"
+              title={limit.title}
+              description={limit.description}
+              endContent={
+                limit.blockingShopId ? (
+                  <Button
+                    label={limit.actionLabel}
+                    variant="secondary"
+                    size="sm"
+                    isLoading={goToBilling.isPending}
+                    onClick={() =>
+                      goToBilling.mutate({ shopId: limit.blockingShopId!, activeShopId: gate.me?.activeShop?.id ?? null })
+                    }
+                  />
+                ) : undefined
+              }
+            />
+          ) : createShop.isError ? (
             <Banner
               status="error"
               title="Could not create your shop"

@@ -45,6 +45,8 @@ import {
   openPortal,
   resumeSubscription,
   runTestAction,
+  usePlanPreview,
+  useSeatsPreview,
   startCheckout,
   startSmsBundleCheckout,
   switchToAnnual,
@@ -61,21 +63,9 @@ import { BillingStatusText } from './BillingBanner';
 
 // ---------- copy helpers (unit-tested) ----------
 
+/** §9.2 / §18 billing copy: lib/errors SPRINT6_ERROR_COPY covers every billing code. */
 export function billingErrorCopy(err: unknown): string {
-  switch (errorCode(err)) {
-    case 'BILLING_PROVIDER_ERROR':
-      return 'Stripe is not responding. Try again in a minute.';
-    case 'BILLING_NOT_CONFIGURED':
-      return "Billing isn't set up on this server yet.";
-    case 'PLAN_CHANGE_NOT_ALLOWED':
-      return 'To switch back to monthly, contact support.';
-    case 'SMS_BUNDLE_UNAVAILABLE':
-      return "SMS bundles aren't available for this shop.";
-    case 'SUBSCRIPTION_REQUIRED':
-      return 'Subscribe to buy SMS bundles.';
-    default:
-      return errorMessage(err);
-  }
+  return errorMessage(err);
 }
 
 /** Trial charge note (F21): Stripe can't hold a trial shorter than 48 h, so the charge is today. */
@@ -188,6 +178,12 @@ function SwitchToAnnualDialog({ d, onClose }: { d: BillingDetails; onClose: () =
   const refresh = useRefreshBilling();
   const extra = d.seats.extra;
   const yearTotal = d.prices.standard.year + extra * d.prices.extraUser.year;
+  // G11: the exact amount today from the preview; while it loads or if it fails, the copy without the credit.
+  const preview = usePlanPreview(true);
+  const p = preview.data;
+  const chargeText = p
+    ? `You'll be charged ${m(p.amountDueNowMinor)} today${p.creditMinor ? ` (${m(p.nextAmountMinor)} minus a ${m(p.creditMinor)} credit for the unused part of this month)` : ''}.`
+    : `You'll be charged ${m(yearTotal)} today, minus a credit for the unused part of this month.`;
   const a = useAction(switchToAnnual, async () => {
     await refresh();
     showToast({ body: 'Switched to annual billing.' });
@@ -201,7 +197,7 @@ function SwitchToAnnualDialog({ d, onClose }: { d: BillingDetails; onClose: () =
           <MetadataListItem label="Now">{`${m(d.prices.standard.month)} a month${extra ? ` (+ ${m(extra * d.prices.extraUser.month)} for ${extra} extra users)` : ''}`}</MetadataListItem>
           <MetadataListItem label="Annual">{`${m(d.prices.standard.year)} a year${extra ? ` (+ ${m(extra * d.prices.extraUser.year)} for ${extra} extra users)` : ''}`}</MetadataListItem>
         </MetadataList>
-        <Text>{`You'll be charged ${m(yearTotal)} today, minus a credit for the unused part of this month.`}</Text>
+        <Text aria-live="polite">{chargeText}</Text>
         <Text type="supporting" color="secondary">
           Switching back to monthly needs support.
         </Text>
@@ -417,6 +413,9 @@ function UsersSection({ status, d }: { status: BillingStatusResponse; d: Billing
   const per = d?.interval === 'year' ? 'a year' : 'a month';
   const diff = extra - seats.extra;
   const seatsInUse = errorCode(a.error) === 'SEATS_IN_USE';
+  // G12: the prorated amount today, asked for when the confirm opens; without it the copy has no amount.
+  const preview = useSeatsPreview(extra, confirm && diff > 0 && !!d?.actions.changeSeats);
+  const dueNow = preview.data && m ? preview.data.amountDueNowMinor : null;
   return (
     <Section id="users" title="Users">
       <ProgressBar
@@ -468,7 +467,11 @@ function UsersSection({ status, d }: { status: BillingStatusResponse; d: Billing
             isOpen={confirm}
             onOpenChange={setConfirm}
             title={diff > 0 ? `Add ${diff} user${diff === 1 ? '' : 's'}?` : `Remove ${-diff} extra user${diff === -1 ? '' : 's'}?`}
-            description={diff > 0 ? `${m!(diff * perUser)} ${per} more. You'll be charged now for the rest of this billing period.` : "You'll get a credit on your next invoice."}
+            description={
+              diff > 0
+                ? `${m!(diff * perUser)} ${per} more. ${dueNow !== null ? `You'll be charged ${m!(dueNow)} now` : "You'll be charged now"} for the rest of this billing period.`
+                : "You'll get a credit on your next invoice."
+            }
             actionLabel={diff > 0 ? `Add ${diff} user${diff === 1 ? '' : 's'}` : diff === -1 ? 'Remove user' : 'Remove users'}
             cancelLabel="Cancel"
             onAction={a.run}
@@ -482,11 +485,38 @@ function UsersSection({ status, d }: { status: BillingStatusResponse; d: Billing
 
 // ---------- SMS ----------
 
+/*
+ * The bundle return compares credits with the count before checkout. The fake provider (and a fast webhook) grants the
+ * credits before the browser is back, so "before" is remembered when the owner leaves, not read on return.
+ */
+const CREDITS_BEFORE_KEY = (shopId: string) => `repairos.smsCreditsBefore:${shopId}`;
+
+function rememberCreditsBefore(shopId: string, credits: number) {
+  try {
+    window.sessionStorage.setItem(CREDITS_BEFORE_KEY(shopId), String(credits));
+  } catch {
+    // storage off: the return falls back to the credits on arrival
+  }
+}
+
+function takeCreditsBefore(shopId: string): number | null {
+  try {
+    const raw = window.sessionStorage.getItem(CREDITS_BEFORE_KEY(shopId));
+    window.sessionStorage.removeItem(CREDITS_BEFORE_KEY(shopId));
+    return raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 function SmsSection({ status, d, returnBanner }: { status: BillingStatusResponse; d: BillingDetails | null; returnBanner: ReactNode }) {
   const { sms } = status;
   const { shop } = useSession();
   const pct = sms.allowance ? sms.used / sms.allowance : 0;
-  const a = useAction(startSmsBundleCheckout, (r) => goTo(r.url));
+  const a = useAction(startSmsBundleCheckout, (r) => {
+    rememberCreditsBefore(shop.id, sms.credits);
+    goTo(r.url);
+  });
   const isPK = (d?.priceRegion ?? shop.country) === 'PK';
   const reset = new Date();
   const next = new Date(Date.UTC(reset.getUTCFullYear(), reset.getUTCMonth() + 1, 1)).toISOString();
@@ -641,6 +671,7 @@ function useCheckoutReturn(isOwner: boolean, d: BillingDetails | null) {
   const router = useRouter();
   const pathname = usePathname();
   const refresh = useRefreshBilling();
+  const { shop } = useSession();
   const checkout = params.get('checkout');
   const bundle = params.get('bundle');
   const sessionId = params.get('session_id');
@@ -690,7 +721,9 @@ function useCheckoutReturn(isOwner: boolean, d: BillingDetails | null) {
     router.replace(pathname, { scroll: false });
     if (checkout === 'success') void runSync();
     if (bundle === 'success') {
-      const before = d?.sms.credits ?? 0;
+      const before = takeCreditsBefore(shop.id) ?? d?.sms.credits ?? 0;
+      // B2.3: sync grants a paid bundle at once when the webhook hasn't yet (idempotent); then poll for the credits.
+      if (sessionId) void syncCheckout(sessionId).catch(() => undefined);
       pollStatus(
         Date.now() - POLL_MS,
         (s) => s.sms.credits > before,
@@ -739,6 +772,20 @@ function TestControls({ d }: { d: BillingDetails }) {
       showToast({ body: 'Test: 14 days of past due skipped' });
     },
   );
+  const endComp = useAction(
+    () => runTestAction('end_complimentary'),
+    async () => {
+      await refresh();
+      showToast({ body: 'Test: the complimentary period has ended' });
+    },
+  );
+  const credits = useAction(
+    () => runTestAction('grant_credits', { segments: 1000 }),
+    async () => {
+      await refresh();
+      showToast({ body: 'Test: 1,000 SMS credits added' });
+    },
+  );
   const t = d.test ?? ({} as Record<string, boolean>);
   return (
     <Card variant="muted" padding={5}>
@@ -762,9 +809,13 @@ function TestControls({ d }: { d: BillingDetails }) {
             isLoading={skip.busy}
             onClick={skip.run}
           />
+          {t.end_complimentary ? (
+            <Button label="End complimentary now" variant="secondary" isLoading={endComp.busy} onClick={endComp.run} />
+          ) : null}
+          {t.grant_credits ? <Button label="Add 1,000 SMS credits" variant="secondary" isLoading={credits.busy} onClick={credits.run} /> : null}
           <Button label="Open test portal" variant="ghost" href="/settings/billing/test-portal" />
         </HStack>
-        <InlineError error={end.error ?? skip.error} />
+        <InlineError error={end.error ?? skip.error ?? endComp.error ?? credits.error} />
         <AlertDialog
           isOpen={confirm}
           onOpenChange={setConfirm}

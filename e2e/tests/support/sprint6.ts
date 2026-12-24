@@ -9,6 +9,8 @@ import {
   REPORT_DEFINITIONS,
   REPORT_RESPONSE_SCHEMAS,
   billingPricesFor,
+  FakeBillingActionResult,
+  FakeCheckoutSession,
   type BillingBanner,
   type FakeBillingAction,
   type ReportKey,
@@ -187,7 +189,13 @@ export interface BillingWorld {
   seatsUsed: number;
   credits: number;
   version: number;
+  /** The fake checkout session the GET answers as expired (older than 30 minutes or replaced). */
+  checkoutExpired?: boolean;
 }
+
+/** Fake checkout session ids the mocked API hands out: one per kind, like the API's signed ids. */
+export const FAKE_SUB_SESSION = 'fcs_sub_test_1';
+export const FAKE_SMS_SESSION = 'fcs_sms_test_1';
 
 export function billingDetails(w: BillingWorld): BillingDetails {
   const s = w.state;
@@ -200,8 +208,8 @@ export function billingDetails(w: BillingWorld): BillingDetails {
   const prices = billingPricesFor('GB');
   const amount = (w.interval === 'year' ? prices.standard.year : prices.standard.month) + w.extraSeats * (w.interval === 'year' ? prices.extraUser.year : prices.extraUser.month);
   const test: Record<FakeBillingAction, boolean> = {
-    checkout_pay: true,
-    checkout_fail: true,
+    checkout_pay: ['trial', 'trial_ending', 'trial_ended', 'canceled'].includes(s),
+    checkout_fail: ['trial', 'trial_ending', 'trial_ended', 'canceled'].includes(s),
     cancel_at_period_end: s === 'active',
     resume: s === 'cancelling',
     make_next_payment_fail: s === 'active',
@@ -209,7 +217,9 @@ export function billingDetails(w: BillingWorld): BillingDetails {
     end_period_now: sub,
     end_trial_now: s === 'trial' || s === 'trial_ending',
     skip_past_due_14_days: s === 'past_due',
-    sms_bundle_pay: true,
+    sms_bundle_pay: sub && !readOnly,
+    end_complimentary: s === 'complimentary',
+    grant_credits: true,
   };
   return BillingDetails.parse({
     mode: readOnly ? 'READ_ONLY' : 'FULL',
@@ -269,6 +279,28 @@ export function billingStatus(w: BillingWorld, canManage = false): BillingStatus
   });
 }
 
+/** GET /api/billing/test/checkout (billing.service fakeCheckout): what the fake checkout page shows. */
+export function fakeCheckoutSession(w: BillingWorld, sessionId: string, origin: string): FakeCheckoutSession {
+  const prices = billingPricesFor('GB');
+  const sms = sessionId === FAKE_SMS_SESSION;
+  const trialKept = !sms && (w.state === 'trial' || w.state === 'trial_ending');
+  return FakeCheckoutSession.parse({
+    sessionId,
+    kind: sms ? 'sms_bundle' : 'subscription',
+    shopName: SHOP.name,
+    interval: sms ? null : w.interval,
+    priceRegion: 'GB',
+    currency: prices.currency,
+    amountMinor: sms ? (prices.smsBundle?.amountMinor ?? 0) : w.interval === 'year' ? prices.standard.year : prices.standard.month,
+    firstChargeAt: trialKept ? new Date(Date.now() + (w.state === 'trial_ending' ? 3 : 10) * 86_400_000).toISOString() : null,
+    segments: sms ? 1000 : null,
+    expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+    expired: !!w.checkoutExpired,
+    successUrl: `${origin}/settings/billing?${sms ? 'bundle' : 'checkout'}=success&session_id=${encodeURIComponent(sessionId)}`,
+    cancelUrl: `${origin}/settings/billing?${sms ? 'bundle' : 'checkout'}=cancelled`,
+  });
+}
+
 // ---------- the fake ----------
 
 export interface Sprint6Options {
@@ -313,10 +345,32 @@ export async function mockSprint6(page: Page, opts: Sprint6Options = {}): Promis
     'GET /api/shop/sales-settings': (r) => r.fulfill({ status: 404, json: apiError(404, 'NOT_FOUND', 'none') }),
     'GET /api/billing': (r) => json(r, billingDetails(billing)),
     'GET /api/billing/status': (r) => json(r, billingStatus(billing, isOwner)),
-    'POST /api/billing/checkout': (r) => json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-checkout?session=cs_test_1` }),
+    // The real API (fake provider) answers `${WEB_ORIGIN}/settings/billing/test-checkout?session=<signed id>`.
+    'POST /api/billing/checkout': (r) => json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-checkout?session=${FAKE_SUB_SESSION}` }),
+    'POST /api/billing/sms-bundles/checkout': (r) => json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-checkout?session=${FAKE_SMS_SESSION}` }),
     'POST /api/billing/portal': (r) => json(r, { url: `${new URL(r.request().url()).origin}/settings/billing/test-portal` }),
+    'GET /api/billing/test/checkout': (r) => {
+      const url = new URL(r.request().url());
+      const session = url.searchParams.get('session') ?? '';
+      if (session !== FAKE_SUB_SESSION && session !== FAKE_SMS_SESSION) return json(r, apiError(404, 'NOT_FOUND', 'Test checkout not found'), 404);
+      return json(r, fakeCheckoutSession(billing, session, url.origin));
+    },
+    'GET /api/billing/plan/preview': (r) => {
+      const prices = billingPricesFor('GB');
+      const next = prices.standard.year + billing.extraSeats * prices.extraUser.year;
+      const credit = Math.round((prices.standard.month + billing.extraSeats * prices.extraUser.month) / 2);
+      return json(r, { amountDueNowMinor: next - credit, creditMinor: credit, nextAmountMinor: next, nextPaymentDate: null, currency: 'GBP' });
+    },
+    'GET /api/billing/seats/preview': (r) => {
+      const prices = billingPricesFor('GB');
+      const n = Number(new URL(r.request().url()).searchParams.get('extraSeats') ?? 0);
+      const per = billing.interval === 'year' ? prices.extraUser.year : prices.extraUser.month;
+      const base = billing.interval === 'year' ? prices.standard.year : prices.standard.month;
+      return json(r, { amountDueNowMinor: Math.max(0, Math.round(((n - billing.extraSeats) * per) / 2)), creditMinor: 0, nextAmountMinor: base + n * per, nextPaymentDate: null, currency: 'GBP' });
+    },
     'POST /api/billing/sync': (r) => {
-      billing.state = 'active';
+      const body = (r.request().postDataJSON() ?? {}) as { sessionId?: string };
+      if (body.sessionId !== FAKE_SMS_SESSION) billing.state = 'active';
       return json(r, billingStatus(billing, true));
     },
     'POST /api/billing/resume': (r) => {
@@ -335,9 +389,26 @@ export async function mockSprint6(page: Page, opts: Sprint6Options = {}): Promis
       return json(r, {});
     },
     'POST /api/billing/test/:action': (r) => {
-      const action = new URL(r.request().url()).pathname.split('/').pop() as FakeBillingAction;
-      if (action === 'checkout_pay') return json(r, { url: `${new URL(r.request().url()).origin}/settings/billing?checkout=success&session_id=cs_test_1` });
-      if (action === 'checkout_fail') return json(r, {});
+      const url = new URL(r.request().url());
+      const action = url.pathname.split('/').pop() as FakeBillingAction;
+      const body = (r.request().postDataJSON() ?? {}) as { sessionId?: string; segments?: number };
+      const result = (o: { redirectUrl?: string | null; declined?: boolean } = {}) =>
+        json(r, FakeBillingActionResult.parse({ ok: !o.declined, redirectUrl: o.redirectUrl ?? null, declined: !!o.declined, status: billingStatus(billing, true) }));
+      // Like billing.service testAction: 409 when `details.test[action]` is false.
+      if (!billingDetails(billing).test?.[action]) return json(r, apiError(409, 'CONFLICT', 'This test action does not apply to the current billing state.'), 409);
+      if (action === 'checkout_pay' || action === 'checkout_fail' || action === 'sms_bundle_pay') {
+        if (billing.checkoutExpired) return json(r, apiError(409, 'CONFLICT', 'This test checkout has expired. Start again from Billing.'), 409);
+        const session = body.sessionId ?? '';
+        if ((action === 'sms_bundle_pay') !== (session === FAKE_SMS_SESSION)) return json(r, apiError(409, 'CONFLICT', 'Wrong test checkout.'), 409);
+        if (action === 'checkout_fail') return result({ declined: true });
+        if (action === 'sms_bundle_pay') billing.credits += 1000;
+        else billing.state = 'active';
+        return result({ redirectUrl: fakeCheckoutSession(billing, session, url.origin).successUrl });
+      }
+      if (action === 'grant_credits') {
+        billing.credits += body.segments ?? 1000;
+        return result();
+      }
       const next: Partial<Record<FakeBillingAction, BillingState>> = {
         cancel_at_period_end: 'cancelling',
         resume: 'active',
@@ -346,9 +417,10 @@ export async function mockSprint6(page: Page, opts: Sprint6Options = {}): Promis
         end_period_now: billing.state === 'cancelling' ? 'canceled' : billing.state,
         end_trial_now: 'trial_ended',
         skip_past_due_14_days: 'payment_failed',
+        end_complimentary: 'canceled',
       };
       if (next[action]) billing.state = next[action]!;
-      return json(r, {});
+      return result();
     },
     'GET /api/reports/:key': (r) => {
       const url = new URL(r.request().url());

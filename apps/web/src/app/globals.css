@@ -1,2 +1,32 @@
 @import '@astryxdesign/core/reset.css';
 @import '@astryxdesign/core/astryx.css';
+
+/* Sprint 6 §5 (PV1): reports print through this stylesheet; what is on screen prints. */
+/* !important: these must beat the components' own display (StyleX classes). */
+[data-print-only] {
+  display: none !important;
+}
+@page us-portrait { size: letter portrait; margin: 12mm; }
+@page us-landscape { size: letter landscape; margin: 12mm; }
+@page a4-portrait { size: A4 portrait; margin: 12mm; }
+@page a4-landscape { size: A4 landscape; margin: 12mm; }
+@media print {
+  [data-print-hide],
+  nav,
+  header,
+  [role='region'][aria-label='Notifications'] {
+    display: none !important;
+  }
+  [data-print-only] {
+    display: flex !important;
+  }
+  [data-report-root][data-paper='letter'][data-orientation='portrait'] { page: us-portrait; }
+  [data-report-root][data-paper='letter'][data-orientation='landscape'] { page: us-landscape; }
+  [data-report-root][data-paper='a4'][data-orientation='portrait'] { page: a4-portrait; }
+  [data-report-root][data-paper='a4'][data-orientation='landscape'] { page: a4-landscape; }
+  [data-report-root] thead { display: table-header-group; }
+  [data-report-root] tr { break-inside: avoid; }
+  [data-report-root] tfoot { break-before: avoid; }
+  [data-report-root] [data-report-num] { white-space: nowrap; }
+  [data-report-chart] svg { max-height: 160px; }
+}

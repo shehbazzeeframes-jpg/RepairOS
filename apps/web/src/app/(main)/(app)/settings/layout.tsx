@@ -24,6 +24,8 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
   const current = settingsItemFor(pathname)?.href ?? '';
 
   if (items.length === 0) return <NoAccess />;
+  // Spec sprint6 §11.1: the fake checkout is a centred card with the settings list hidden.
+  if (pathname.startsWith('/settings/billing/test-checkout')) return <>{children}</>;
 
   if (isCompact) {
     return (

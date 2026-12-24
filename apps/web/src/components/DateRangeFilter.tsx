@@ -16,7 +16,10 @@ export interface NamedRange {
   range: LocalDateRange;
 }
 
-/** DateRangeInput over shop-local "YYYY-MM-DD" strings, weeks starting Monday. */
+/**
+ * DateRangeInput over shop-local "YYYY-MM-DD" strings. Weeks start on the market's day (G13: Sunday in the US, Monday
+ * in GB and PK): pass `weekStartsOn` from `weekStartsOn(shop.country)`; Monday when omitted.
+ */
 export function DateRangeFilter({
   label,
   value,
@@ -25,6 +28,8 @@ export function DateRangeFilter({
   maxDays,
   max,
   error,
+  weekStartsOn = 1,
+  isLabelHidden,
 }: {
   label: string;
   value: LocalDateRange;
@@ -34,6 +39,9 @@ export function DateRangeFilter({
   /** Latest selectable date (today in shop time). */
   max?: string;
   error?: string;
+  /** 0 = Sunday, 1 = Monday (contracts `weekStartsOn`). */
+  weekStartsOn?: 0 | 1;
+  isLabelHidden?: boolean;
 }) {
   const tooLong = daysInRange(value.from, value.to) > maxDays;
   return (
@@ -44,7 +52,8 @@ export function DateRangeFilter({
         if (r) onChange({ from: r.start, to: r.end });
       }}
       hasClear={false}
-      weekStartsOn="mon"
+      weekStartsOn={weekStartsOn === 0 ? 'sun' : 'mon'}
+      isLabelHidden={isLabelHidden}
       maxRangeSpan={maxDays}
       max={max as ISODate | undefined}
       width={300}

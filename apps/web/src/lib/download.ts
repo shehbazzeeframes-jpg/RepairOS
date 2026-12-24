@@ -1,4 +1,4 @@
-import { ApiRequestError, shopHeaderFor, toApiError } from './api';
+import { ApiRequestError, responseError, shopHeaderFor } from './api';
 
 /** The file name from a Content-Disposition header (`filename*=` wins over `filename=`), or the fallback. */
 export function filenameFromDisposition(header: string | null, fallback: string): string {
@@ -35,7 +35,7 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
       message: 'Could not reach RepairOS. Check your connection and try again.',
     });
   }
-  if (!res.ok) throw new ApiRequestError(await toApiError(res));
+  if (!res.ok) throw await responseError(res);
 
   const name = filenameFromDisposition(res.headers.get('Content-Disposition'), fallbackName);
   const url = URL.createObjectURL(await res.blob());

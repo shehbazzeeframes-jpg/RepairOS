@@ -52,12 +52,15 @@ import { useDashboard } from '@/lib/sprint2-queries';
 import { useInventorySummary } from '@/lib/inventory-queries';
 import { formatTime, todayInZone } from '@/lib/timezone';
 import { useMoney } from '@/components/quote/QuotePanel';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { BusinessRow, GettingStartedCard, WaitingForPickupCard } from './dashboard/Sprint6Sections';
+import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
 
-function Tile({
+export function Tile({
   label,
   value,
   href,
@@ -74,7 +77,7 @@ function Tile({
   value: number | string | undefined;
   href: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
-  hint: string;
+  hint: ReactNode;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
@@ -160,7 +163,7 @@ export function lowStockTileValues(s: InventorySummary): {
   };
 }
 
-function LowStockTile() {
+function LowStockTile({ reportLink = false }: { reportLink?: boolean }) {
   const q = useInventorySummary();
   const can = useCan();
   const [isOrdering, setIsOrdering] = useState(false);
@@ -182,7 +185,7 @@ function LowStockTile() {
         }
         label="Low stock"
         value={v?.value}
-        href="/inventory/products?stock=low"
+        href={reportLink ? '/reports/low-stock' : '/inventory/products?stock=low'}
         icon={ArrowTrendingDownIcon}
         hint={v?.hint ?? ''}
         ariaLabel={v?.ariaLabel}
@@ -213,7 +216,7 @@ function Welcome() {
 }
 
 /** Sprint 5 (spec sprint5 §16): Register, Balance due and (reports.view) Sales today. */
-function SalesTiles({ sales }: { sales: DashboardSales }) {
+function SalesTiles({ sales, hasBusiness }: { sales: DashboardSales; hasBusiness: boolean }) {
   const { shop } = useSession();
   const can = useCan();
   const money = useMoney();
@@ -237,7 +240,7 @@ function SalesTiles({ sales }: { sales: DashboardSales }) {
         action={!open.length && can('register.operate') ? <Button label="Open register" size="sm" variant="ghost" href="/sales/register" /> : undefined}
         {...noop}
       />
-      {sales.balanceDue.totalMinor > 0 ? (
+      {sales.balanceDue.totalMinor > 0 && !hasBusiness ? (
         <Tile
           label="Balance due"
           value={money(sales.balanceDue.totalMinor)}
@@ -247,7 +250,7 @@ function SalesTiles({ sales }: { sales: DashboardSales }) {
           {...noop}
         />
       ) : null}
-      {sales.salesToday && can('reports.view') ? (
+      {sales.salesToday && can('reports.view') && !hasBusiness ? (
         <Tile
           label="Sales today"
           value={money(sales.salesToday.netMinor)}
@@ -290,7 +293,7 @@ export function Dashboard() {
       {can('tickets.create') ? (
         <HStack gap={2} vAlign="center">
           <ShortcutHint keys="n" label="New ticket" />
-          <Button
+          <WriteButton
             label="New ticket"
             variant="primary"
             icon={<Icon icon={PlusIcon} />}
@@ -322,6 +325,8 @@ export function Dashboard() {
     isError: query.isError,
     onRetry: () => void query.refetch(),
   };
+  // Business row: reports.view and the API sent the block (or it's still loading).
+  const hasBusiness = can('reports.view') && (query.isPending || !!query.data?.business);
   const myQueue = query.data?.myQueue ?? [];
   const unassigned = query.data?.unassigned ?? [];
   const now = query.data ? Date.parse(query.data.counts.serverNow) : undefined;
@@ -330,7 +335,14 @@ export function Dashboard() {
     <VStack gap={6}>
       <title>Dashboard · RepairOS</title>
       {header}
+      {query.data?.gettingStarted && me.role === 'OWNER' ? <GettingStartedCard data={query.data.gettingStarted} /> : null}
       <DashboardUsageBanner />
+      <VStack as="section" aria-labelledby="today-title" gap={3}>
+      <VisuallyHidden>
+        <Heading level={2} id="today-title">
+          Today
+        </Heading>
+      </VisuallyHidden>
       <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
         <Tile
           label="Open tickets"
@@ -369,9 +381,19 @@ export function Dashboard() {
           hint="Promised for today"
           {...tileState}
         />
-        {can('inventory.view') ? <LowStockTile /> : null}
-        {sales && can('pos.sell') ? <SalesTiles sales={sales} /> : null}
+        {can('inventory.view') && !hasBusiness ? <LowStockTile /> : null}
+        {sales && can('pos.sell') ? <SalesTiles sales={sales} hasBusiness={hasBusiness} /> : null}
       </Grid>
+      </VStack>
+      {hasBusiness ? (
+        <BusinessRow
+          business={query.data?.business}
+          Tile={Tile}
+          state={tileState}
+          lowStockTile={can('inventory.view') ? <LowStockTile reportLink /> : null}
+        />
+      ) : null}
+      {query.data?.waitingForPickup ? <WaitingForPickupCard data={query.data.waitingForPickup} /> : null}
 
       <ToSendCard />
       <Card padding={5}>

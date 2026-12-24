@@ -9,10 +9,13 @@
  * below 1180px the search field narrows; below 900px "New ticket" and the clock drop to icon-only.
  */
 
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { AppShell } from '@astryxdesign/core/AppShell';
+import { Badge } from '@astryxdesign/core/Badge';
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { HStack } from '@astryxdesign/core/HStack';
 import {
   DropdownMenu,
   DropdownMenuDivider,
@@ -34,6 +37,7 @@ import {
   ArrowRightStartOnRectangleIcon,
   BuildingStorefrontIcon,
   Cog6ToothIcon,
+  CreditCardIcon,
   UserCircleIcon,
   PlusIcon,
   WrenchScrewdriverIcon,
@@ -48,7 +52,11 @@ import { lookupProduct } from '@/components/inventory/scan-lookup';
 import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { BillingBanner, WriteButton } from './billing/BillingBanner';
+import { OfflineBanner } from './OfflineBanner';
 import { ClockControl } from './ClockControl';
+import { READ_ONLY_TOAST, billingBadge, useCanWrite } from '@/lib/billing';
+import { shopCreationCopy } from '@/lib/shop-creation';
 import { CommandSearch } from './CommandSearch';
 import { dismissAccessRemoved, useAccessRemoved } from '@/lib/access-removed';
 import { errorMessage } from '@/lib/errors';
@@ -70,8 +78,34 @@ function UserMenu() {
   const switchShop = useSwitchShop();
   const showSettings = visibleSettingsNav(me.permissions).length > 0;
   const atShopLimit = ownedShopCount(me) >= MAX_OWNED_SHOPS;
+  const [blocked, setBlocked] = useState(false);
+  const creation = me.shopCreation;
+  const blockCopy = creation && !creation.allowed ? shopCreationCopy(creation) : null;
+  const badge = me.billing ? billingBadge(me.billing, shop.locale) : null;
 
   return (
+    <>
+    {blockCopy ? (
+      <AlertDialog
+        isOpen={blocked}
+        onOpenChange={setBlocked}
+        title={blockCopy.title}
+        description={blockCopy.description}
+        actionLabel={blockCopy.actionLabel}
+        cancelLabel={blockCopy.blockingShopId ? 'Cancel' : undefined}
+        onAction={() => {
+          setBlocked(false);
+          const target = blockCopy.blockingShopId;
+          if (!target) return;
+          if (target === shop.id) router.push('/settings/billing');
+          else
+            switchShop.mutate(target, {
+              onSuccess: () => router.push('/settings/billing'),
+              onError: (err) => showToast({ body: errorMessage(err), type: 'error' }),
+            });
+        }}
+      />
+    ) : null}
     <DropdownMenu
       alignment="end"
       menuWidth={280}
@@ -91,12 +125,23 @@ function UserMenu() {
           <Text type="supporting" color="secondary" maxLines={1}>
             {roleLabel(me.role)} · {me.user.email}
           </Text>
+          {badge ? (
+            <HStack gap={2} vAlign="center">
+              <Text type="supporting" color="secondary" maxLines={1}>
+                {shop.name}
+              </Text>
+              <Badge variant={badge.variant} label={badge.label} />
+            </HStack>
+          ) : null}
         </VStack>
       }
     >
       <DropdownMenuItem label="My profile" icon={UserCircleIcon} href="/profile" />
       {showSettings ? (
         <DropdownMenuItem label="Settings" icon={Cog6ToothIcon} href="/settings" />
+      ) : null}
+      {me.billing?.isOwnerBilling ? (
+        <DropdownMenuItem label="Billing" icon={CreditCardIcon} href="/settings/billing" description={badge?.label} />
       ) : null}
       {me.memberships.length > 1 ? (
         <>
@@ -128,9 +173,9 @@ function UserMenu() {
       <DropdownMenuItem
         label="Create a new shop"
         icon={BuildingStorefrontIcon}
-        isDisabled={atShopLimit}
-        description={atShopLimit ? API_ERROR_MESSAGES.SHOP_LIMIT_REACHED : undefined}
-        onClick={() => router.push('/onboarding?new=1')}
+        isDisabled={atShopLimit && !blockCopy}
+        description={atShopLimit && !blockCopy ? API_ERROR_MESSAGES.SHOP_LIMIT_REACHED : undefined}
+        onClick={() => (blockCopy ? setBlocked(true) : router.push('/onboarding?new=1'))}
       />
       <DropdownMenuItem
         label="Sign out"
@@ -138,6 +183,7 @@ function UserMenu() {
         onClick={() => void signOut()}
       />
     </DropdownMenu>
+    </>
   );
 }
 
@@ -264,6 +310,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
     },
   });
   const nClaimed = useKeyClaimed('n');
+  const write = useCanWrite();
   useHotkeys([
     { keys: 'mod+k', allowInInputs: true, onPress: () => setSearchOpen(true) },
     {
@@ -273,13 +320,14 @@ export function AppFrame({ children }: { children: ReactNode }) {
     },
     {
       keys: 'n',
-      onPress: () => router.push('/tickets/new'),
+      onPress: () => (write.canWrite ? router.push('/tickets/new') : showToast({ body: write.reason === 'OFFLINE' ? "You're offline" : READ_ONLY_TOAST })),
       // A screen's own N wins (the sale complete screen's New sale, spec sprint5 §0.4).
       isDisabled: !canCreate || pathname === '/tickets/new' || searchOpen || nClaimed,
     },
   ]);
 
   return (
+    <>
     <AppShell
       contentPadding={6}
       topNav={
@@ -317,7 +365,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
             <>
               <ClockControl isCompact={isCompact} />
               {canCreate ? (
-                <Button
+                <WriteButton
                   label="New ticket"
                   variant="primary"
                   icon={<Icon icon={PlusIcon} />}
@@ -358,7 +406,11 @@ export function AppFrame({ children }: { children: ReactNode }) {
         </SideNav>
       }
     >
-      <VStack gap={6}>
+      <VStack gap={6} id="main-content" tabIndex={-1}>
+        <OfflineBanner />
+        <VStack gap={6} aria-live="polite" data-print-hide="">
+          <BillingBanner />
+        </VStack>
         <StagingBanner />
         <AccessRemovedBanner />
         <ShopChangedBanner />
@@ -366,5 +418,6 @@ export function AppFrame({ children }: { children: ReactNode }) {
         <CommandSearch isOpen={searchOpen} onOpenChange={setSearchOpen} />
       </VStack>
     </AppShell>
+    </>
   );
 }

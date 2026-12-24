@@ -81,7 +81,6 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Reports',
         icon: ChartBarIcon,
         selectedIcon: ChartBarSolid,
-        sprint: 6,
         description: 'Sales, turnaround time, technician performance and tax summaries.',
       },
       {

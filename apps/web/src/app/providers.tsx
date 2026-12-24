@@ -17,7 +17,12 @@ function makeQueryClient() {
   const onError = (error: unknown) => {
     if (
       isApiRequestError(error) &&
-      (error.status === 403 || error.body.code === 'ACTIVE_SHOP_CHANGED')
+      (error.status === 403 ||
+        error.body.code === 'ACTIVE_SHOP_CHANGED' ||
+        // Sprint 6 §8.3: the shop became read-only between requests; me.billing turns the banner and every
+        // WriteButton on at once.
+        error.status === 402 ||
+        error.body.code === 'SHOP_READ_ONLY')
     ) {
       // The banner "You're now working in {shop}" (A13) survives the shell remount via this latch.
       if (error.body.code === 'ACTIVE_SHOP_CHANGED') noteShopChanged(getRequestShopId());

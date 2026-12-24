@@ -1,5 +1,8 @@
 'use client';
 
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { seatLimitCopy } from '@/lib/shop-creation';
+import { can } from '@/lib/permissions';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
@@ -35,7 +38,6 @@ import {
   ChangeRoleDialog,
   InviteDialog,
   InviteLinkDialog,
-  SEAT_LIMIT_MESSAGE,
 } from '@/components/staff/dialogs';
 import { apiFetch } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
@@ -184,13 +186,19 @@ function StaffPageContent() {
     ];
   };
 
+  // §12.1: seat-limit copy per viewer (owner subscribed / owner in trial / manager).
+  const isOwnerBilling = can(me.permissions, 'billing.manage');
+  const seatCopy = seatLimitCopy(
+    seats ? { limit: seats.limit, canAddSeats: isOwnerBilling && me.billing?.status !== 'TRIALING', isTrial: me.billing?.status === 'TRIALING' } : null,
+    isOwnerBilling,
+  );
   const inviteButton = canManage ? (
-    <Button
+    <WriteButton
       label="Invite staff"
       variant="primary"
       icon={<Icon icon={UserPlusIcon} />}
       isDisabled={atLimit}
-      tooltip={atLimit ? SEAT_LIMIT_MESSAGE : undefined}
+      tooltip={atLimit ? seatCopy.description : undefined}
       onClick={() => setInviting(true)}
     />
   ) : null;
@@ -209,11 +217,11 @@ function StaffPageContent() {
       {seats ? (
         <VStack gap={2} maxWidth={420}>
           <ProgressBar
-            label="Seats"
+            label="Users"
             value={seats.used}
             max={seats.limit}
             hasValueLabel
-            formatValueLabel={(v, max) => `${v} of ${max} users`}
+            formatValueLabel={(v, max) => `${v} of ${max} used`}
             variant={atLimit ? 'warning' : 'accent'}
           />
           <Text type="supporting" color="secondary">
@@ -223,7 +231,12 @@ function StaffPageContent() {
       ) : null}
 
       {atLimit && canManage ? (
-        <Banner status="warning" title="All seats are in use" description={SEAT_LIMIT_MESSAGE} />
+        <Banner
+          status="warning"
+          title={seatCopy.title}
+          description={seatCopy.description}
+          endContent={seatCopy.action ? <Button label={seatCopy.action.label} size="sm" variant="secondary" href={seatCopy.action.href} /> : undefined}
+        />
       ) : null}
 
       <HStack>

@@ -28,6 +28,7 @@ import {
 } from '@repairos/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { weekStartsOn } from '@repairos/contracts';
 import { DateRangeFilter } from '@/components/DateRangeFilter';
 import { DownloadAnchor } from '@/components/DownloadAnchor';
 import { LoadError, PageIntro, RowsSkeleton } from '@/components/PageStates';
@@ -217,6 +218,7 @@ function TimesheetsContent() {
 
       <HStack gap={4} vAlign="end" wrap="wrap">
         <DateRangeFilter
+          weekStartsOn={weekStartsOn(shop.country)}
           label="Dates"
           value={range}
           onChange={setRange}

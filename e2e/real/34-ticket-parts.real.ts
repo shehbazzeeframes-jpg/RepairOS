@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { signInContext, toast } from './support/stack';
 import { call, checkIn, ok, type Json } from './support/sprint2';
 import { createService } from './support/sprint3';
+import { openRegisterApi } from './support/sprint5';
+import { sellOk } from './support/sprint5qa';
 import {
   addPart,
   expectLedger,
@@ -153,7 +155,10 @@ test('TP-03 cancel returns only the ticked lines; reopen takes the returned ones
     const ready = S.statuses['Ready for pickup'];
     await ok(o, 'POST', `/api/tickets/${t.id}/status`, { statusId: ready.id });
     const before = ledger(B.id).count;
-    await ok(o, 'POST', `/api/tickets/${t.id}/status`, { statusId: S.statuses.Collected.id });
+    // Sprint 5: collecting a priced ticket goes through checkout (collect guard); checkout + collect moves no stock either.
+    const session = await openRegisterApi(o);
+    await sellOk(o, session.id, { ticketIds: [t.id] }, 'exact-cash', { collect: { ticketIds: [t.id] } });
+    expect((await ok(o, 'GET', `/api/tickets/${t.id}`)).status.name).toBe('Collected');
     expect(ledger(B.id).count).toBe(before);
     expectLedger(B.id, 1);
   } finally {

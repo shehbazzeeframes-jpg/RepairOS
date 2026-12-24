@@ -79,6 +79,15 @@ export function toApiError(exception: unknown): ApiError {
   return { statusCode: 500, code: 'INTERNAL', message: 'Something went wrong' };
 }
 
+/**
+ * Sprint 6 (P3.2, G18): every error body carries the request id that pino-http set as the `x-request-id` response
+ * header (exposed through CORS), so the web's "Page could not load" can show it for support.
+ */
+export function sendApiError(res: Response, body: ApiError): void {
+  const id = res.getHeader('x-request-id');
+  res.status(body.statusCode).json(typeof id === 'string' ? { ...body, requestId: id } : body);
+}
+
 @Catch()
 export class ApiErrorFilter implements ExceptionFilter {
   private readonly logger = new Logger('ApiErrorFilter');
@@ -98,6 +107,6 @@ export class ApiErrorFilter implements ExceptionFilter {
     }
     const res = host.switchToHttp().getResponse<Response>();
     if (res.headersSent) return;
-    res.status(body.statusCode).json(body);
+    sendApiError(res, body);
   }
 }

@@ -22,6 +22,15 @@ export interface MembershipRef {
   deactivatedAt: Date | null;
 }
 
+/** BEGIN / COMMIT / ROLLBACK / SAVEPOINT and the per-transaction RLS context (`set_config`) are not "work" statements. */
+const NOT_COUNTED = /^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|DEALLOCATE|SET\s|SELECT\s+set_config\()/i;
+
+/** One line, at most 500 characters: what the slow-query alert logs. */
+export function normaliseSql(sql: string): string {
+  const one = sql.replace(/\s+/g, ' ').trim();
+  return one.length > 500 ? `${one.slice(0, 500)}…` : one;
+}
+
 /**
  * Owns the Prisma connection (as repairos_app) and hands out scoped access.
  * Tenant data must be read/written through `forShop()`; `base` is only for auth tables
@@ -31,9 +40,22 @@ export interface MembershipRef {
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   readonly base: PrismaClient;
   private readonly logger = new Logger('Transactions');
+  private readonly slowLogger = new Logger('SlowQuery');
+  /**
+   * Sprint 6 (P4.6): statements run by this process (transaction control and the RLS `set_config` excluded). Tests read
+   * it before and after a request to enforce per-route statement budgets (requests in one test run one after another).
+   */
+  statementCount = 0;
 
   constructor(@Inject(CONFIG) config: AppConfig) {
-    this.base = createPrismaClient(config.databaseUrl);
+    const slowMs = config.slowQueryMs;
+    this.base = createPrismaClient(config.databaseUrl, {
+      onQuery: (e) => {
+        if (!NOT_COUNTED.test(e.query)) this.statementCount += 1;
+        // P4.3: the normalised text only (Prisma sends parameters separately; they are never logged).
+        if (slowMs > 0 && e.durationMs >= slowMs) this.slowLogger.warn(`ALERT slow-query ms=${e.durationMs} sql=${normaliseSql(e.query)}`);
+      },
+    });
   }
 
   /** Fails startup if the connection would bypass RLS (superuser, BYPASSRLS or table owner). */

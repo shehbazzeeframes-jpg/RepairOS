@@ -53,6 +53,7 @@ import {
   personOf,
   sessionDto,
 } from './session-read';
+import { hasAnyRows } from '../common/has-any';
 
 /** The parsed cash-movement body (contracts schema output). */
 export type CashMovementData = ReturnType<typeof CreateCashMovementInput.parse>;
@@ -359,6 +360,10 @@ export class RegisterSessionsService {
           rows.length > q.limit && last
             ? encodeKeyset([last.openedAt.toISOString(), last.id])
             : null,
+        // Sprint 6 (G17): any session this viewer may list (Front desk "mine": sessions they closed).
+        hasAny: await hasAnyRows({ itemCount: items.length, cursor: q.cursor }, () =>
+          tx.registerSession.findFirst({ where: mine ? { status: 'CLOSED', closedByUserId: actor.userId } : {}, select: { id: true } }),
+        ),
       };
     });
   }

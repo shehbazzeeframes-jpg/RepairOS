@@ -40,6 +40,14 @@ export class ShopSettingsController {
     return this.settings.updateTaxSettings(actor, input);
   }
 
+  /** Sprint 6 (G16): `TAX_REVIEWED_PATH`, "These are right" on the Tax page. */
+  @RequirePermission('tax.manage')
+  @Post('tax-settings/reviewed')
+  @HttpCode(200)
+  confirmTaxReviewed(@CurrentActor() actor: Actor): Promise<TaxSettings> {
+    return this.settings.confirmTaxReviewed(actor);
+  }
+
   @RequirePermission('settings.manage')
   @Put('hours')
   updateHours(@CurrentActor() actor: Actor, @ZodBody(UpdateBusinessHoursInput) input: UpdateBusinessHoursInput): Promise<BusinessHoursResponse> {

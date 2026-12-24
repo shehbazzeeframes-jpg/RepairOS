@@ -61,6 +61,7 @@ import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 import { PURCHASING_CONTROLLERS, PURCHASING_PROVIDERS } from './purchasing/purchasing.module';
 import { INVENTORY_CONTROLLERS, INVENTORY_PROVIDERS } from './inventory/inventory.module';
 import { REGISTERS_CONTROLLERS, REGISTERS_PROVIDERS } from './registers/registers.module';
+import { DASHBOARD_S6_CONTROLLERS, DASHBOARD_S6_PROVIDERS } from './dashboard-s6/dashboard-s6.module';
 import { SALES_CONTROLLERS, SALES_PROVIDERS } from './sales/sales.module';
 import { SALES_PRINT_CONTROLLERS, SALES_PRINT_PROVIDERS } from './sales-print/sales-print.module';
 
@@ -102,6 +103,8 @@ export const CONTROLLERS = [
   ...INVENTORY_CONTROLLERS,
   // Sprint 5: sales settings, registers, register sessions
   ...REGISTERS_CONTROLLERS,
+  // Sprint 6: dashboard Getting started dismiss
+  ...DASHBOARD_S6_CONTROLLERS,
   // Sprint 5: checkout, payments, invoices, refunds, warranty
   ...SALES_CONTROLLERS,
   // Sprint 5: printing and receipt emails
@@ -174,6 +177,8 @@ export class AppModule {
         ...INVENTORY_PROVIDERS,
         // Sprint 5: sales settings, registers, register sessions
         ...REGISTERS_PROVIDERS,
+        // Sprint 6: dashboard business / waiting for pickup / getting started
+        ...DASHBOARD_S6_PROVIDERS,
         ...SALES_PROVIDERS,
         // Sprint 5: printing and receipt emails
         ...SALES_PRINT_PROVIDERS,

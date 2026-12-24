@@ -53,6 +53,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { lockTickets } from '../repair/locks';
 import { messageDto, messageDtos, rethrowApi } from './common';
 import { NotifyService } from './notify.service';
+import { hasAnyRows } from '../common/has-any';
 
 /** Send update, ticket messages, manual tasks, the shop message log, unmatched inbound and public-link copy/reset. */
 @Injectable()
@@ -387,6 +388,13 @@ export class TicketMessagingService {
           return { ...d, ticket: t ? { id: t.id, numberLabel: formatTicketNumber(shop.prefix, t.number) } : null };
         }),
         nextCursor: rows.length > q.limit && last ? encodeKeyset([last.createdAt.toISOString(), last.id]) : null,
+        // Sprint 6 (G17): any message at all (the unmatched inbox: any unmatched inbound that isn't dismissed).
+        hasAny: await hasAnyRows({ itemCount: page.length, cursor: q.cursor }, () =>
+          tx.message.findFirst({
+            where: unmatched ? { direction: 'INBOUND', ticketId: null, AND: [{ OR: [{ skipReason: null }, { skipReason: { not: 'DISMISSED' } }] }] } : {},
+            select: { id: true },
+          }),
+        ),
       };
     });
   }

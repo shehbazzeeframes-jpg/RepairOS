@@ -51,6 +51,7 @@ import { loadShopInfo, refreshCustomerCounters, type ShopInfo } from '../repair/
 import { ticketEvent } from './issue';
 import { businessDay, documentNumber, fmtMoney, type GiveBackIn, methodText, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, salesSettings, storedValue } from './money';
 import { invoiceDetail, invoiceListItems, invoiceVersion, loadInvoice, refundDetail, refundedByLine } from './sales-read';
+import { hasAnyRows } from '../common/has-any';
 
 type RefundData = ReturnType<typeof import('@repairos/contracts').CreateRefundInput.parse>;
 type VoidData = ReturnType<typeof import('@repairos/contracts').VoidInvoiceInput.parse>;
@@ -218,6 +219,8 @@ export class InvoicesService {
         items: await invoiceListItems(tx, page, shop.prefix),
         nextCursor: rows.length > q.limit ? encodeCursor(page[page.length - 1]!.issuedAt, page[page.length - 1]!.id) : null,
         owedTotalMinor: owed._sum.balanceDueMinor ?? 0,
+        // Sprint 6 (G17): voided invoices count (they were issued); credit notes always belong to an invoice.
+        hasAny: await hasAnyRows({ itemCount: page.length, cursor: q.cursor }, () => tx.invoice.findFirst({ select: { id: true } })),
       };
     });
   }

@@ -88,7 +88,7 @@ describe('public status page (PS1, SEC1)', () => {
     const bad = await pub().get('/api/public/s/AAAAAAAAAAAAAAAAAAAAAA').expect(404);
     const malformed = await pub().get('/api/public/s/short').expect(404);
     expect(malformed.body).toEqual(bad.body);
-    expect(bad.body).toEqual({ statusCode: 404, code: 'PUBLIC_LINK_NOT_FOUND', message: 'This link is no longer valid.' });
+    expect(bad.body).toEqual({ statusCode: 404, code: 'PUBLIC_LINK_NOT_FOUND', message: 'This link is no longer valid.', requestId: expect.any(String) });
     expect(bad.headers['cache-control']).toBe('no-store');
 
     const r = await shop.agent.post(`/api/tickets/${t.id}/public-link/reset`).expect(200);

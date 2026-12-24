@@ -21,8 +21,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { lockProducts, lockStockCount, lockStockCountLines } from '../repair/locks';
 import { userRefs } from '../repair/read';
 import { bumpProductCatalogue, lockProductCatalogue, onHandOf } from './inventory-read';
-import { decodeOffset, encodeOffset } from './products.service';
 import { rethrowStockRace } from './stock-write';
+import { hasAnyRows } from '../common/has-any';
+import { decodeKeyset, encodeKeyset } from '../common/cursor';
 
 type CreateData = ReturnType<typeof import('@repairos/contracts').CreateStockCountInput.parse>;
 type SaveLineData = ReturnType<typeof import('@repairos/contracts').SaveStockCountLineInput.parse>;
@@ -130,14 +131,23 @@ export class StockCountsService {
 
   async list(actor: Actor, q: StockCountListQuery): Promise<StockCountListResponse> {
     return this.db(actor).tx(async (tx) => {
-      const offset = decodeOffset(q.cursor);
+      // Sprint 6 (P4.2): keyset paging on (createdAt DESC, id DESC) instead of OFFSET.
+      const after = decodeKeyset(q.cursor, ['date', 'string']) as [Date, string] | null;
       const rows = await tx.stockCount.findMany({
-        where: q.status ? { status: q.status } : {},
+        where: {
+          ...(q.status ? { status: q.status } : {}),
+          ...(after ? { OR: [{ createdAt: { lt: after[0] } }, { createdAt: after[0], id: { lt: after[1] } }] } : {}),
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: offset,
         take: q.limit + 1,
       });
-      return { items: await this.summaries(tx, rows.slice(0, q.limit)), nextCursor: rows.length > q.limit ? encodeOffset(offset + q.limit) : null };
+      const page = rows.slice(0, q.limit);
+      const last = page[page.length - 1];
+      return {
+        items: await this.summaries(tx, page),
+        nextCursor: rows.length > q.limit && last ? encodeKeyset([last.createdAt.toISOString(), last.id]) : null,
+        hasAny: await hasAnyRows({ itemCount: page.length, cursor: q.cursor }, () => tx.stockCount.findFirst({ select: { id: true } })),
+      };
     });
   }
 

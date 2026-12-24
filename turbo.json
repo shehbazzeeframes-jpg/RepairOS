@@ -5,6 +5,7 @@
     "CI",
     "PORT",
     "LOG_LEVEL",
+    "SLOW_QUERY_MS",
     "DATABASE_URL",
     "DATABASE_URL_TEST",
     "APP_DATABASE_URL",

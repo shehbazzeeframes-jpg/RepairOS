@@ -34,7 +34,9 @@ import { localRange } from '../common/time';
 import { messageDtos } from '../notifications/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { dashboardSales } from '../registers/dashboard-sales';
+import { DashboardS6Service } from '../dashboard-s6/dashboard-s6.service';
 import { loadShopInfo, type ShopInfo, statusMap, statusRefOf, ticketLink, ticketListItems, userRefs } from '../repair/read';
+import { hasAnyRows } from '../common/has-any';
 
 interface KeyRow {
   id: string;
@@ -60,6 +62,7 @@ export class TicketQueryService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(FileStorageService) private readonly storage: FileStorageService,
+    @Inject(DashboardS6Service) private readonly s6: DashboardS6Service,
   ) {}
 
   private db(actor: Actor) {
@@ -70,7 +73,9 @@ export class TicketQueryService {
     return this.db(actor).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const page = await this.listPage(tx, shop, actor, q, now, true);
-      return { ...page, serverNow: now.toISOString() };
+      // Sprint 6 (G17): any ticket in any view.
+      const hasAny = await hasAnyRows({ itemCount: page.total, cursor: q.cursor }, () => tx.ticket.findFirst({ select: { id: true } }));
+      return { ...page, serverNow: now.toISOString(), hasAny };
     });
   }
 
@@ -288,7 +293,9 @@ export class TicketQueryService {
           : [];
       // Sprint 5 §10.1: the `sales` block (pos.sell; salesToday with reports.view).
       const sales = await dashboardSales(tx, actor, shop.timezone, now);
-      return { counts, myQueue: mine.items, myQueueTotal: counts.mine, unassigned, ...(sales ? { sales } : {}) };
+      // Sprint 6 (§P1): business tiles, waiting for pickup, getting started (apps/api/src/dashboard-s6).
+      const s6 = await this.s6.blocks(tx, actor, shop, now);
+      return { counts, myQueue: mine.items, myQueueTotal: counts.mine, unassigned, ...(sales ? { sales } : {}), ...s6 };
     });
   }
 

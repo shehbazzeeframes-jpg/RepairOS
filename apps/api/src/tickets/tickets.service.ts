@@ -66,6 +66,8 @@ import { lockCustomers, lockDevices, lockStatuses, lockTickets } from '../repair
 import { deletePasscodeOfReleasedDevice, deletePasscodeOnClose, lockDevice } from '../repair/passcode';
 import { loadShopInfo, refreshCustomerCounters, type ShopInfo, ticketDetail, userRefs } from '../repair/read';
 import { toNoteDto } from './ticket-query.service';
+import { requireSalesKey, runIdempotent } from '../registers/idempotency';
+import { cancelDepositSession, cancelMoneyGuard, collectMoneyGuard, collectUnpaidSession } from '../sales/ticket-money';
 
 /** Output of contracts `UpdateTicketInput` (the controller validates with it). */
 export type UpdateTicketData = ReturnType<typeof UpdateTicketInput.parse>;
@@ -553,9 +555,24 @@ export class TicketsService {
 
   // ---------- Status, assign, cancel, reopen ----------
 
-  async changeStatus(actor: Actor, id: string, input: ChangeTicketStatusInput, now = new Date()): Promise<TicketDetail> {
+  async changeStatus(actor: Actor, id: string, input: ChangeTicketStatusInput, now = new Date(), key?: string): Promise<TicketDetail> {
+    // Sprint 5 (E26): Collect-unpaid is a money write: Idempotency-Key (scope ticket.collect_unpaid), claimed first.
+    const unpaidKey = input.unpaid ? requireSalesKey(key) : null;
     return this.write(actor, async (tx) => {
+      if (!unpaidKey) return this.changeStatusIn(tx, actor, id, input, now);
+      const out = await runIdempotent<TicketDetail>(
+        tx,
+        { shopId: actor.shopId, userId: actor.userId, scope: 'ticket.collect_unpaid', key: unpaidKey, request: { ticketId: id, ...input } },
+        async () => ({ status: 200, body: await this.changeStatusIn(tx, actor, id, input, now), resultId: id }),
+      );
+      return out.body;
+    });
+  }
+
+  private async changeStatusIn(tx: ScopedTx, actor: Actor, id: string, input: ChangeTicketStatusInput, now: Date): Promise<TicketDetail> {
+    {
       const shop = await loadShopInfo(tx);
+      const unpaidSession = await collectUnpaidSession(tx, input.unpaid);
       // Target status FOR SHARE (and the current one, which a close stores as statusIdBeforeClose): a concurrent
       // re-categorisation waits for this change, or commits first and the read below sees the new category.
       const t = await this.lockTicketWrite(tx, id, (row) => ({ statuses: [input.statusId, row.statusId] }));
@@ -571,6 +588,9 @@ export class TicketsService {
 
       // Sprint 3 (SG2): pickup signature in the Collect dialog (COLLECTED only; REQUIRED blocks Collect without one).
       const collecting = target.systemRole === 'COLLECTED';
+      if (input.unpaid && !collecting) throw validationFailed([{ path: ['unpaid'], message: 'Only a collect can leave money owed' }]);
+      // Sprint 5 (E25/E26): money owed blocks Collect, or issues / keeps an UNPAID invoice with pos.allow_unpaid.
+      if (collecting) await collectMoneyGuard(tx, actor, shop, t, input.unpaid, unpaidSession, now);
       if (input.pickupSignature && !collecting) throw validationFailed([{ path: ['pickupSignature'], message: 'A pickup signature is captured when collecting' }]);
       let pickup: { staged: StagedUpload; terms: { id: string; number: number } } | null = null;
       if (collecting) {
@@ -622,7 +642,7 @@ export class TicketsService {
         await refreshCustomerCounters(tx, [t.customerId]);
       }
       return ticketDetail(tx, id, shop, now, lineViewer(actor));
-    });
+    }
   }
 
   async assign(actor: Actor, id: string, input: AssignTicketInput, now = new Date()): Promise<TicketDetail> {
@@ -638,9 +658,24 @@ export class TicketsService {
     });
   }
 
-  async cancel(actor: Actor, id: string, input: CancelTicketInput, now = new Date()): Promise<TicketDetail> {
+  async cancel(actor: Actor, id: string, input: CancelTicketInput, now = new Date(), key?: string): Promise<TicketDetail> {
+    // Sprint 5 (E24): giving deposits back inside Cancel is a money write (scope ticket.cancel_deposit).
+    const refundKey = input.depositRefund ? requireSalesKey(key) : null;
     return this.write(actor, async (tx) => {
+      if (!refundKey) return this.cancelIn(tx, actor, id, input, now);
+      const out = await runIdempotent<TicketDetail>(
+        tx,
+        { shopId: actor.shopId, userId: actor.userId, scope: 'ticket.cancel_deposit', key: refundKey, request: { ticketId: id, ...input } },
+        async () => ({ status: 200, body: await this.cancelIn(tx, actor, id, input, now), resultId: id }),
+      );
+      return out.body;
+    });
+  }
+
+  private async cancelIn(tx: ScopedTx, actor: Actor, id: string, input: CancelTicketInput, now: Date): Promise<TicketDetail> {
+    {
       const shop = await loadShopInfo(tx);
+      const refundSession = await cancelDepositSession(tx, input.depositRefund);
       const targetId = input.statusId ?? (await tx.ticketStatus.findFirst({ where: { systemRole: 'CANCELLED' }, select: { id: true } }))?.id;
       if (!targetId) throw notFound();
       const t = await this.lockTicketWrite(tx, id, (row) => ({ statuses: [targetId, row.statusId] }));
@@ -652,6 +687,8 @@ export class TicketsService {
         now,
       });
       if (!r.ok) throw transitionError(r);
+      // Sprint 5: an invoiced ticket is refunded or voided instead; deposits go back first (same transaction).
+      await cancelMoneyGuard(tx, actor, shop, t, input.depositRefund, refundSession, now);
       const note = input.note ?? null;
       const returnedConfirmed = input.returnedConfirmed ?? false;
       await tx.ticket.update({
@@ -682,7 +719,7 @@ export class TicketsService {
       await this.cancelStock(tx, actor, id, input.returnLineIds);
       await refreshCustomerCounters(tx, [t.customerId]);
       return ticketDetail(tx, id, shop, now, lineViewer(actor));
-    });
+    }
   }
 
   private async cancelStock(tx: ScopedTx, actor: Actor, ticketId: string, returnLineIds: string[] | undefined): Promise<void> {

@@ -22,6 +22,7 @@ import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { apiError, forbidden, notFound } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { ReceiptEmailService } from '../sales-print/sales-print.module';
 import { lockInvoices, lockTickets } from '../repair/locks';
 import { loadShopInfo, type ShopInfo } from '../repair/read';
 import { billToSnapshot, ticketEvent } from './issue';
@@ -32,6 +33,7 @@ import {
   methodText,
   moneyTx,
   type OpenSession,
+  receiptAddress,
   requireOpenSession,
   resolveGiveBack,
   resolveTenders,
@@ -158,7 +160,16 @@ export async function refundDepositInTx(
 
 @Injectable()
 export class PaymentsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ReceiptEmailService) private readonly receipts: ReceiptEmailService,
+  ) {}
+
+  private async customerEmail(tx: ScopedTx, customerId: string | null): Promise<string | null> {
+    if (!customerId) return null;
+    const c = await tx.customer.findFirst({ where: { id: customerId }, select: { email: true, erasedAt: true } });
+    return c && !c.erasedAt ? c.email : null;
+  }
 
   /** POST /tickets/:id/deposits (PY4): key → session → ticket. */
   async takeDeposit(actor: Actor, ticketId: string, input: TakeDepositInput | DepositData, key: string | undefined, now = new Date()) {
@@ -171,6 +182,7 @@ export class PaymentsService {
       if (t.statusCategory === 'CLOSED') throw apiError('TICKET_CLOSED');
       await refuseInvoicedTicket(tx, t);
       const money = { currency: t.currency as CurrencyCode, locale: shop.locale };
+      const emailTo = receiptAddress(data.email, await this.customerEmail(tx, t.customerId));
       const { net } = await netDepositOf(tx, t.id);
       const max = maxDepositMinor(t.quoteTotalMinor, Math.max(0, net), money.currency);
       const tender = data.tender as TenderIn;
@@ -217,7 +229,7 @@ export class PaymentsService {
         methods: [methodText(row)],
         balanceDueMinor: after.balanceDueMinor,
       });
-      // TODO(sprint5-email): enqueue the DEPOSIT_RECEIPT email here when `email.send` (print/messaging agent).
+      if (emailTo) await this.receipts.queueInTx(tx, actor, { paymentId: payment.id }, { to: emailTo }, now);
       const [dto] = await paymentDtos(tx, [payment]);
       return {
         status: 201,
@@ -227,7 +239,7 @@ export class PaymentsService {
           changeMinor: r.changeMinor,
           depositNetMinor: after.depositMinor,
           ticketPaymentState: after.paymentState as TicketPaymentState,
-          emailQueued: false,
+          emailQueued: emailTo !== null,
         },
       };
     });
@@ -251,6 +263,7 @@ export class PaymentsService {
       const inv = await loadInvoice(tx, invoiceId);
       if (inv.voidedAt) throw apiError('INVOICE_VOID');
       const money = { currency: inv.currency as CurrencyCode, locale: shop.locale };
+      const emailTo = receiptAddress(data.email, inv.billToEmail ?? (await this.customerEmail(tx, inv.customerId)));
       if (inv.balanceDueMinor <= 0) throw apiError('PAYMENT_EXCEEDS_BALANCE', { balance: fmtMoney(0, money) }, undefined, { balanceDueMinor: 0 });
       const r = resolveTenders(data.tenders as TenderIn[], inv.balanceDueMinor, settings, money, { rounding: true });
       const day = businessDay(now, shop.timezone);
@@ -293,12 +306,13 @@ export class PaymentsService {
           balanceDueMinor: cached.balanceDueMinor,
         });
       }
-      // TODO(sprint5-email): enqueue the PAYMENT_RECEIPT email here when `email.send` (print/messaging agent).
+      // One receipt per payment request (the first tender row; the receipt shows the invoice's payments).
+      if (emailTo) await this.receipts.queueInTx(tx, actor, { paymentId: rows[0]!.id }, { to: emailTo }, now);
       const payments = await tx.payment.findMany({ where: { id: { in: rows.map((x) => x.id) } } });
       return {
         status: 201,
         resultId: rows[0]!.id,
-        body: { payments: await paymentDtos(tx, payments), changeMinor: r.changeMinor, invoice: await invoiceDetail(tx, actor, invoiceId, shop, now), emailQueued: false },
+        body: { payments: await paymentDtos(tx, payments), changeMinor: r.changeMinor, invoice: await invoiceDetail(tx, actor, invoiceId, shop, now), emailQueued: emailTo !== null },
       };
     });
   }

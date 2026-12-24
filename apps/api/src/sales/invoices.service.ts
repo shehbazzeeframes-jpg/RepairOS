@@ -45,10 +45,11 @@ import { writeAudit } from '../common/audit';
 import { apiError, notFound, validationFailed } from '../common/errors';
 import { insufficientStock, rethrowStockRace } from '../inventory/stock-write';
 import { PrismaService } from '../prisma/prisma.service';
+import { ReceiptEmailService } from '../sales-print/sales-print.module';
 import { lockCustomers, lockInvoices, lockRegisterSession, lockStatuses, lockTickets } from '../repair/locks';
 import { loadShopInfo, refreshCustomerCounters, type ShopInfo } from '../repair/read';
 import { ticketEvent } from './issue';
-import { businessDay, documentNumber, fmtMoney, type GiveBackIn, methodText, moneyTx, requireOpenSession, resolveGiveBack, salesSettings } from './money';
+import { businessDay, documentNumber, fmtMoney, type GiveBackIn, methodText, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, salesSettings } from './money';
 import { invoiceDetail, invoiceListItems, invoiceVersion, loadInvoice, refundDetail, refundedByLine } from './sales-read';
 
 type RefundData = ReturnType<typeof import('@repairos/contracts').CreateRefundInput.parse>;
@@ -129,7 +130,10 @@ async function ticketIdsOf(tx: ScopedTx, invoiceId: string): Promise<string[]> {
 
 @Injectable()
 export class InvoicesService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ReceiptEmailService) private readonly receipts: ReceiptEmailService,
+  ) {}
 
   private db(actor: Actor) {
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
@@ -368,6 +372,8 @@ export class InvoicesService {
       if ((await invoiceVersion(tx, inv)) !== data.version) throw apiError('STALE_RECORD');
       const currency = inv.currency as CurrencyCode;
       const money = { currency, locale: shop.locale };
+      const customerEmail = inv.customerId ? await tx.customer.findFirst({ where: { id: inv.customerId, erasedAt: null }, select: { email: true } }) : null;
+      const emailTo = receiptAddress(data.email, inv.billToEmail ?? customerEmail?.email);
 
       const lines = await tx.invoiceLine.findMany({ where: { invoiceId } });
       const lineBy = new Map(lines.map((l) => [l.id, l]));
@@ -516,9 +522,9 @@ export class InvoicesService {
           balanceDueMinor: cached.balanceDueMinor,
         });
       }
-      // TODO(sprint5-email): enqueue the CREDIT_NOTE email here when `email.send` (print/messaging agent).
+      if (emailTo) await this.receipts.queueInTx(tx, actor, { refundId }, { to: emailTo }, now);
       const detail = await refundDetail(tx, refundId, shop);
-      return { status: 201, resultId: refundId, body: { ...detail, emailQueued: false, exceedsExpectedCash } };
+      return { status: 201, resultId: refundId, body: { ...detail, emailQueued: emailTo !== null, exceedsExpectedCash } };
     });
   }
 

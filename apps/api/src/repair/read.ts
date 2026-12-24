@@ -33,7 +33,8 @@ import {
 import type { Prisma, ScopedTx, TicketStatus as StatusRow } from '@repairos/db';
 import { notFound } from '../common/errors';
 import { type LineViewer, quoteSummary, ticketItems } from '../quotes/quote-read';
-import type { SignatureContext } from '@repairos/contracts';
+import type { SignatureContext, TicketPaymentState } from '@repairos/contracts';
+import { ticketPaymentSummary, ticketWarrantyLines } from '../sales/sales-read';
 import { toWeek } from '../shop-settings/shop-settings.service';
 import { lockCustomers } from './locks';
 
@@ -260,11 +261,13 @@ export async function primaryPhones(tx: ScopedTx, customerIds: string[]): Promis
 export async function customerDetail(tx: ScopedTx, id: string): Promise<CustomerDetail> {
   const c = await tx.customer.findFirst({ where: { id, erasedAt: null } });
   if (!c) throw notFound();
-  const [phones, events, ticketCount, deviceCount] = await Promise.all([
+  const [phones, events, ticketCount, deviceCount, owed] = await Promise.all([
     tx.customerPhone.findMany({ where: { customerId: id }, orderBy: PHONE_ORDER }),
     tx.customerConsentEvent.findMany({ where: { customerId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
     tx.ticket.count({ where: { customerId: id } }),
     tx.device.count({ where: { customerId: id, archivedAt: null } }),
+    // Sprint 5 (G19): money the customer still owes on non-void invoices.
+    tx.invoice.aggregate({ where: { customerId: id, voidedAt: null }, _sum: { balanceDueMinor: true } }),
   ]);
   const users = await userRefs(tx, [c.createdByUserId, ...events.map((e) => e.recordedByUserId)]);
   const consent = currentConsent(
@@ -308,6 +311,7 @@ export async function customerDetail(tx: ScopedTx, id: string): Promise<Customer
     consent,
     ticketCount,
     deviceCount,
+    balanceDueMinor: owed._sum.balanceDueMinor ?? 0,
     version: c.version,
     createdBy: nameRef(users.get(c.createdByUserId ?? '')),
     updatedAt: iso(c.updatedAt),
@@ -353,7 +357,7 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
       tx.ticketIssue.findMany({ where: { ticketId: id }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }),
       tx.ticketChecklistItem.findMany({ where: { ticketId: id } }),
       tx.ticketAccessory.findMany({ where: { ticketId: id }, orderBy: { createdAt: 'asc' } }),
-      t.warrantyOfTicketId ? tx.ticket.findFirst({ where: { id: t.warrantyOfTicketId }, select: { id: true, number: true } }) : null,
+      t.warrantyOfTicketId ? tx.ticket.findFirst({ where: { id: t.warrantyOfTicketId }, select: { id: true, number: true, closedAt: true, statusId: true } }) : null,
       tx.ticket.findMany({ where: { warrantyOfTicketId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, number: true } }),
       tx.ticket.count({ where: { deviceId: t.deviceId, id: { not: id }, createdAt: { lt: t.createdAt } } }),
     ]);
@@ -412,7 +416,9 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
     dueAt: iso(t.dueAt),
     dueHasTime: t.dueHasTime,
     isOverdue: isOverdue({ statusCategory: t.statusCategory as StatusCategory, dueAt: t.dueAt }, now),
-    warrantyOf: warrantyOf ? ticketLink(shop.prefix, warrantyOf) : null,
+    warrantyOf: warrantyOf
+      ? { ...ticketLink(shop.prefix, warrantyOf), coveredLines: await ticketWarrantyLines(tx, warrantyOf, shop, now) }
+      : null,
     warrantyTickets: warrantyTickets.map((w) => ticketLink(shop.prefix, w)),
     closedAt: isoOrNull(t.closedAt),
     cancelReason: closed ? ((t.cancelReason as CancelReason | null) ?? null) : null,
@@ -436,6 +442,9 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
     signatureModes: shop.signatureModes,
     // Sprint 3 B: messaging flags and the public link
     ...(await ticketMessagingFlags(tx, id)),
+    // Sprint 5: the Payment card (tender details need pos.sell) and the Warranty card.
+    payment: await ticketPaymentSummary(tx, t, viewer?.canSell ?? false),
+    warranty: await ticketWarrantyLines(tx, t, shop, now),
   };
 }
 
@@ -503,6 +512,8 @@ export async function ticketListItems(tx: ScopedTx, ids: string[], shop: ShopInf
         // Sprint 3 B badges
         hasUnreadReply: stateBy.get(t.id)?.hasUnreadReply ?? false,
         lastMessageFailed: stateBy.get(t.id)?.lastMessageFailed ?? false,
+        // Sprint 5 (§8.7): the list's payment chip.
+        payment: { state: t.paymentState as TicketPaymentState, depositMinor: t.depositMinor, balanceDueMinor: t.balanceDueMinor },
       };
     });
 }

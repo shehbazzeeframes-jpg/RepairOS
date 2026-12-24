@@ -248,3 +248,16 @@ export const localDateOf = (d: Date): string => d.toISOString().slice(0, 10);
 
 
 export const documentNumber = (prefix: string, n: number) => formatDocumentNumber(prefix, n);
+
+// ---------- Receipt emails (E31) ----------
+
+/**
+ * The address a receipt goes to when `email.send` is ticked: the typed one, else the customer's. Checked BEFORE any
+ * money row is written (400 EMAIL_REQUIRED), so the receipt is queued in the same transaction and can't fail later.
+ */
+export function receiptAddress(email: { send: boolean; to?: string | null } | undefined, customerEmail: string | null | undefined): string | null {
+  if (!email?.send) return null;
+  const to = email.to?.trim() || customerEmail?.trim() || '';
+  if (!to) throw apiError('EMAIL_REQUIRED');
+  return to;
+}

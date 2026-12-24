@@ -18,12 +18,13 @@ import { type ScopedTx, type Ticket, TxRetryError } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { apiError, forbidden, validationFailed } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { ReceiptEmailService } from '../sales-print/sales-print.module';
 import { lockCustomers, lockStatuses, lockTickets } from '../repair/locks';
 import { deletePasscodeOnClose } from '../repair/passcode';
 import { loadShopInfo, refreshCustomerCounters, type ShopInfo } from '../repair/read';
 import { buildSale, type CartInput, throwProblem } from './cart';
 import { allocateDepositReturn, issueInvoice, ticketEvent } from './issue';
-import { fmtMoney, type GiveBackIn, moneyTx, requireOpenSession, resolveGiveBack, resolveTenders, salesSettings, type TenderIn } from './money';
+import { fmtMoney, type GiveBackIn, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, resolveTenders, salesSettings, type TenderIn } from './money';
 import { invoiceDetail } from './sales-read';
 
 type CheckoutData = ReturnType<typeof import('@repairos/contracts').CheckoutInput.parse>;
@@ -64,7 +65,10 @@ export async function collectedStatus(tx: ScopedTx) {
 
 @Injectable()
 export class CheckoutService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ReceiptEmailService) private readonly receipts: ReceiptEmailService,
+  ) {}
 
   /** Writes nothing; problems come back as data (CO2). */
   async preview(actor: Actor, input: SalesPreviewInput | PreviewData): Promise<SalesPreviewResponse> {
@@ -150,7 +154,7 @@ export class CheckoutService {
         }
       }
 
-      const email = data.email?.send ? (data.email.to ?? draft.preview.customer?.email ?? null) : null;
+      const email = receiptAddress(data.email, draft.preview.customer?.email);
       const issued = await issueInvoice(tx, actor, shop, settings, draft, {
         session,
         now,
@@ -165,9 +169,8 @@ export class CheckoutService {
           if (toCollect.length && customerId) await refreshCustomerCounters(tx, [customerId]);
         },
       });
-      // TODO(sprint5-email): enqueue the INVOICE receipt email here when `email.send` (owned by the print/messaging
-      // agent: `enqueueReceiptEmail(tx, { trigger: 'INVOICE', invoiceId, to })`). Until then emailQueued is false and
-      // the address is kept on the invoice as `billToEmail`.
+      // E31: the receipt is queued in this transaction and sent after the commit (address checked up front).
+      if (email) await this.receipts.queueInTx(tx, actor, { invoiceId: issued.invoiceId }, { to: email }, now);
       const invoice = await invoiceDetail(tx, actor, issued.invoiceId, shop, now);
       return {
         status: 201,
@@ -177,7 +180,7 @@ export class CheckoutService {
           changeMinor: tenders.changeMinor,
           cashRoundingMinor: tenders.roundingMinor,
           collectedTicketIds: toCollect.map((t) => t.id),
-          emailQueued: false,
+          emailQueued: email !== null,
           print: settings.afterCheckoutPrint,
         },
       };

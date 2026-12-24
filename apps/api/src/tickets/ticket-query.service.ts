@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type AssigneesResponse,
   canEditNote,
+  hasPermission,
   type CancelReason,
   type DashboardSummary,
   DASHBOARD_QUEUE_SIZE,
@@ -126,6 +127,9 @@ export class TicketQueryService {
     if (q.warranty === true) where.push(Prisma.sql`t."warrantyOfTicketId" IS NOT NULL`);
     if (q.warranty === false) where.push(Prisma.sql`t."warrantyOfTicketId" IS NULL`);
     if (q.customerId) where.push(Prisma.sql`t."customerId" = ${q.customerId}`);
+    // Sprint 5 (§8.7, contract ask 6): `none` = not invoiced yet (deposits allowed: what checkout can still pick up).
+    if (q.payment === 'none') where.push(Prisma.sql`t."invoiceId" IS NULL`);
+    else if (q.payment) where.push(Prisma.sql`t."paymentState" = ${q.payment.toUpperCase()}`);
     if (q.deviceId) where.push(Prisma.sql`t."deviceId" = ${q.deviceId}`);
     // Sprint 3: "Quote declined" badge filter / "Awaiting approval" (a PENDING, unexpired revision).
     if (q.quote === 'declined') where.push(Prisma.sql`t."quoteDeclinedAt" IS NOT NULL`);
@@ -538,6 +542,10 @@ export async function mapTimeline(
       case 'approval_decided':
         // Stored in the contract shape already (TicketEventDataByType).
         out.push({ ...base, type: r.type, data: d } as TicketTimelineItem);
+        break;
+      case 'payment_recorded':
+        // Sprint 5 (story §0): tender details (method labels, last 4) only for `pos.sell`; amounts for everyone.
+        out.push({ ...base, type: r.type, data: hasPermission(viewerRole, 'pos.sell') ? d : { ...d, methods: [] } } as TicketTimelineItem);
         break;
       default:
         // Reserved/not-yet-mapped kinds are passed through generically (the web renders unknown kinds generically).

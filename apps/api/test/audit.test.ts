@@ -177,6 +177,34 @@ beforeAll(async () => {
   await cash({ kind: 'PAY_OUT', amountMinor: 500, reason: 'SHOP_EXPENSE', note: 'Audit milk' }); // cash.paid_out
   await a.post(`/api/register-sessions/${till2.id}/close`).set('Idempotency-Key', randomUUID()).send({ countedCashMinor: 5500, leftInDrawerMinor: 5000 }).expect(200); // register_session.closed
   await a.post(`/api/register-sessions/${till2.id}/notes`).send({ body: 'Audit note' }).expect(201); // register_session.note_added
+
+  // Sprint 5 sales (apps/api/src/sales): checkout, payments, deposits, refunds, void, collect unpaid.
+  const s5 = await import('./s5');
+  const sess = await s5.openSession(adminDb, a, owner.shopId);
+  const saleT1 = await s5.ticketWithLine(a, 6000);
+  const sale = (
+    await s5.sell(a, sess, { ticketIds: [saleT1.id], orderDiscount: { amountMinor: 100, reason: { code: 'GOODWILL' } } }, {
+      pay: () => [{ method: 'CASH', amountMinor: 1000, tenderedMinor: 1000 }],
+      extra: { leaveBalance: { reason: 'PAY_NEXT_VISIT' } },
+      expect: 201,
+    })
+  ).body.invoice; // invoice.issued, invoice.issued_unpaid, invoice.discounted
+  await a.post(`/api/invoices/${sale.id}/payments`).set('Idempotency-Key', randomUUID()).send({ sessionId: sess, tenders: [{ method: 'CARD', amountMinor: 1000 }] }).expect(201); // payment.recorded
+  const refundable = (await a.get(`/api/invoices/${sale.id}/refundable`).expect(200)).body;
+  await a
+    .post(`/api/invoices/${sale.id}/refunds`)
+    .set('Idempotency-Key', randomUUID())
+    .send({ sessionId: sess, version: refundable.version, lines: [{ invoiceLineId: refundable.lines[0].invoiceLineId, amountMinor: 500, restock: false }], reason: 'PRICE_ADJUSTMENT', tenders: [] })
+    .expect(201); // refund.issued (reduces the balance due)
+  const saleT2 = await s5.ticketWithLine(a, 3000, { ready: false });
+  await a.post(`/api/tickets/${saleT2.id}/deposits`).set('Idempotency-Key', randomUUID()).send({ sessionId: sess, tender: { method: 'CASH', amountMinor: 500, tenderedMinor: 500 } }).expect(201); // deposit.recorded
+  await a.post(`/api/tickets/${saleT2.id}/deposits/refund`).set('Idempotency-Key', randomUUID()).send({ sessionId: sess, tenders: [{ method: 'CASH', amountMinor: 500 }] }).expect(201); // deposit.refunded
+  const saleT3 = await s5.ticketWithLine(a, 2000);
+  const sale3 = (await s5.sell(a, sess, { ticketIds: [saleT3.id] }, { expect: 201 })).body.invoice;
+  await a.post(`/api/invoices/${sale3.id}/void`).set('Idempotency-Key', randomUUID()).send({ reason: 'WRONG_ITEMS' }).expect(200); // invoice.voided
+  const saleT4 = await s5.ticketWithLine(a, 2500);
+  const collected = await s5.setStatus(a, saleT4.id, 'Collected', { unpaid: { reason: 'BUSINESS_ACCOUNT', sessionId: sess } }, randomUUID());
+  expect(collected.status).toBe(200); // ticket.collected_unpaid
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -226,6 +254,18 @@ const SPRINT5_REGISTER_ACTIONS = [
   'cash.paid_in',
   'cash.paid_out',
 ] as const;
+/** Sprint 5 actions written by the sales module (checkout, payments, deposits, refunds, void, collect unpaid). */
+const SPRINT5_SALES_ACTIONS = [
+  'invoice.issued',
+  'invoice.issued_unpaid',
+  'invoice.discounted',
+  'invoice.voided',
+  'payment.recorded',
+  'deposit.recorded',
+  'deposit.refunded',
+  'refund.issued',
+  'ticket.collected_unpaid',
+] as const;
 const WRITTEN_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
   ...SPRINT2_AUDIT_ACTIONS,
@@ -233,20 +273,24 @@ const WRITTEN_ACTIONS = [
   ...SPRINT3_B_ACTIONS,
   ...SPRINT4_WRITTEN,
   ...SPRINT5_REGISTER_ACTIONS,
+  ...SPRINT5_SALES_ACTIONS,
 ];
 
 describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an audit event', () => {
   it('covers all 54 actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(17);
-    expect(WRITTEN_ACTIONS).toHaveLength(54 + SPRINT4_WRITTEN.length + SPRINT5_REGISTER_ACTIONS.length);
+    expect(WRITTEN_ACTIONS).toHaveLength(54 + SPRINT4_WRITTEN.length + SPRINT5_REGISTER_ACTIONS.length + SPRINT5_SALES_ACTIONS.length);
     // Sprint 4 actions are declared in contracts (foundation); each moves into SPRINT4_WRITTEN when its service is
     // exercised here. Others (e.g. products.imported) and the system action `stock.integrity_mismatch` are covered by
     // their own tests (test/inventory-io.test.ts). Sprint 5 actions (19) are declared by the foundation; the sales
     // module moves each into WRITTEN_ACTIONS as its endpoint lands.
     expect(SPRINT5_AUDIT_ACTIONS).toHaveLength(19);
     const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS, ...SPRINT5_AUDIT_ACTIONS].filter(
-      (x) => !(SPRINT4_WRITTEN as readonly string[]).includes(x) && !(SPRINT5_REGISTER_ACTIONS as readonly string[]).includes(x),
+      (x) =>
+        !(SPRINT4_WRITTEN as readonly string[]).includes(x) &&
+        !(SPRINT5_REGISTER_ACTIONS as readonly string[]).includes(x) &&
+        !(SPRINT5_SALES_ACTIONS as readonly string[]).includes(x),
     ) as readonly string[];
     expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))));
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
@@ -312,11 +356,17 @@ describe('Sprint 2 audit rows (A12)', () => {
 
 describe('audit viewer API (AU1)', () => {
   it('lists newest first with actor names, entity labels, filters and cursor pagination', async () => {
-    const page = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}&limit=100`).expect(200)).body);
+    // The shop writes more than one 100-row page (Sprint 5 sales added events): read every page of 100.
+    const page = { items: [] as AuditEventListResponse['items'] };
+    let next: string | null = null;
+    do {
+      const res = AuditEventListResponse.parse((await owner.agent.get(`/api/audit-events?${range}&limit=100${next ? `&cursor=${next}` : ''}`).expect(200)).body);
+      page.items.push(...res.items);
+      next = res.nextCursor;
+    } while (next);
     expect(page.items.length).toBeGreaterThanOrEqual(22);
     const times = page.items.map((i) => i.createdAt);
     expect([...times].sort().reverse()).toEqual(times);
-    expect(page.nextCursor).toBeNull();
 
     const created = page.items.find((i) => i.action === 'shop.created')!;
     expect(created).toMatchObject({ actor: { userId: owner.userId, name: 'Audit Owner' }, entityType: 'Shop', entityLabel: 'Audit Shop 2' });

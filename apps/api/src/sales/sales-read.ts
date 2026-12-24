@@ -39,7 +39,7 @@ import {
   partWarrantyDays,
   type PartChargeMode,
 } from '@repairos/contracts';
-import type { Invoice, InvoiceLine, Payment, Refund, ScopedTx, Ticket } from '@repairos/db';
+import type { Invoice, InvoiceLine, Payment, ScopedTx, Ticket } from '@repairos/db';
 import { notFound } from '../common/errors';
 import { userRefs } from '../repair/read';
 import { firstName, localDateOf } from './money';
@@ -432,8 +432,7 @@ export async function refundDetail(tx: ScopedTx, id: string, shop: { prefix: str
 
 // ---------- Ticket payment summary (contract ask 3) ----------
 
-export async function ticketPaymentSummary(tx: ScopedTx, t: Ticket, role: Role | null): Promise<TicketPaymentSummary> {
-  const canSell = hasPermission(role, 'pos.sell');
+export async function ticketPaymentSummary(tx: ScopedTx, t: Ticket, canSell: boolean): Promise<TicketPaymentSummary> {
   const [payments, invoice, refunds] = await Promise.all([
     tx.payment.findMany({ where: { ticketId: t.id, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] } } }),
     t.invoiceId ? tx.invoice.findFirst({ where: { id: t.invoiceId } }) : null,

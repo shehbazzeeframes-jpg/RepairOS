@@ -19,9 +19,28 @@ import { optionalText } from './validators';
  * last initial only. Barcodes are Code 128 of the ticket's display label (`{prefix}{number}`, ASCII only).
  */
 
-export const PrintDocument = z.enum(['intake_receipt', 'device_label']);
+/**
+ * Every printable document. The ticket documents (Sprint 3) are `TicketPrintDocument`; Sprint 5 adds the sales
+ * documents (`/api/invoices/:id/print-data` …, `@repairos/print` `renderInvoice` …). The timeline `printed` event of a
+ * ticket invoice carries `document: 'invoice'` (story §8 PR1.4).
+ */
+export const PrintDocument = z.enum(['intake_receipt', 'device_label', 'invoice', 'credit_note', 'deposit_receipt', 'payment_receipt', 'z_report']);
 export type PrintDocument = z.infer<typeof PrintDocument>;
-export const PRINT_DOCUMENT_LABELS: Record<PrintDocument, string> = { intake_receipt: 'Intake receipt', device_label: 'Device label' };
+/** Documents printed from a ticket (`GET /api/tickets/:id/print-data?document=`, ticket print log). */
+export const TicketPrintDocument = z.enum(['intake_receipt', 'device_label']);
+export type TicketPrintDocument = z.infer<typeof TicketPrintDocument>;
+/** Sprint 5 sales documents (print log `sales_document_prints.document`). */
+export const SalesPrintDocument = z.enum(['invoice', 'credit_note', 'deposit_receipt', 'payment_receipt', 'z_report']);
+export type SalesPrintDocument = z.infer<typeof SalesPrintDocument>;
+export const PRINT_DOCUMENT_LABELS: Record<PrintDocument, string> = {
+  intake_receipt: 'Intake receipt',
+  device_label: 'Device label',
+  invoice: 'Invoice',
+  credit_note: 'Credit note',
+  deposit_receipt: 'Deposit receipt',
+  payment_receipt: 'Payment receipt',
+  z_report: 'Z-report',
+};
 
 export const PaperSize = z.enum(['A4', 'LETTER']);
 export type PaperSize = z.infer<typeof PaperSize>;
@@ -40,6 +59,11 @@ export type PrintFormat = z.infer<typeof PrintFormat>;
 export const PRINT_FORMATS_BY_DOCUMENT: Record<PrintDocument, readonly PrintFormat[]> = {
   intake_receipt: ['THERMAL_80', 'A4', 'LETTER'],
   device_label: ['LABEL_57x32', 'LABEL_51x25'],
+  invoice: ['THERMAL_80', 'A4', 'LETTER'],
+  credit_note: ['THERMAL_80', 'A4', 'LETTER'],
+  deposit_receipt: ['THERMAL_80', 'A4', 'LETTER'],
+  payment_receipt: ['THERMAL_80', 'A4', 'LETTER'],
+  z_report: ['THERMAL_80', 'A4', 'LETTER'],
 };
 
 /** B19: Letter for US, A4 for GB/PK. */
@@ -349,7 +373,7 @@ export type DeviceLabelData = z.infer<typeof DeviceLabelData>;
  * (Settings → Receipts & printing → Preview); nothing is logged.
  * Web route: `/print/tickets/[id]/[document]?format=` renders with `@repairos/print` and calls `window.print()`.
  */
-export const PrintDataQuery = z.object({ document: PrintDocument });
+export const PrintDataQuery = z.object({ document: TicketPrintDocument });
 export type PrintDataQuery = z.infer<typeof PrintDataQuery>;
 export const PrintData = z.discriminatedUnion('document', [IntakeReceiptData, DeviceLabelData]);
 export type PrintData = z.infer<typeof PrintData>;
@@ -361,7 +385,7 @@ export type PrintData = z.infer<typeof PrintData>;
  * Errors: 400 (format not valid for the document, copies 1–5), 404.
  */
 export const PrintLogInput = z
-  .object({ document: PrintDocument, format: PrintFormat, copies: z.number().int().min(1).max(MAX_PRINT_COPIES).default(1) })
+  .object({ document: TicketPrintDocument, format: PrintFormat, copies: z.number().int().min(1).max(MAX_PRINT_COPIES).default(1) })
   .strict()
   .refine((v) => PRINT_FORMATS_BY_DOCUMENT[v.document].includes(v.format), { path: ['format'], message: 'This format is not available for this document' });
 export type PrintLogInput = z.input<typeof PrintLogInput>;

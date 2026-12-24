@@ -111,7 +111,9 @@ describe('timeline (Sprint 3 kinds)', () => {
       { ...base, type: 'invoice_emailed', data: { document: 'invoice', messageId: 'm', numberDisplay: 'INV-00042', toMasked: 'j•••@gmail.com' } },
     ];
     for (const i of items) expect(TicketTimelineItem.safeParse(i).success, i.type).toBe(true);
-    expect(TicketTimelineItem.safeParse({ ...base, type: 'printed', data: { document: 'invoice', format: 'A4', copy: 1, copies: 1 } }).success).toBe(false);
+    // Sprint 5 (PR1.4): printing a ticket invoice is a `printed` event too; unknown documents are still rejected.
+    expect(TicketTimelineItem.safeParse({ ...base, type: 'printed', data: { document: 'invoice', format: 'A4', copy: 1, copies: 1 } }).success).toBe(true);
+    expect(TicketTimelineItem.safeParse({ ...base, type: 'printed', data: { document: 'warranty_card', format: 'A4', copy: 1, copies: 1 } }).success).toBe(false);
   });
 });
 

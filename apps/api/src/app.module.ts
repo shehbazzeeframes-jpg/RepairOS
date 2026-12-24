@@ -60,6 +60,7 @@ import { PURCHASING_CONTROLLERS, PURCHASING_PROVIDERS } from './purchasing/purch
 import { INVENTORY_CONTROLLERS, INVENTORY_PROVIDERS } from './inventory/inventory.module';
 import { REGISTERS_CONTROLLERS, REGISTERS_PROVIDERS } from './registers/registers.module';
 import { SALES_CONTROLLERS, SALES_PROVIDERS } from './sales/sales.module';
+import { SALES_PRINT_CONTROLLERS, SALES_PRINT_PROVIDERS } from './sales-print/sales-print.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
@@ -101,6 +102,8 @@ export const CONTROLLERS = [
   ...REGISTERS_CONTROLLERS,
   // Sprint 5: checkout, payments, invoices, refunds, warranty
   ...SALES_CONTROLLERS,
+  // Sprint 5: printing and receipt emails
+  ...SALES_PRINT_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -170,6 +173,8 @@ export class AppModule {
         // Sprint 5: sales settings, registers, register sessions
         ...REGISTERS_PROVIDERS,
         ...SALES_PROVIDERS,
+        // Sprint 5: printing and receipt emails
+        ...SALES_PRINT_PROVIDERS,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

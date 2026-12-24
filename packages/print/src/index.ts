@@ -22,3 +22,19 @@ export {
 } from './product-label';
 export { renderPurchaseOrder, purchaseOrderTaxIds } from './purchase-order';
 export { SAMPLE_PRODUCT_LABELS, SAMPLE_PURCHASE_ORDERS } from './inventory-samples';
+// Sprint 5: invoices, receipts, credit notes, deposit/payment receipts, Z-/X-reports
+export {
+  renderInvoice,
+  renderCreditNote,
+  renderDepositReceipt,
+  renderPaymentReceipt,
+  renderZReport,
+  renderSalesDocument,
+  salesReceiptPaper,
+  salesTaxIdLine,
+  formatRate,
+  PRINT_REFUND_REASON_LABELS,
+  PRINT_VOID_REASON_LABELS,
+  type RenderSalesOptions,
+} from './sales';
+export { SAMPLE_SALES_DOCUMENTS, type SalesSample } from './sales-samples';

@@ -49,6 +49,7 @@ export async function eraseCustomerMessaging(
           "body" = CASE WHEN "body" IS NULL THEN NULL ELSE ${ERASED} END,
           "subject" = CASE WHEN "subject" IS NULL THEN NULL ELSE ${ERASED} END,
           "customBody" = CASE WHEN "customBody" IS NULL THEN NULL ELSE ${ERASED} END,
+          "html" = CASE WHEN "html" IS NULL THEN NULL ELSE ${ERASED} END,
           "updatedAt" = now() AT TIME ZONE 'UTC'
         WHERE "id" = ANY(${ids}::text[])`
     : 0;

@@ -1,7 +1,22 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createId } from '@paralleldrive/cuid2';
-import { type CreateShopInput, DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS, type Shop } from '@repairos/contracts';
-import { ensureBillingDefaults, ensureInventoryDefaults, ensureQuoteDefaults, ensureSalesDefaults, ensureTicketDefaults, type ScopedTx, type Shop as ShopRow } from '@repairos/db';
+import {
+  type CreateShopInput,
+  DEFAULT_BUSINESS_HOURS,
+  MARKET_DEFAULTS,
+  type Shop,
+  type ShopCreation,
+  type ShopLimitReachedDetails,
+} from '@repairos/contracts';
+import {
+  ensureBillingDefaults,
+  ensureInventoryDefaults,
+  ensureQuoteDefaults,
+  ensureSalesDefaults,
+  ensureTicketDefaults,
+  type ScopedTx,
+  type Shop as ShopRow,
+} from '@repairos/db';
 import { ensureMessagingDefaults } from '@repairos/notifications';
 import { ensurePrintDefaults } from '../print/print-defaults';
 import type { AuthContext } from '../auth/auth-context';
@@ -9,6 +24,7 @@ import { writeAudit } from '../common/audit';
 import { apiError, ApiException, validationFailed } from '../common/errors';
 import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
+import { BillingAccessService } from '../billing/billing-access.service';
 
 export function toShopDto(row: ShopRow): Shop {
   return {
@@ -81,6 +97,7 @@ export class ShopsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(BillingAccessService) private readonly billing: BillingAccessService,
   ) {
     this.createLimiter = new HourlyLimiter(config.shopCreatePerHour);
   }
@@ -90,12 +107,51 @@ export class ShopsService {
    * hours, Sprint 2 ticket statuses and ticket settings), a "Main" location, the caller's OWNER membership and an audit entry in one transaction, then makes
    * it the session's active shop. §7: at most `shopOwnedLimit` owned shops and `shopCreatePerHour` per hour.
    */
+  /**
+   * Sprint 6 B8 (F28): may this user create a shop now? Allowed when they own no shop, or every shop they own is paid
+   * for (FULL access with a subscription, or complimentary); the flat cap (SHOP_OWNED_LIMIT, 10) and the hourly limit
+   * stay. Also `MeResponse.shopCreation`, so the web can disable "Create a new shop" with the reason.
+   */
+  async creationState(userId: string, now = new Date()): Promise<ShopCreation & { owned: number }> {
+    const memberships = await this.prisma.membershipsOf(userId);
+    const owned = memberships.filter((m) => m.status === 'ACTIVE' && m.role === 'OWNER');
+    if (owned.length >= this.config.shopOwnedLimit)
+      return { allowed: false, reason: 'CAP', blockingShop: null, owned: owned.length };
+    for (const m of [...owned].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+      const access = await this.billing.forShop(m.shopId, userId, now);
+      if (!access.paid) {
+        const shop = await this.prisma
+          .forShop({ shopId: m.shopId, userId })
+          .client.shop.findFirst({ select: { id: true, name: true } });
+        return {
+          allowed: false,
+          reason: 'UNPAID_SHOP',
+          blockingShop: shop ? { id: shop.id, name: shop.name } : null,
+          owned: owned.length,
+        };
+      }
+    }
+    if (this.createLimiter.isLimited(userId))
+      return { allowed: false, reason: 'RATE', blockingShop: null, owned: owned.length };
+    return { allowed: true, reason: null, blockingShop: null, owned: owned.length };
+  }
+
+  /**
+   * Onboarding: creates the shop with market defaults (tax rates with goods/services defaults, D9 business
+   * hours, Sprint 2 ticket statuses and ticket settings), a "Main" location, the caller's OWNER membership and an audit entry in one transaction, then makes
+   * it the session's active shop. §7 / B8: every owned shop paid for (F28), at most `shopOwnedLimit` owned shops and
+   * `shopCreatePerHour` per hour.
+   */
   async create(auth: AuthContext, input: CreateShopInput): Promise<Shop> {
     const userId = auth.user.id;
-    // Fast path; the authoritative check is repeated under the per-user lock inside the transaction (M1).
-    const memberships = await this.prisma.membershipsOf(userId);
-    const owned = memberships.filter((m) => m.status === 'ACTIVE' && m.role === 'OWNER').length;
-    if (owned >= this.config.shopOwnedLimit) this.blockedByCap(userId, owned);
+    // Fast path; the cap is re-checked under the per-user lock inside the transaction (M1), and a shop created in
+    // parallel (a new trial, so unpaid) blocks this one there too.
+    const state = await this.creationState(userId);
+    if (!state.allowed && state.reason !== 'RATE')
+      this.blocked(userId, state.owned, {
+        reason: state.reason!,
+        blockingShop: state.blockingShop,
+      });
 
     const market = MARKET_DEFAULTS[input.country];
     const timezone = canonicalTimeZone(input.timezone ?? market.timezone);
@@ -105,7 +161,13 @@ export class ShopsService {
     const slot = this.createLimiter.tryReserve(userId);
     if (slot === null) {
       this.logger.warn(`shop.create_blocked user=${userId} reason=rate_limited`);
-      throw new ApiException(429, 'RATE_LIMITED', 'Too many shops created. Try again later.');
+      throw new ApiException(
+        429,
+        'RATE_LIMITED',
+        'Too many shops created. Try again later.',
+        undefined,
+        { reason: 'RATE', blockingShop: null },
+      );
     }
 
     const shopId = createId();
@@ -120,7 +182,13 @@ export class ShopsService {
         const [row] = await tx.$queryRaw<{ owned: number }[]>`
           SELECT count(*)::int AS owned FROM "memberships"
           WHERE "userId" = ${userId} AND "status" = 'ACTIVE' AND "role" = 'OWNER'`;
-        if ((row?.owned ?? 0) >= this.config.shopOwnedLimit) this.blockedByCap(userId, row?.owned ?? 0);
+        const ownedNow = row?.owned ?? 0;
+        if (ownedNow >= this.config.shopOwnedLimit)
+          this.blocked(userId, ownedNow, { reason: 'CAP', blockingShop: null });
+        // Another shop was created since the check: it is a new trial, so not paid for (F28). With billing off
+        // (provider none) every shop counts as paid and only the cap applies.
+        if (ownedNow > state.owned && this.config.billing.provider !== 'none')
+          this.blocked(userId, ownedNow, { reason: 'UNPAID_SHOP', blockingShop: null });
         return this.insertShop(tx, shopId, userId, input, timezone);
       });
     } catch (err) {
@@ -132,10 +200,28 @@ export class ShopsService {
     return toShopDto(shop);
   }
 
-  private blockedByCap(userId: string, owned: number): never {
+  private blocked(userId: string, owned: number, details: ShopLimitReachedDetails): never {
     // shop.create_blocked is not audited (no shop exists): app log only.
-    this.logger.warn(`shop.create_blocked user=${userId} owned=${owned} limit=${this.config.shopOwnedLimit}`);
-    throw apiError('SHOP_LIMIT_REACHED');
+    this.logger.warn(
+      `shop.create_blocked user=${userId} owned=${owned} limit=${this.config.shopOwnedLimit} reason=${details.reason}`,
+    );
+    if (details.reason === 'UNPAID_SHOP') {
+      const name = details.blockingShop?.name;
+      throw apiError(
+        'SHOP_LIMIT_REACHED',
+        undefined,
+        name
+          ? `Subscribe ${name} before creating another shop.`
+          : 'Subscribe your other shop before creating another shop.',
+        details,
+      );
+    }
+    throw apiError(
+      'SHOP_LIMIT_REACHED',
+      undefined,
+      `You can own up to ${this.config.shopOwnedLimit} shops. Contact support if you need more.`,
+      details,
+    );
   }
 
   private async insertShop(tx: ScopedTx, shopId: string, userId: string, input: CreateShopInput, timezone: string): Promise<ShopRow> {

@@ -271,6 +271,24 @@ const SPRINT5_SALES_ACTIONS = [
 ] as const;
 /** Sprint 6 actions written by the reports module. */
 const SPRINT6_REPORTS_ACTIONS = ['report.exported'] as const;
+/**
+ * Sprint 6 billing actions: written by the billing module and asserted (entity, before/after, actor user or system)
+ * in test/billing.test.ts and test/billing-stripe.test.ts; most have actor system (webhooks, daily job, support CLI),
+ * so they are not in the per-action check below.
+ */
+const SPRINT6_BILLING_ACTIONS = [
+  'billing.checkout_started',
+  'billing.subscribed',
+  'billing.status_changed',
+  'billing.plan_changed',
+  'billing.seats_changed',
+  'billing.cancel_scheduled',
+  'billing.resumed',
+  'billing.sms_bundle_purchased',
+  'billing.complimentary_set',
+  'billing.trial_extended',
+  'billing.sms_credits_adjusted',
+] as const;
 const WRITTEN_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
   ...SPRINT2_AUDIT_ACTIONS,
@@ -300,9 +318,12 @@ describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an
         !(SPRINT4_WRITTEN as readonly string[]).includes(x) &&
         !(SPRINT5_REGISTER_ACTIONS as readonly string[]).includes(x) &&
         !(SPRINT5_SALES_ACTIONS as readonly string[]).includes(x) &&
-        !(SPRINT6_REPORTS_ACTIONS as readonly string[]).includes(x),
+        !(SPRINT6_REPORTS_ACTIONS as readonly string[]).includes(x) &&
+        !(SPRINT6_BILLING_ACTIONS as readonly string[]).includes(x),
     ) as readonly string[];
-    expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))));
+    expect(new Set([...WRITTEN_ACTIONS, ...SPRINT6_BILLING_ACTIONS])).toEqual(
+      new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))),
+    );
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
   });
 

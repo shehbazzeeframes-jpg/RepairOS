@@ -833,7 +833,9 @@ export const BILLING_PATHS = {
   resume: '/api/billing/resume',
   smsBundleCheckout: '/api/billing/sms-bundles/checkout',
   test: (action: string) => `/api/billing/test/${action}`,
-  webhook: '/api/webhooks/stripe',
+  testCheckout: '/api/billing/test/checkout',
+  /** Stripe webhook endpoint (B5.1); `/api/webhooks/stripe` is served too (the raw-body webhook prefix). */
+  webhook: '/api/billing/webhooks/stripe',
 } as const;
 
 /**
@@ -851,8 +853,59 @@ export const FakeBillingAction = z.enum([
   'end_trial_now',
   'skip_past_due_14_days',
   'sms_bundle_pay',
+  /** Staging test controls (R2, G8, G10): end a complimentary period now (→ READ_ONLY COMPLIMENTARY_ENDED). */
+  'end_complimentary',
+  /** Staging test controls: add support SMS credits (body `segments`, default 1,000). */
+  'grant_credits',
 ]);
 export type FakeBillingAction = z.infer<typeof FakeBillingAction>;
+
+/**
+ * Body of POST /api/billing/test/:action. `sessionId` is required by the checkout actions (`checkout_pay`,
+ * `checkout_fail`, `sms_bundle_pay`); `segments` by `grant_credits` (default 1,000).
+ */
+export const FakeBillingActionInput = z.object({
+  sessionId: z.string().min(1).max(512).optional(),
+  segments: z.number().int().min(1).max(100_000).optional(),
+});
+export type FakeBillingActionInput = z.infer<typeof FakeBillingActionInput>;
+
+/**
+ * GET /api/billing/test/checkout?session=… · `billing.manage`, 404 unless fake → 200 `FakeCheckoutSession` (screen
+ * spec §11.1): what the fake checkout page shows. `expired` = older than 30 minutes or replaced by a newer checkout.
+ */
+export const FakeCheckoutSession = z.object({
+  sessionId: z.string(),
+  kind: z.enum(['subscription', 'sms_bundle']),
+  shopName: z.string(),
+  interval: BillingInterval.nullable(),
+  priceRegion: PriceRegion,
+  currency: CurrencyCode,
+  amountMinor: z.number().int(),
+  /** Subscription only: the first charge date when the remaining trial is kept (F21); null = charged today. */
+  firstChargeAt: IsoDateTime.nullable(),
+  segments: z.number().int().nullable(),
+  expiresAt: IsoDateTime,
+  expired: z.boolean(),
+  successUrl: z.string(),
+  cancelUrl: z.string(),
+});
+export type FakeCheckoutSession = z.infer<typeof FakeCheckoutSession>;
+
+/** Query of GET /api/billing/test/checkout. */
+export const FakeCheckoutQuery = z.object({ session: z.string().min(1).max(512) });
+export type FakeCheckoutQuery = z.infer<typeof FakeCheckoutQuery>;
+
+/** POST /api/billing/test/:action → 200 `FakeBillingActionResult` (the redirect for checkout actions). */
+export const FakeBillingActionResult = z.object({
+  ok: z.boolean(),
+  /** checkout_pay / sms_bundle_pay: the success URL to go to (same as Stripe's redirect). */
+  redirectUrl: z.string().nullable(),
+  /** checkout_fail: "Test card declined. Nothing changed." */
+  declined: z.boolean(),
+  status: z.lazy(() => BillingStatusResponse),
+});
+export type FakeBillingActionResult = z.infer<typeof FakeBillingActionResult>;
 
 /**
  * `MeResponse.billing` (B6.4, contract ask 1): what `useCanWrite()` and the frame banner need on every page.

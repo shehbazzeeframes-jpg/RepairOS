@@ -169,7 +169,7 @@ export async function billingShopByStripeIds(db: RawSqlTx | PrismaClient, ids: {
   return row?.shopId ?? null;
 }
 
-/** Daily job: shops with trial reminders, ended emails or a stale provider sync due. */
+/** Daily job: shops with trial reminders, ended emails, a stale provider sync, or a grace / complimentary period that just ended. */
 export async function billingDueShops(db: RawSqlTx | PrismaClient, now: Date): Promise<string[]> {
   const rows = await db.$queryRaw<{ shopId: string }[]>`SELECT "shopId" FROM app_billing_due_shops(${now}::timestamp)`;
   return rows.map((r) => r.shopId);

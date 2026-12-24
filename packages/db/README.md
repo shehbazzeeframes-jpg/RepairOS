@@ -510,7 +510,7 @@ Functions:
 | `app_mark_billing_webhook_event_processed(eventId, shopId)` | DEFINER | |
 | `app_purge_billing_webhook_events(before)` → int | DEFINER | Daily cleanup |
 | `app_billing_shop_by_stripe_ids(customer, subscription)` → shopId | DEFINER | Webhook → shop lookup (no shop context yet) |
-| `app_billing_due_shops(now)` → shopIds | DEFINER | Daily job: trials ending / ended, past-due grace ending, complimentary ending |
+| `app_billing_due_shops(now)` → shopIds | DEFINER | Daily job: trials ending / ended, past-due grace ending, complimentary ending. Migration `20261230090000_sprint6_billing_due_shops` adds PAST_DUE shops whose 14-day grace ended (up to 22 days) and COMPLIMENTARY shops that ended in the last 7 days, so the read-only transition is recorded |
 
 Backfill: every existing shop gets a 14-day trial **from the migration** (not from its creation date, so no live shop
 turns read-only on deploy); `seed_shop_%` shops become COMPLIMENTARY. The seed sets the demo shops COMPLIMENTARY on

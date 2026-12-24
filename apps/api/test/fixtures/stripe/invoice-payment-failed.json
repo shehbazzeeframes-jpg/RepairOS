@@ -1,0 +1,19 @@
+{
+  "id": "in_1Qfixture",
+  "object": "invoice",
+  "amount_due": 5000,
+  "attempt_count": 1,
+  "billing_reason": "subscription_cycle",
+  "currency": "usd",
+  "customer": "cus_Rfixture01",
+  "livemode": false,
+  "parent": {
+    "type": "subscription_details",
+    "quote_details": null,
+    "subscription_details": {
+      "metadata": { "shopId": "REPLACED_BY_TEST" },
+      "subscription": "sub_1QfixtureA"
+    }
+  },
+  "status": "open"
+}

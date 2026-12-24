@@ -15,12 +15,22 @@
  */
 import {
   AUDIT_ACTION_META,
+  billingAccess,
+  type BillingProviderName,
   type DigestDecision,
   digestDecision,
   isLowStock,
   lowStockDigestHash,
 } from '@repairos/contracts';
-import { lowStockDigestShopIds, poCoverageByProduct, type PrismaClient, type ScopedTx, stockIntegrityCheck, tenantDb } from '@repairos/db';
+import {
+  loadBillingSnapshot,
+  lowStockDigestShopIds,
+  poCoverageByProduct,
+  type PrismaClient,
+  type ScopedTx,
+  stockIntegrityCheck,
+  tenantDb,
+} from '@repairos/db';
 import { type EmailMessage, lowStockDigestEmail, type LowStockDigestRow } from '@repairos/email';
 
 export interface InventoryJobsLogger {
@@ -40,10 +50,13 @@ export interface LowStockDigestDeps {
    */
   enqueue: (message: EmailMessage, meta: { shopId: string; dedupeKey: string }) => Promise<void>;
   logger?: InventoryJobsLogger;
+  /** BILLING_PROVIDER (`none` = every shop complimentary, never read-only). Default `fake`. */
+  billingProvider?: BillingProviderName;
 }
 
 export type DigestMode = 'hourly' | 'catchup';
-type SkipReason = Extract<DigestDecision, { send: false }>['reason'] | 'disabled' | 'no_recipients';
+type SkipReason =
+  Extract<DigestDecision, { send: false }>['reason'] | 'disabled' | 'no_recipients' | 'read_only';
 
 export type ShopDigestResult = { shopId: string; sent: true; localDate: string; recipients: number; products: number } | { shopId: string; sent: false; reason: SkipReason };
 
@@ -121,6 +134,13 @@ export async function runLowStockDigestForShop(deps: LowStockDigestDeps, shopId:
     if (!settings?.lowStockDigestEnabled) return { shopId, sent: false, reason: 'disabled' };
     const shop = await tx.shop.findFirst({ where: { id: shopId }, select: { name: true, timezone: true, locale: true } });
     if (!shop) return { shopId, sent: false, reason: 'disabled' };
+    // Sprint 6 (B6.5): the digest stops while the shop is read-only (nobody can reorder anyway).
+    const billing = await loadBillingSnapshot(tx, shopId);
+    if (
+      billing &&
+      billingAccess(billing, now, { provider: deps.billingProvider ?? 'fake' }).mode === 'READ_ONLY'
+    )
+      return { shopId, sent: false, reason: 'read_only' };
 
     const { negative, low } = await lowStockRows(tx, shopId);
     const all = [...negative, ...low];

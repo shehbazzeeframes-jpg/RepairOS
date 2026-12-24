@@ -335,8 +335,9 @@ export const BALANCE_DUE_COVERED_MESSAGE = '{ticket} is fully covered by deposit
 
 export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   FORBIDDEN: 'Your role does not allow this action',
-  SHOP_LIMIT_REACHED: 'You can own up to 3 shops for now. Contact support if you need more.',
-  SEAT_LIMIT_REACHED: 'Your plan includes 5 users. Extra users are $5/month; billing arrives later.',
+  SHOP_LIMIT_REACHED: 'You can own up to 10 shops. Contact support if you need more.',
+  SEAT_LIMIT_REACHED:
+    'Your plan includes 5 users. Extra users are $5/month; billing arrives later.',
   ALREADY_MEMBER: '{email} is already on your team.',
   MEMBER_DEACTIVATED: '{name} was deactivated. Reactivate them instead.',
   INVITE_PENDING: 'An invite was already sent to {email}.',

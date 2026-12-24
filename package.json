@@ -19,7 +19,12 @@
     "db:seed:perf": "pnpm --filter @repairos/db seed:perf",
     "dev:activate-sms": "pnpm --filter @repairos/notifications dev:activate-sms",
     "format": "prettier --write .",
-    "vercel:build:api": "node scripts/vercel-build-api.mjs"
+    "vercel:build:api": "node scripts/vercel-build-api.mjs",
+    "billing:comp": "pnpm --filter @repairos/api billing:comp",
+    "billing:extend-trial": "pnpm --filter @repairos/api billing:extend-trial",
+    "billing:sms-credits": "pnpm --filter @repairos/api billing:sms-credits",
+    "billing:sync": "pnpm --filter @repairos/api billing:sync",
+    "billing:stripe-setup": "pnpm --filter @repairos/api billing:stripe-setup"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

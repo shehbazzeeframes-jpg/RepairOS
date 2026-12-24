@@ -930,6 +930,7 @@ model TicketEvent {
 
   // Timeline of a ticket, cursor-paginated: WHERE "shopId" = $1 AND "ticketId" = $2 ORDER BY "createdAt", "id".
   @@index([shopId, ticketId, createdAt, id])
+  @@index([shopId, createdAt], map: "ticket_events_created_idx")
   @@map("ticket_events")
 }
 

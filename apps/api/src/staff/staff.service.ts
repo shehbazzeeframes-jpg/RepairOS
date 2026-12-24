@@ -7,7 +7,9 @@ import {
   manageableRoles,
   type Role,
   ROLE_LABELS,
-  SEAT_LIMIT,
+  hasPermission,
+  type SeatLimitReachedDetails,
+  seatLimitMessage,
   type StaffListItem,
   type StaffListResponse,
   type StaffStatus,
@@ -21,6 +23,7 @@ import { formatLocalDateTime } from '../common/time';
 import { CONFIG, type AppConfig } from '../config';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { BillingAccessService } from '../billing/billing-access.service';
 import {
   clockInfo,
   compareStaff,
@@ -46,10 +49,48 @@ export class StaffService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(EmailService) private readonly email: EmailService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(BillingAccessService) private readonly billing: BillingAccessService,
   ) {}
 
   private db(actor: Actor) {
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
+  }
+
+  /**
+   * Sprint 6 (F29, B4.2): the shop's seat limit, 5 + extra users while FULL with a subscription or complimentary, 5 in
+   * the trial and in read-only. Read with a share lock on the billing row (after the shop lock), so a seat change in
+   * flight can't race an invite.
+   */
+  private async seatLimit(
+    tx: ScopedTx,
+    actor: Actor,
+    now: Date,
+  ): Promise<{ limit: number; isTrial: boolean; canAddSeats: boolean }> {
+    const { row, access } = await this.billing.inTx(tx, actor.shopId, { now, lock: 'share' });
+    const isTrial = row.status === 'TRIALING' && !row.hasSubscription;
+    const canAddSeats =
+      hasPermission(actor.role, 'billing.manage') &&
+      access.mode === 'FULL' &&
+      row.hasSubscription &&
+      (row.stripeStatus === 'active' || row.stripeStatus === 'trialing');
+    return { limit: access.seatLimit, isTrial, canAddSeats };
+  }
+
+  /** 403 SEAT_LIMIT_REACHED when active members + pending invites already fill the plan. */
+  private async assertSeatFree(tx: ScopedTx, actor: Actor, now: Date): Promise<void> {
+    const seat = await this.seatLimit(tx, actor, now);
+    if ((await seatsUsed(tx, now)) < seat.limit) return;
+    const details: SeatLimitReachedDetails = {
+      limit: seat.limit,
+      canAddSeats: seat.canAddSeats,
+      isTrial: seat.isTrial,
+    };
+    throw apiError(
+      'SEAT_LIMIT_REACHED',
+      undefined,
+      seatLimitMessage(seat.limit, hasPermission(actor.role, 'billing.manage'), seat.isTrial),
+      details,
+    );
   }
 
   // ---------- List ----------
@@ -63,10 +104,14 @@ export class StaffService {
         clockInfo(tx),
         seatsUsed(tx, now),
       ]);
-      const items = [...members.map((m) => memberItem(m, actor.userId, clock)), ...invites.map((i) => inviteItem(i, now))]
+      const { limit } = await this.seatLimit(tx, actor, now);
+      const items = [
+        ...members.map((m) => memberItem(m, actor.userId, clock)),
+        ...invites.map((i) => inviteItem(i, now)),
+      ]
         .filter((i) => statuses.includes(i.status))
         .sort(compareStaff);
-      return { items, seats: { used, limit: SEAT_LIMIT } };
+      return { items, seats: { used, limit } };
     });
   }
 
@@ -96,8 +141,10 @@ export class StaffService {
         await this.assertNotMember(tx, input.email);
         const pending = await tx.invitation.findFirst({ where: { status: 'PENDING', email: input.email }, select: { id: true } });
         if (pending) throw apiError('INVITE_PENDING', { email: input.email });
-        if ((await seatsUsed(tx, now)) >= SEAT_LIMIT) throw apiError('SEAT_LIMIT_REACHED');
-        const today = await tx.invitation.count({ where: { createdAt: { gt: new Date(now.getTime() - DAY_MS) } } });
+        await this.assertSeatFree(tx, actor, now);
+        const today = await tx.invitation.count({
+          where: { createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
+        });
         if (today >= INVITES_PER_SHOP_PER_DAY) {
           throw new ApiException(429, 'RATE_LIMITED', `You can send up to ${INVITES_PER_SHOP_PER_DAY} invites a day. Try again tomorrow.`);
         }
@@ -209,7 +256,7 @@ export class StaffService {
       const invite = await this.manageableInvite(tx, actor, id);
       await this.assertSendRate(tx, id, now);
       // An expired invite holds no seat, so bringing it back must fit in the plan.
-      if (isInviteExpired(invite, now) && (await seatsUsed(tx, now)) >= SEAT_LIMIT) throw apiError('SEAT_LIMIT_REACHED');
+      if (isInviteExpired(invite, now)) await this.assertSeatFree(tx, actor, now);
       const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
       const updated = await tx.invitation.update({
         where: { id },
@@ -349,8 +396,11 @@ export class StaffService {
       if (m.userId === actor.userId) throw apiError('CANNOT_CHANGE_SELF');
       if (!canManageRole(actor.role, m.role)) throw roleForbidden();
       if (m.status === 'ACTIVE') return this.memberItemById(tx, actor, m.id);
-      if ((await seatsUsed(tx)) >= SEAT_LIMIT) throw apiError('SEAT_LIMIT_REACHED');
-      await tx.membership.update({ where: { id: m.id }, data: { status: 'ACTIVE', deactivatedAt: null, deactivatedByUserId: null } });
+      await this.assertSeatFree(tx, actor, new Date());
+      await tx.membership.update({
+        where: { id: m.id },
+        data: { status: 'ACTIVE', deactivatedAt: null, deactivatedByUserId: null },
+      });
       await writeAudit(tx, {
         shopId: actor.shopId,
         actorUserId: actor.userId,

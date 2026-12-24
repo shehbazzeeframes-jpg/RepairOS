@@ -1,0 +1,15 @@
+{
+  "id": "cs_test_fixtureBundle",
+  "object": "checkout.session",
+  "amount_total": 1500,
+  "client_reference_id": "REPLACED_BY_TEST",
+  "currency": "usd",
+  "customer": "cus_Rfixture01",
+  "livemode": false,
+  "metadata": { "shopId": "REPLACED_BY_TEST", "kind": "sms_bundle", "segments": "1000" },
+  "mode": "payment",
+  "payment_status": "paid",
+  "status": "complete",
+  "subscription": null,
+  "url": null
+}

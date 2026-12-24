@@ -172,7 +172,7 @@ test.describe('user menu', () => {
     await page.getByRole('option', { name: 'United Kingdom' }).click();
     await page.getByRole('button', { name: 'Create shop' }).click();
     await expect(
-      page.getByText('You can own up to 3 shops for now. Contact support if you need more.'),
+      page.getByText('You can own up to 10 shops. Contact support if you need more.'),
     ).toBeVisible();
   });
 });

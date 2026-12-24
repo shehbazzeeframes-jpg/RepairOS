@@ -265,12 +265,32 @@ export interface QuotaCtx {
   remaining: number;
   overflowRemaining: number;
   percentUsed: number;
+  /**
+   * Sprint 6 (F31): SMS bundle credits left (`shop_sms_credits.balance`, a plain read), used after the allowance. 0 in
+   * read-only (credits can't be spent then, B7.4).
+   */
+  credits: number;
 }
 
 export async function loadQuota(tx: ScopedTx, shop: ShopCtx, now: Date, month = usageMonth(now, shop.timezone)): Promise<QuotaCtx> {
   const row = await tx.smsUsageMonth.findFirst({ where: { month } });
-  const u = { used: row?.segments ?? 0, overflowUsed: row?.overflowSegments ?? 0, allowance: shop.smsAllowance, overflowAllowance: shop.settings.smsOverflowAllowance };
-  return { month, ...u, ...smsQuotaState(u) };
+  const u = {
+    used: row?.segments ?? 0,
+    overflowUsed: row?.overflowSegments ?? 0,
+    allowance: shop.smsAllowance,
+    overflowAllowance: shop.settings.smsOverflowAllowance,
+  };
+  const credits =
+    shop.accessMode === 'FULL'
+      ? ((await tx.shopSmsCredits.findFirst({ select: { balance: true } }))?.balance ?? 0)
+      : 0;
+  const state = smsQuotaState(u);
+  // Allowance used up but bundle credits left: automatic SMS still goes out (charged to credits, F31 order of use).
+  const level =
+    credits > 0 && (state.level === 'ALLOWANCE_USED_UP' || state.level === 'OVERFLOW_USED_UP')
+      ? 'WARNING'
+      : state.level;
+  return { month, ...u, ...state, level, credits };
 }
 
 export async function whatsappWindowOpen(tx: ScopedTx, e164: string | null, now: Date): Promise<boolean> {

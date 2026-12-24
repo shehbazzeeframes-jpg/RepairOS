@@ -71,7 +71,11 @@ describe('self clock in/out (C1)', () => {
     expect(me.openEntry).toMatchObject({ flaggedLong: true, stillOpen: true });
     expect(me.openEntry!.durationMinutes).toBeGreaterThanOrEqual(30 * 60 - 1);
 
-    // a second shop has its own clock
+    // a second shop has its own clock (Sprint 6 F28: the first one paid for)
+    await adminDb.shopBilling.update({
+      where: { shopId: owner.shopId },
+      data: { status: 'COMPLIMENTARY' },
+    });
     await owner.agent.post('/api/shops').send({ name: 'Second', country: 'PK' }).expect(201);
     const other = TimeclockStatus.parse((await owner.agent.get('/api/timeclock/me').expect(200)).body);
     expect(other.openEntry).toBeNull();

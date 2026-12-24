@@ -209,8 +209,17 @@ describe('tenant isolation', () => {
   });
 
   it('a member can switch to a shop they belong to', async () => {
-    const second = Shop.parse((await agentA.post('/api/shops').send({ name: 'Shop A2', country: 'GB' }).expect(201)).body);
-    const switched = MeResponse.parse((await agentA.post('/api/me/active-shop').send({ shopId: shopA }).expect(200)).body);
+    // Sprint 6 (F28): a second shop needs the first paid for.
+    await adminDb.shopBilling.update({
+      where: { shopId: shopA },
+      data: { status: 'COMPLIMENTARY' },
+    });
+    const second = Shop.parse(
+      (await agentA.post('/api/shops').send({ name: 'Shop A2', country: 'GB' }).expect(201)).body,
+    );
+    const switched = MeResponse.parse(
+      (await agentA.post('/api/me/active-shop').send({ shopId: shopA }).expect(200)).body,
+    );
     expect(switched.activeShop?.id).toBe(shopA);
     expect(switched.memberships.map((m) => m.shopId).sort()).toEqual([shopA, second.id].sort());
   });
@@ -406,6 +415,10 @@ describe('security hardening', () => {
       MESSAGING_WHATSAPP_PROVIDER: 'none',
       // Review H1: the web app's SSR secret is required in production.
       INTERNAL_SSR_SECRET: 'p'.repeat(40),
+      // Sprint 6 (F23): production bills through Stripe (test-mode placeholders; nothing calls Stripe here).
+      BILLING_PROVIDER: 'stripe',
+      STRIPE_SECRET_KEY: 'sk_test_placeholder',
+      STRIPE_WEBHOOK_SECRET: 'whsec_placeholder',
     };
     expect(() => loadConfig(prodBase)).toThrow(/STORAGE_PROVIDER/);
     expect(() => loadConfig({ ...prodBase, STORAGE_PROVIDER: 'local' })).toThrow(/only allowed in development\/test/);

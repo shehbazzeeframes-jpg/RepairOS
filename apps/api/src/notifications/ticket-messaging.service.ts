@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   CHANNEL_EXCLUSION_LABELS,
-  chargeSmsSegments,
+  chargeSmsWithCredits,
   CLICK_TO_CHAT_EXPIRY_HOURS,
   type ComposeContext,
   type ComposeQuery,
@@ -247,7 +247,7 @@ export class TicketMessagingService {
     }
     if (chosen.delivery === 'AUTOMATIC') {
       const q = await loadQuota(tx, shop, now);
-      const charge = chargeSmsSegments(q, r.segments ?? 0, 'MANUAL');
+      const charge = chargeSmsWithCredits(q, r.segments ?? 0, 'MANUAL');
       if (!charge.ok) throw apiError('SMS_QUOTA_EXCEEDED');
     }
   }

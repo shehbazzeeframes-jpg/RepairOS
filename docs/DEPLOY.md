@@ -133,7 +133,7 @@ deployments of the API to start; they never change the database, see "Previews" 
 | `DEMO_SEED` | first deploy only | `1` | type it to load the demo shops; **delete it after the first successful deploy** (otherwise every deploy resets the demo shops) |
 | `DEMO_PASSWORD` | with `DEMO_SEED` | 12+ characters | **demo password**. Every demo account signs in with it |
 | `LOG_LEVEL` | no | `info` | `debug` for more detail in the logs |
-| `BILLING_PROVIDER` | no | `fake` | `fake` (default on staging: Subscribe works without Stripe) or `none` (billing off: every shop complimentary). Production requires `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (test-mode keys only on staging). Replaces `BILLING_ASSUME_PAID` (delete it if set) |
+| `BILLING_PROVIDER` | no | `fake` | `fake` (default on staging: Subscribe works without Stripe) or `none` (billing off: every shop complimentary). Production requires `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (test-mode keys only on staging). Replaces `BILLING_ASSUME_PAID` (delete it: production refuses to start while it is set) |
 
 Do **not** set `RESEND_API_KEY`, `TWILIO_*`, `S3_*`, `R2_*`, `QUEUE_TRANSPORT` (it is automatic on Vercel) or `PORT`.
 
@@ -250,8 +250,15 @@ on Settings → Billing move the clock. To try real Stripe on staging (test mode
    `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.paid`, `invoice.payment_failed`
    (`STRIPE_HANDLED_EVENTS` in `packages/contracts`; others are acknowledged and ignored). Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
 4. **Settings → Billing → Subscriptions and emails → Manage failed payments**: Smart Retries over 2 weeks, then
-   **cancel the subscription** (the app's 14-day grace matches it; read-only follows).
-5. Set `BILLING_PROVIDER=stripe` and redeploy. `STRIPE_AUTOMATIC_TAX=1` only once Stripe Tax is set up (R3).
+   **mark the subscription as unpaid** (story B9.4; not "cancel": an unpaid subscription keeps the customer's plan and
+   seats, and paying the open invoice from the portal reactivates it). The app's 14-day grace matches the retries;
+   UNPAID is read-only (`PAYMENT_FAILED`) until the invoice is paid. Also turn on the customer emails for failed
+   payments and expiring cards. `pnpm billing:stripe-setup` can't set these (Stripe has no API for them): set them by
+   hand in test mode and again in live mode.
+5. Set `BILLING_PROVIDER=stripe` and redeploy. On an environment that ran with `fake` before (staging), run
+   `pnpm billing:clear-fake --note "switched to Stripe test mode"` with that environment's `.env` right after the
+   redeploy: Stripe doesn't know the fake customer and subscription ids, so Subscribe and the portal would fail for
+   those shops until they are cleared. `STRIPE_AUTOMATIC_TAX=1` only once Stripe Tax is set up (R3).
 
 Every webhook is checked against the raw body and the signing secret (wrong or older than 5 minutes → 400), stored by
 event id before anything else (a repeat is a no-op), and applied by re-reading the subscription from Stripe, so
@@ -267,6 +274,7 @@ Support actions (each writes an audit entry with actor "system" and your note; r
 | `pnpm billing:extend-trial --shop <id> --days 7 --note "…"`    | Extends the trial by 1–30 days and re-arms the trial emails                    |
 | `pnpm billing:sms-credits --shop <id> --adjust 500 --note "…"` | Adds (or with a negative number removes) SMS credits                           |
 | `pnpm billing:sync --shop <id>`                                | Re-reads the subscription from the provider                                    |
+| `pnpm billing:clear-fake [--shop <id>] --note "…"`             | After switching an environment from `BILLING_PROVIDER=fake` to `stripe`: clears the fake `fcus_…` / `fsub_…` ids (all shops, or one). A fake-paid shop goes back to its trial (read-only if the trial ended) and subscribes for real; complimentary shops stay complimentary |
 
 ## Going to production later
 

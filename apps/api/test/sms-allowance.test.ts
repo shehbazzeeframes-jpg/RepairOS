@@ -27,11 +27,11 @@ afterAll(async () => {
 const allowanceOf = async (o: OwnerWithShop) => ((await o.agent.get('/api/shop/messaging-settings').expect(200)).body as MessagingSettings).smsMonthlyAllowance;
 
 describe('SMS allowance: trial until billing exists', () => {
-  it('a shop gets SMS_SEGMENTS_TRIAL; BILLING_ASSUME_PAID=1 gives SMS_SEGMENTS_PLAN; a shop override wins', async () => {
+  it('a shop gets SMS_SEGMENTS_TRIAL; BILLING_PROVIDER=none gives SMS_SEGMENTS_PLAN; a shop override wins', async () => {
     const trial = await ownerWithShop(app, { shopName: 'Trial Shop' });
     expect(await allowanceOf(trial)).toBe(DEFAULT_SMS_SEGMENTS_TRIAL);
     const base = testConfig();
-    const paidApp = await createTestApp({ notify: { ...base.notify, billingAssumePaid: true } });
+    const paidApp = await createTestApp({ billing: { ...base.billing, provider: 'none' } });
     try {
       const paid = await ownerWithShop(paidApp, { shopName: 'Paid Demo Shop' });
       expect(await allowanceOf(paid)).toBe(DEFAULT_SMS_SEGMENTS_PLAN);

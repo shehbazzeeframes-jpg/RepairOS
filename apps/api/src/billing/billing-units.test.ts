@@ -6,7 +6,8 @@
 import { PRICE_LOOKUP_KEYS } from '@repairos/contracts';
 import { describe, expect, it } from 'vitest';
 import { fixture } from '../../test/stripe-mock';
-import { loadBillingConfig } from '../config';
+import { loadBillingConfig, loadConfig } from '../config';
+import { loadNotifyConfig } from '@repairos/notifications';
 import { trialDateText } from './billing-jobs.service';
 import {
   addInterval,
@@ -85,6 +86,32 @@ describe('loadBillingConfig (F23, B9.2)', () => {
     });
     expect(loadBillingConfig({ NODE_ENV: 'test', BILLING_ASSUME_PAID: '1' }).warnings[0]).toMatch(
       /BILLING_PROVIDER=none/,
+    );
+  });
+});
+
+describe('review fix 1: BILLING_ASSUME_PAID never overrides BILLING_PROVIDER', () => {
+  const base = {
+    NODE_ENV: 'test',
+    APP_DATABASE_URL: 'postgresql://repairos_app:x@localhost:5432/x',
+    BETTER_AUTH_SECRET: 'test-secret',
+    BILLING_PROVIDER: 'stripe',
+    STRIPE_SECRET_KEY: 'sk_test_x',
+    STRIPE_WEBHOOK_SECRET: 'whsec_x',
+    BILLING_ASSUME_PAID: '1',
+  };
+  it('stripe + BILLING_ASSUME_PAID=1 → stripe in the billing config AND the notification engine config', () => {
+    const c = loadConfig(base);
+    expect(c.billing.provider).toBe('stripe');
+    expect(c.notify.billingProvider).toBe('stripe');
+    expect(c.billing.warnings.join(' ')).toMatch(/ignored/);
+    expect(loadNotifyConfig(base).billingProvider).toBe('stripe');
+  });
+  it('production refuses to start with BILLING_ASSUME_PAID set (API and worker)', () => {
+    const prod = { ...base, NODE_ENV: 'production' };
+    expect(() => loadBillingConfig(prod)).toThrow(/BILLING_ASSUME_PAID/);
+    expect(() => loadNotifyConfig({ ...prod, PUBLIC_WEBHOOK_BASE_URL: 'https://api.x', FIELD_ENCRYPTION_KEY: Buffer.from(Array.from({ length: 32 }, (_, i) => i * 7 + 1)).toString('base64') })).toThrow(
+      /BILLING_ASSUME_PAID/,
     );
   });
 });

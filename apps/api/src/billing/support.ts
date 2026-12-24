@@ -4,7 +4,7 @@ import {
   MAX_TRIAL_EXTENSION_DAYS,
   trialEndsAtFor,
 } from '@repairos/contracts';
-import { grantSmsCredits, type PrismaClient, tenantDb } from '@repairos/db';
+import { billingFakeShops, grantSmsCredits, type PrismaClient, tenantDb } from '@repairos/db';
 import {
   type ApplyResult,
   type BillingCore,
@@ -54,6 +54,11 @@ export async function setComplimentary(
         complimentaryUntil: until,
         complimentaryNote: note,
         pastDueSince: null,
+        // Review fix 2: forget the dead subscription (the daily job would re-sync it over COMPLIMENTARY); keep the
+        // customer so a later Subscribe reuses it.
+        stripeSubscriptionId: null,
+        stripeStatus: null,
+        cancelAtPeriodEnd: false,
         version: { increment: 1 },
       },
     });
@@ -65,6 +70,8 @@ export async function setComplimentary(
       before: {
         status: row.status,
         complimentaryUntil: row.complimentaryUntil?.toISOString() ?? null,
+        stripeSubscriptionId: row.stripeSubscriptionId,
+        stripeStatus: row.stripeStatus,
       },
       after: { status: 'COMPLIMENTARY', complimentaryUntil: until?.toISOString() ?? null, note },
     });
@@ -144,6 +151,73 @@ export async function adjustSmsCredits(
     });
     return { balance: r.balance };
   });
+}
+
+/**
+ * `billing:clear-fake [--shop <id>] --note …` (review fix 12): after switching staging from BILLING_PROVIDER=fake to
+ * stripe, the billing rows still hold fake ids (`fcus_…`, `fsub_…`) that Stripe doesn't know (checkout and the portal
+ * would fail on the customer, the daily sync would warn forever). Per shop: the fake customer, subscription and its
+ * mirrored state are cleared; a fake-paid shop goes back to TRIALING with its stored trial end (so an ended trial is
+ * read-only until the owner subscribes for real); COMPLIMENTARY stays. Refused unless BILLING_PROVIDER=stripe.
+ */
+export async function clearFakeBillingIds(
+  prisma: PrismaClient,
+  i: { shopId?: string; note: string | undefined; provider: string },
+): Promise<{ cleared: string[] }> {
+  const note = requireNote(i.note);
+  if (i.provider !== 'stripe')
+    throw new SupportActionError('Run billing:clear-fake after switching to BILLING_PROVIDER=stripe');
+  const shops = i.shopId ? [i.shopId] : await billingFakeShops(prisma);
+  const cleared: string[] = [];
+  for (const shopId of shops) {
+    const done = await tenantDb(prisma, { shopId, userId: null }).tx(async (tx) => {
+      const { row } = await lockBillingRow(tx, shopId);
+      const fakeCustomer = row.stripeCustomerId?.startsWith('fcus_') ?? false;
+      const fakeSub = row.stripeSubscriptionId?.startsWith('fsub_') ?? false;
+      if (!fakeCustomer && !fakeSub) return false;
+      const status = row.status === 'COMPLIMENTARY' ? 'COMPLIMENTARY' : 'TRIALING';
+      await tx.shopBilling.updateMany({
+        where: { shopId },
+        data: {
+          status,
+          ...(fakeCustomer ? { stripeCustomerId: null } : {}),
+          ...(fakeSub
+            ? {
+                stripeSubscriptionId: null,
+                stripeStatus: null,
+                interval: null,
+                currentPeriodEnd: null,
+                cancelAtPeriodEnd: false,
+                extraSeats: 0,
+                hasPaymentMethod: false,
+                pastDueSince: null,
+                priceRegion: null,
+              }
+            : {}),
+          pendingCheckoutSessionId: null,
+          pendingCheckoutCreatedAt: null,
+          stripeSyncedAt: null,
+          version: { increment: 1 },
+        },
+      });
+      await writeBillingAudit(tx, {
+        shopId,
+        actorUserId: null,
+        action: 'billing.fake_ids_cleared',
+        entityId: row.id,
+        before: {
+          status: row.status,
+          stripeCustomerId: row.stripeCustomerId,
+          stripeSubscriptionId: row.stripeSubscriptionId,
+          extraSeats: row.extraSeats,
+        },
+        after: { status, note },
+      });
+      return true;
+    });
+    if (done) cleared.push(shopId);
+  }
+  return { cleared };
 }
 
 /** `billing:sync --shop <id>`: retrieve the stored subscription from the provider and apply it. */

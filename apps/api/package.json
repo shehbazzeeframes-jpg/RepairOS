@@ -17,6 +17,7 @@
     "billing:extend-trial": "dotenv -e ../../.env -- tsx scripts/billing-support.ts extend-trial",
     "billing:sms-credits": "dotenv -e ../../.env -- tsx scripts/billing-support.ts sms-credits",
     "billing:sync": "dotenv -e ../../.env -- tsx scripts/billing-support.ts sync",
+    "billing:clear-fake": "dotenv -e ../../.env -- tsx scripts/billing-support.ts clear-fake",
     "billing:stripe-setup": "dotenv -e ../../.env -- tsx scripts/billing-support.ts stripe-setup"
   },
   "dependencies": {

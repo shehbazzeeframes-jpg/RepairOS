@@ -64,7 +64,12 @@ export type ApplyResult =
   | { applied: true; from: BillingStatus; to: BillingStatus; changed: boolean }
   | {
       applied: false;
-      reason: 'customer_mismatch' | 'shop_mismatch' | 'not_current' | 'duplicate_kept_current';
+      reason:
+        | 'customer_mismatch'
+        | 'shop_mismatch'
+        | 'not_current'
+        | 'duplicate_kept_current'
+        | 'complimentary_kept';
     };
 
 export type WebhookOutcome = 'processed' | 'duplicate' | 'ignored' | 'unknown_shop';
@@ -212,6 +217,28 @@ export class BillingCore {
       return { applied: false, reason: 'shop_mismatch' };
     }
     const isCurrent = row.stripeSubscriptionId === sub.stripeSubscriptionId;
+    // Review fix 2: an active complimentary period (support's billing:comp) is never replaced by a subscription that
+    // is not live (an old canceled one re-synced by the daily job or a late webhook). Only a live subscription ends it.
+    if (
+      row.status === 'COMPLIMENTARY' &&
+      (!row.complimentaryUntil || row.complimentaryUntil.getTime() > ctx.now.getTime()) &&
+      !isLiveStripeStatus(sub.stripeStatus)
+    ) {
+      await tx.shopBilling.updateMany({
+        where: { shopId },
+        data: {
+          ...(row.stripeCustomerId ? {} : { stripeCustomerId: sub.stripeCustomerId }),
+          // A stale pointer to the dead subscription would only be re-synced again: drop it (the customer stays).
+          ...(isCurrent ? { stripeSubscriptionId: null, stripeStatus: null } : {}),
+          stripeSyncedAt: ctx.now,
+        },
+      });
+      log.info(
+        { shopId, subscriptionId: sub.stripeSubscriptionId, status: sub.stripeStatus },
+        'billing: subscription not applied (shop is complimentary)',
+      );
+      return { applied: false, reason: 'complimentary_kept' };
+    }
     if (!isCurrent) {
       if (!isLiveStripeStatus(sub.stripeStatus)) {
         // An old or never-started subscription: remember the customer, keep the state.
@@ -417,13 +444,22 @@ export class BillingCore {
     const segments = session.segments ?? 0;
     if (session.kind !== 'sms_bundle' || session.paymentStatus !== 'paid' || segments <= 0)
       return { granted: false, balance: 0 };
+    // Review fix 10: amount and currency are stored together or not at all (the CHECK pairs them). Stripe reporting a
+    // currency we don't map (or no amount) must still credit the paid bundle, not fail the webhook forever: store
+    // neither and alert so support can look at the payment.
+    const paired = session.amountTotal !== null && session.currency !== null;
+    if (!paired)
+      this.deps.logger.error(
+        { shopId, sessionId: session.id, amountTotal: session.amountTotal, currency: session.currency },
+        'ALERT billing-bundle-amount-unmapped: SMS bundle credited without amount/currency',
+      );
     const r = await grantSmsCredits(tx, {
       shopId,
       segments,
       source: 'BUNDLE',
       stripeCheckoutSessionId: session.id,
-      amountMinor: session.amountTotal,
-      currency: session.amountTotal !== null ? session.currency : null,
+      amountMinor: paired ? session.amountTotal : null,
+      currency: paired ? session.currency : null,
       createdByUserId: actorUserId,
     });
     if (r.granted) {

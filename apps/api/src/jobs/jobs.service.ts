@@ -174,9 +174,7 @@ export class JobsService implements OnModuleDestroy {
         appUrl: this.config.appUrl,
         enqueue: digestEnqueue(this.config, this.transport, this.email),
         logger: jobsLogger(this.logger),
-        billingProvider: this.config.notify.billingAssumePaid
-          ? 'none'
-          : this.config.billing.provider,
+        billingProvider: this.config.billing.provider,
       },
       { now, mode },
     );

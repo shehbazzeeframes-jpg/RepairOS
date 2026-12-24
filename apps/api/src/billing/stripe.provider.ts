@@ -137,7 +137,13 @@ interface ItemLike {
   id: string;
   quantity?: number | null;
   current_period_end?: number | null;
-  price: { id: string; lookup_key?: string | null; recurring?: { interval?: string } | null };
+  price: {
+    id: string;
+    lookup_key?: string | null;
+    /** Product id (string) or the expanded product; `repairos_standard` / `repairos_extra_user` (stripe-setup). */
+    product?: unknown;
+    recurring?: { interval?: string } | null;
+  };
 }
 
 interface SubscriptionLike {
@@ -151,10 +157,20 @@ interface SubscriptionLike {
   default_payment_method?: unknown;
   metadata?: Record<string, string> | null;
   items: { data: ItemLike[] };
+  /** Set while an update made with `payment_behavior: pending_if_incomplete` waits for its invoice to be paid. */
+  pending_update?: unknown;
 }
 
-const isPlanItem = (i: ItemLike) => (i.price.lookup_key ?? '').startsWith('standard_');
-const isExtraItem = (i: ItemLike) => (i.price.lookup_key ?? '').startsWith('extra_user_');
+/** stripe-setup's product ids (SETUP_PRODUCTS): a price keeps its product when its lookup key moves to a new price. */
+const STANDARD_PRODUCT = 'repairos_standard';
+const EXTRA_USER_PRODUCT = 'repairos_extra_user';
+// Review fix 4: a grandfathered price (lookup key transferred to a newer price) has no lookup key any more, so the
+// item is recognised by its product first, the lookup key second.
+const isPlanItem = (i: ItemLike) =>
+  idOf(i.price.product) === STANDARD_PRODUCT || (i.price.lookup_key ?? '').startsWith('standard_');
+const isExtraItem = (i: ItemLike) =>
+  idOf(i.price.product) === EXTRA_USER_PRODUCT ||
+  (i.price.lookup_key ?? '').startsWith('extra_user_');
 
 /** Stripe subscription → the shape `applySubscription` stores (B5.7). Exported for the fixture tests. */
 export function toAppliedSubscription(sub: SubscriptionLike): AppliedSubscription {
@@ -179,6 +195,8 @@ export function toAppliedSubscription(sub: SubscriptionLike): AppliedSubscriptio
     hasPaymentMethod: sub.default_payment_method != null,
     shopId: sub.metadata?.shopId ?? null,
     priceRegion: regionFromLookupKey(plan?.price.lookup_key),
+    // Review fix 3: the items above are still the old ones until the pending update's invoice is paid.
+    ...(sub.pending_update ? { pendingUpdate: true } : {}),
   };
 }
 
@@ -398,42 +416,69 @@ export class StripeBillingProvider implements BillingProvider {
     return s.url;
   }
 
-  private async items(i: SubscriptionUpdateInput) {
+  /**
+   * The `items` of a plan or seat change (review fix 4: never reprice a grandfathered subscriber).
+   * - interval change (monthly → annual): the plan item, and the extra-user item if any, move to the current price of
+   *   the new interval (the plan change is a new price anyway);
+   * - seats only: the plan item is left alone; the existing extra-user item changes its quantity only (keeps its
+   *   price); a new extra-user item gets the price of the plan item's own interval and region (from the plan price,
+   *   not the requested input).
+   * `pending`: the update is sent with `pending_if_incomplete`, which accepts no item deletion: 0 seats on an
+   * interval change is quantity 0 instead.
+   */
+  private async items(i: SubscriptionUpdateInput, pending: boolean) {
     const sub = (await call('subscriptions.retrieve', () =>
       this.client.subscriptions.retrieve(i.subscriptionId),
     )) as unknown as SubscriptionLike;
     const plan = sub.items.data.find(isPlanItem) ?? sub.items.data[0];
     if (!plan) throw new BillingProviderError('Stripe subscription has no plan item');
-    const extra = sub.items.data.find(isExtraItem);
-    const items: { id?: string; price?: string; quantity?: number; deleted?: boolean }[] = [
-      { id: plan.id, price: this.price(i.region, 'standard', i.interval) },
-    ];
+    const extra = sub.items.data.find((it) => it !== plan && isExtraItem(it));
+    const planInterval: BillingInterval = plan.price.recurring?.interval === 'year' ? 'year' : 'month';
+    const region = regionFromLookupKey(plan.price.lookup_key) ?? i.region;
+    const items: { id?: string; price?: string; quantity?: number; deleted?: boolean }[] = [];
+    if (i.interval !== planInterval) {
+      items.push({ id: plan.id, price: this.price(region, 'standard', i.interval) });
+      if (extra)
+        items.push(
+          i.extraSeats > 0 || pending
+            ? { id: extra.id, price: this.price(region, 'extra_user', i.interval), quantity: i.extraSeats }
+            : { id: extra.id, deleted: true },
+        );
+      else if (i.extraSeats > 0)
+        items.push({ price: this.price(region, 'extra_user', i.interval), quantity: i.extraSeats });
+      return items;
+    }
     if (extra)
       items.push(
-        i.extraSeats > 0
-          ? {
-              id: extra.id,
-              price: this.price(i.region, 'extra_user', i.interval),
-              quantity: i.extraSeats,
-            }
+        i.extraSeats > 0 || pending
+          ? { id: extra.id, quantity: i.extraSeats }
           : { id: extra.id, deleted: true },
       );
     else if (i.extraSeats > 0)
-      items.push({ price: this.price(i.region, 'extra_user', i.interval), quantity: i.extraSeats });
+      items.push({ price: this.price(region, 'extra_user', planInterval), quantity: i.extraSeats });
     return items;
   }
 
   async updateSubscription(
     i: SubscriptionUpdateInput & { idempotencyKey: string },
   ): Promise<AppliedSubscription> {
-    const items = await this.items(i);
+    // Review fix 3: a change charged now (always_invoice) applies only once that invoice is paid. A declined card
+    // leaves the subscription as it was (Stripe keeps `pending_update` for 23 h; paying the invoice applies it and the
+    // webhook syncs). Pending updates accept items / proration only, so automatic_tax (already set on the
+    // subscription by Checkout) is not sent with them.
+    const pending = i.prorationBehavior === 'always_invoice';
+    const items = await this.items(i, pending);
     const sub = await call('subscriptions.update', () =>
       this.client.subscriptions.update(
         i.subscriptionId,
         {
           items,
           proration_behavior: i.prorationBehavior,
-          ...(this.opts.automaticTax ? { automatic_tax: { enabled: true } } : {}),
+          ...(pending
+            ? { payment_behavior: 'pending_if_incomplete' as const }
+            : this.opts.automaticTax
+              ? { automatic_tax: { enabled: true } }
+              : {}),
         },
         { idempotencyKey: i.idempotencyKey },
       ),
@@ -444,7 +489,7 @@ export class StripeBillingProvider implements BillingProvider {
   async previewUpdate(
     i: SubscriptionUpdateInput,
   ): Promise<{ amountDueNowMinor: number; creditMinor: number }> {
-    const items = await this.items(i);
+    const items = await this.items(i, false);
     const inv = await call('invoices.createPreview', () =>
       this.client.invoices.createPreview({
         customer: i.customerId,

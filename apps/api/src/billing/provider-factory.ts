@@ -25,7 +25,7 @@ export async function createBillingProvider(
   prisma: PrismaClient,
   opts: BillingProviderFactoryOptions = {},
 ): Promise<BillingProvider> {
-  const name = config.notify.billingAssumePaid ? 'none' : config.billing.provider;
+  const name = config.billing.provider;
   if (name === 'none') return new NoneBillingProvider();
   if (name === 'fake')
     return new FakeBillingProvider(config.authSecret, config.appUrl, fakeStateStore(prisma));

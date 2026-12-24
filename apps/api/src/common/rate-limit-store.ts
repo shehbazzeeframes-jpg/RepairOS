@@ -39,6 +39,23 @@ export class RateLimitStore implements OnModuleDestroy {
     }
   }
 
+  /**
+   * Gives back one hit counted by `hit` (the request turned out not to use the limited resource, e.g. an export
+   * refused as too large). Never below 0; best effort (fails open like `hit`).
+   */
+  async refund(name: string, subject: string): Promise<void> {
+    const key = `${this.prefix}:${name}:${subject}`;
+    try {
+      await this.redis.eval(
+        "local v = tonumber(redis.call('GET', KEYS[1]) or '0') if v > 0 then return redis.call('DECR', KEYS[1]) end return 0",
+        1,
+        key,
+      );
+    } catch (err) {
+      this.logger.warn(`ALERT rate-limit-fail-open name=${name} refund (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+
   /** Remaining block time (seconds) of `subject` under `name`, 0 when not blocked. */
   async blockedFor(name: string, subject: string): Promise<number> {
     try {

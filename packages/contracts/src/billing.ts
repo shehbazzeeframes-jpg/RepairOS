@@ -532,6 +532,12 @@ export const AppliedSubscription = z.object({
   /** `metadata.shopId` (cross-checked against the stored customer, B5.5). */
   shopId: z.string().nullable(),
   priceRegion: PriceRegion.nullable(),
+  /**
+   * Stripe `pending_update` is set: a plan/seat change waits for its invoice to be paid (payment_behavior
+   * pending_if_incomplete). The other fields are the subscription as it still is; the API reports the change as not
+   * made (BILLING_PAYMENT_FAILED) instead of granting it.
+   */
+  pendingUpdate: z.boolean().optional(),
 });
 export type AppliedSubscription = z.infer<typeof AppliedSubscription>;
 
@@ -606,8 +612,10 @@ export interface BillingEnvResult {
  * - default: `fake` in development/test and on staging; production (NODE_ENV not development/test and no
  *   REPAIROS_ENV=staging) must say `stripe`;
  * - `fake` / `none` need development/test or staging;
- * - the removed BILLING_ASSUME_PAID=1 still works as `none` when BILLING_PROVIDER is unset (backward compatibility for
- *   tests and demos) and adds a warning naming the replacement.
+ * - the removed BILLING_ASSUME_PAID=1 still works as `none` when BILLING_PROVIDER is unset in development/test/staging
+ *   (backward compatibility for tests and demos) and adds a warning naming the replacement; with BILLING_PROVIDER set it
+ *   is ignored (warning); in production it refuses to start. The returned `provider` is the ONLY source of truth: no
+ *   caller reads BILLING_ASSUME_PAID itself.
  * Stripe keys are checked by the API (the worker never calls Stripe): `assertStripeEnv`.
  */
 export function parseBillingEnv(
@@ -625,8 +633,15 @@ export function parseBillingEnv(
   const staging = env.REPAIROS_ENV?.trim().toLowerCase() === 'staging';
   const warnings: string[] = [];
   const raw = env.BILLING_PROVIDER?.trim().toLowerCase() || '';
+  const assumePaidSet = env.BILLING_ASSUME_PAID !== undefined && env.BILLING_ASSUME_PAID.trim() !== '';
   const assumePaid = env.BILLING_ASSUME_PAID?.trim() === '1';
-  if (env.BILLING_ASSUME_PAID !== undefined && env.BILLING_ASSUME_PAID.trim() !== '') {
+  if (assumePaidSet && !dev && !staging) {
+    // Review fix: production never reads the removed flag; refusing to start beats silently ignoring a leftover.
+    throw new Error('BILLING_ASSUME_PAID is removed and not allowed in production: delete it (BILLING_PROVIDER decides billing)');
+  }
+  if (assumePaidSet && raw) {
+    warnings.push(`BILLING_ASSUME_PAID is removed and ignored because BILLING_PROVIDER=${raw} is set: delete it`);
+  } else if (assumePaidSet) {
     warnings.push('BILLING_ASSUME_PAID is removed: use BILLING_PROVIDER=none (every shop complimentary) instead');
   }
   let provider: BillingProviderName;
@@ -655,8 +670,8 @@ export function assertStripeEnv(env: Record<string, string | undefined>): { secr
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim() ?? '';
   if (!secretKey) throw new Error('Missing required environment variable STRIPE_SECRET_KEY (BILLING_PROVIDER=stripe)');
   if (!webhookSecret) throw new Error('Missing required environment variable STRIPE_WEBHOOK_SECRET (BILLING_PROVIDER=stripe)');
-  if (env.REPAIROS_ENV?.trim().toLowerCase() === 'staging' && secretKey.startsWith('sk_live_')) {
-    throw new Error('Staging must use a Stripe test-mode key (sk_test_…), not a live key');
+  if (env.REPAIROS_ENV?.trim().toLowerCase() === 'staging' && /^(sk|rk)_live_/.test(secretKey)) {
+    throw new Error('Staging must use a Stripe test-mode key (sk_test_… / rk_test_…), not a live key');
   }
   return { secretKey, webhookSecret };
 }

@@ -69,13 +69,18 @@ function priceFor(key: string) {
     object: 'price',
     active: true,
     lookup_key: key,
+    product: key.startsWith('standard_')
+      ? 'repairos_standard'
+      : key.startsWith('extra_user_')
+        ? 'repairos_extra_user'
+        : 'repairos_sms_bundle',
     currency: p.currency.toLowerCase(),
     unit_amount: amount,
     recurring: key.startsWith('sms_') ? null : { interval },
   };
 }
 
-interface SubParams {
+export interface SubParams {
   id: string;
   customer: string;
   shopId: string;
@@ -86,6 +91,16 @@ interface SubParams {
   periodEnd?: number;
   cancelAtPeriodEnd?: boolean;
   trialEnd?: number | null;
+  /**
+   * A grandfathered plan / extra-user price: the lookup key moved to a newer price (stripe-setup's
+   * transfer_lookup_key), so this one has no lookup key, only its product and amount.
+   */
+  grandfathered?: { planAmount: number; extraAmount?: number };
+}
+
+/** A price whose lookup key was transferred away (old amount, same product and interval). */
+export function grandfatheredPrice(key: string, amount: number) {
+  return { ...priceFor(key), id: `price_old_${key}`, lookup_key: null, unit_amount: amount };
 }
 
 /** A subscription in the 2026-12 API shape (period end on the items). */
@@ -99,16 +114,19 @@ export function makeSubscription(p: SubParams) {
       object: 'subscription_item',
       current_period_end: periodEnd,
       quantity: 1,
-      price: priceFor(key),
+      price: p.grandfathered ? grandfatheredPrice(key, p.grandfathered.planAmount) : priceFor(key),
     },
   ];
+  const extraKey = key.replace('standard_', 'extra_user_');
   if (p.extraSeats)
     items.push({
       id: `si_${p.id}_extra`,
       object: 'subscription_item',
       current_period_end: periodEnd,
       quantity: p.extraSeats,
-      price: priceFor(key.replace('standard_', 'extra_user_')),
+      price: p.grandfathered?.extraAmount
+        ? grandfatheredPrice(extraKey, p.grandfathered.extraAmount)
+        : priceFor(extraKey),
     });
   return {
     id: p.id,
@@ -141,6 +159,16 @@ export class StripeMock {
   missingPrices = new Set<string>();
   /** Make the next calls fail like a Stripe outage. */
   down = false;
+  /**
+   * The customer's card declines the next charge-now update: with `payment_behavior: pending_if_incomplete` Stripe
+   * keeps the items and sets `pending_update`; without it (the default `allow_incomplete`) the items change anyway and
+   * the invoice stays open.
+   */
+  declineNextUpdate = false;
+  /** Delay `subscriptions.update` (race tests: a request runs while the Stripe call is in flight). */
+  updateDelayMs = 0;
+  /** Make the next `subscriptions.update` fail (card error / outage after the reservation). */
+  failNextUpdate = false;
   private n = 0;
   private idem = new Map<string, Obj>();
 
@@ -223,8 +251,25 @@ export class StripeMock {
         async update(id: string, params: Obj, options?: unknown) {
           self.guard();
           self.calls.push({ method: 'subscriptions.update', params, options });
+          if (self.updateDelayMs) await new Promise((r) => setTimeout(r, self.updateDelayMs));
+          if (self.failNextUpdate) {
+            self.failNextUpdate = false;
+            throw Object.assign(new Error('connect ETIMEDOUT'), { type: 'StripeConnectionError' });
+          }
           const s = self.subscriptions.get(id);
           if (!s) throw missing();
+          if (
+            self.declineNextUpdate &&
+            params.proration_behavior === 'always_invoice' &&
+            params.payment_behavior === 'pending_if_incomplete'
+          ) {
+            self.declineNextUpdate = false;
+            return structuredClone({
+              ...s,
+              pending_update: { expires_at: Math.floor(Date.now() / 1000) + 23 * 3600, subscription_items: params.items },
+            });
+          }
+          self.declineNextUpdate = false;
           if (typeof params.cancel_at_period_end === 'boolean')
             s.cancel_at_period_end = params.cancel_at_period_end;
           const items = params.items as

@@ -12,12 +12,13 @@ import { PrismaClient } from '@repairos/db';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppConfig } from '../src/config';
-import { ownerWithShop, type OwnerWithShop } from './fixtures';
-import { createTestApp } from './helpers';
+import { addMember, ownerWithShop, type OwnerWithShop } from './fixtures';
+import { createTestApp, uniqueEmail } from './helpers';
 import {
   eventOf,
   fixture,
   makeSubscription,
+  type SubParams,
   signedEvent,
   StripeMock,
   TEST_WEBHOOK_SECRET,
@@ -74,7 +75,12 @@ const hook = (event: object, opts: Parameters<typeof post>[2] = {}) =>
   post('/api/billing/webhooks/stripe', event, opts);
 
 /** Owner starts Checkout; the mock "pays" it with a subscription in `status`. */
-async function subscribed(o: OwnerWithShop, status = 'trialing', created?: number) {
+async function subscribed(
+  o: OwnerWithShop,
+  status = 'trialing',
+  created?: number,
+  extra: Partial<SubParams> = {},
+) {
   await o.agent.post('/api/billing/checkout').set(key()).send({ interval: 'month' }).expect(200);
   const row = await billingRow(o.shopId);
   const subId = `sub_${randomUUID().slice(0, 8)}`;
@@ -87,6 +93,7 @@ async function subscribed(o: OwnerWithShop, status = 'trialing', created?: numbe
       status,
       created,
       trialEnd: status === 'trialing' ? Math.floor(row.trialEndsAt.getTime() / 1000) : null,
+      ...extra,
     }),
   );
   const session = mock.complete(row.pendingCheckoutSessionId!, {
@@ -323,6 +330,26 @@ describe('webhook (B5)', () => {
     expect(await adminDb.smsCreditGrant.count({ where: { shopId: o.shopId } })).toBe(1);
   });
 
+  it('review fix 10: a bundle paid in an unmapped currency is credited without amount/currency and alerted', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Stripe bundle eur' });
+    const { session } = await subscribed(o, 'active');
+    await hook(eventOf('checkout.session.completed', session)).expect(200);
+    await o.agent.post('/api/billing/sms-bundles/checkout').set(key()).send({}).expect(200);
+    const id = [...mock.sessions.values()].filter(
+      (s) =>
+        (s.metadata as { kind?: string }).kind === 'sms_bundle' &&
+        (s.metadata as { shopId: string }).shopId === o.shopId,
+    )[0]!.id as string;
+    const paid = mock.complete(id, { amount_total: 1400, currency: 'eur' });
+    await hook(eventOf('checkout.session.completed', paid)).expect(200);
+    expect((await adminDb.shopSmsCredits.findUniqueOrThrow({ where: { shopId: o.shopId } })).balance).toBe(1000);
+    expect(await adminDb.smsCreditGrant.findFirstOrThrow({ where: { shopId: o.shopId } })).toMatchObject({
+      amountMinor: null,
+      currency: null,
+    });
+    expect(logs.join('')).toContain('ALERT billing-bundle-amount-unmapped');
+  });
+
   it('two tabs both paid: the newer live subscription wins and support is alerted (F22)', async () => {
     const o = await ownerWithShop(app, { shopName: 'Stripe tabs' });
     const now = Math.floor(Date.now() / 1000);
@@ -368,12 +395,11 @@ describe('webhook (B5)', () => {
     );
     expect(after.seats.limit).toBe(8);
     const upd = mock.calls.filter((c) => c.method === 'subscriptions.update').at(-1)!;
-    expect(upd.params).toMatchObject({
+    // Seats only: the plan item is not touched; the new extra-user item gets the plan's own interval (review fix 4).
+    expect(upd.params).toEqual({
       proration_behavior: 'always_invoice',
-      items: [
-        { price: 'price_standard_month_usd' },
-        { price: 'price_extra_user_month_usd', quantity: 3 },
-      ],
+      payment_behavior: 'pending_if_incomplete',
+      items: [{ price: 'price_extra_user_month_usd', quantity: 3 }],
     });
     expect(upd.options).toEqual({ idempotencyKey: `seats-${o.shopId}-${k['Idempotency-Key']}` });
     const preview = (await o.agent.get('/api/billing/plan/preview?interval=year').expect(200)).body;
@@ -386,6 +412,7 @@ describe('webhook (B5)', () => {
     await o.agent.post('/api/billing/plan').set(key()).send({ interval: 'year' }).expect(200);
     const yearly = mock.calls.filter((c) => c.method === 'subscriptions.update').at(-1)!;
     expect(yearly.params).toMatchObject({
+      payment_behavior: 'pending_if_incomplete',
       items: [
         { price: 'price_standard_year_usd' },
         { price: 'price_extra_user_year_usd', quantity: 3 },
@@ -396,5 +423,121 @@ describe('webhook (B5)', () => {
     expect(portal.url).toMatch(/^https:\/\/billing\.stripe\.test\//);
     // Test controls don't exist with Stripe.
     await o.agent.post('/api/billing/test/end_trial_now').send({}).expect(404);
+  });
+});
+
+describe('review fixes 3, 4, 7: subscription updates', () => {
+  const lastUpdate = () => mock.calls.filter((c) => c.method === 'subscriptions.update').at(-1)!;
+  const detailsOf = async (o: OwnerWithShop) =>
+    BillingDetails.parse((await o.agent.get('/api/billing').expect(200)).body);
+
+  it('fix 3: a declined charge-now change grants nothing (pending update) and says so', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Stripe declined' });
+    const { session } = await subscribed(o, 'active');
+    await hook(eventOf('checkout.session.completed', session)).expect(200);
+    let d = await detailsOf(o);
+    mock.declineNextUpdate = true;
+    const res = await o.agent
+      .put('/api/billing/seats')
+      .set(key())
+      .send({ extraSeats: 3, version: d.version })
+      .expect(409);
+    expect(res.body.code).toBe('BILLING_PAYMENT_FAILED');
+    expect(lastUpdate().params).toMatchObject({ payment_behavior: 'pending_if_incomplete' });
+    expect(await billingRow(o.shopId)).toMatchObject({ extraSeats: 0 });
+    d = await detailsOf(o);
+    expect(d.seats).toMatchObject({ extra: 0, limit: 5 });
+    expect(await auditsOf(o.shopId, 'billing.seats_changed')).toHaveLength(0);
+
+    mock.declineNextUpdate = true;
+    const plan = await o.agent.post('/api/billing/plan').set(key()).send({ interval: 'year' }).expect(409);
+    expect(plan.body.code).toBe('BILLING_PAYMENT_FAILED');
+    expect((await billingRow(o.shopId)).interval).toBe('month');
+  });
+
+  it('fix 4: seat changes keep a grandfathered price; only an interval change moves to the current price', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Stripe grandfathered' });
+    const { session, subId } = await subscribed(o, 'active', undefined, {
+      extraSeats: 2,
+      grandfathered: { planAmount: 3900, extraAmount: 400 },
+    });
+    await hook(eventOf('checkout.session.completed', session)).expect(200);
+    let d = await detailsOf(o);
+    expect(d.seats).toMatchObject({ extra: 2 });
+    await o.agent.put('/api/billing/seats').set(key()).send({ extraSeats: 4, version: d.version }).expect(200);
+    expect(lastUpdate().params).toMatchObject({ items: [{ id: `si_${subId}_extra`, quantity: 4 }] });
+    expect((lastUpdate().params as { items: object[] }).items[0]).not.toHaveProperty('price');
+    const stored = mock.subscriptions.get(subId) as { items: { data: { price: { id: string } }[] } };
+    expect(stored.items.data.map((i) => i.price.id)).toEqual([
+      'price_old_standard_month_usd',
+      'price_old_extra_user_month_usd',
+    ]);
+    d = await detailsOf(o);
+    expect(d.seats).toMatchObject({ extra: 4 });
+    // Fewer seats: quantity only, too.
+    await o.agent.put('/api/billing/seats').set(key()).send({ extraSeats: 1, version: d.version }).expect(200);
+    expect(lastUpdate().params).toMatchObject({
+      proration_behavior: 'create_prorations',
+      items: [{ id: `si_${subId}_extra`, quantity: 1 }],
+    });
+    // Annual is a new price for both items.
+    await o.agent.post('/api/billing/plan').set(key()).send({ interval: 'year' }).expect(200);
+    expect(lastUpdate().params).toMatchObject({
+      items: [
+        { id: `si_${subId}_plan`, price: 'price_standard_year_usd' },
+        { id: `si_${subId}_extra`, price: 'price_extra_user_year_usd', quantity: 1 },
+      ],
+    });
+  });
+
+  it('fix 4: a first extra user on a grandfathered annual plan is priced at the plan item\'s interval', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Stripe gf annual' });
+    const { session } = await subscribed(o, 'active', undefined, {
+      lookupKey: 'standard_year_usd',
+      grandfathered: { planAmount: 39000 },
+    });
+    await hook(eventOf('checkout.session.completed', session)).expect(200);
+    const d = await detailsOf(o);
+    expect(d.interval).toBe('year');
+    await o.agent.put('/api/billing/seats').set(key()).send({ extraSeats: 1, version: d.version }).expect(200);
+    expect(lastUpdate().params).toMatchObject({
+      items: [{ price: 'price_extra_user_year_usd', quantity: 1 }],
+    });
+    expect((lastUpdate().params as { items: object[] }).items).toHaveLength(1);
+  });
+
+  it('fix 7: an invite racing a seat cut sees the lower limit; used never ends above it', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Stripe seat race' });
+    const { session } = await subscribed(o, 'active', undefined, { extraSeats: 2 });
+    await hook(eventOf('checkout.session.completed', session)).expect(200);
+    for (let i = 0; i < 5; i++) await addMember(app, adminDb, o.shopId, 'TECHNICIAN');
+    const d = await detailsOf(o);
+    expect(d.seats).toMatchObject({ used: 6, limit: 7 });
+    mock.updateDelayMs = 600;
+    try {
+      const cut = o.agent.put('/api/billing/seats').set(key()).send({ extraSeats: 1, version: d.version });
+      const cutDone = cut.then((r) => r);
+      await new Promise((r) => setTimeout(r, 250));
+      const invite = await o.agent.post('/api/staff/invites').send({ email: uniqueEmail('race'), role: 'TECHNICIAN' });
+      expect((await cutDone).status).toBe(200);
+      expect(invite.status).toBe(403);
+      expect(invite.body.code).toBe('SEAT_LIMIT_REACHED');
+    } finally {
+      mock.updateDelayMs = 0;
+    }
+    expect((await o.agent.get('/api/staff').expect(200)).body.seats).toEqual({ used: 6, limit: 6 });
+    expect(await auditsOf(o.shopId, 'billing.seats_changed')).toHaveLength(1);
+  });
+
+  it('fix 7: a seat cut the provider refuses puts the old limit back', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Stripe cut fails' });
+    const { session } = await subscribed(o, 'active', undefined, { extraSeats: 2 });
+    await hook(eventOf('checkout.session.completed', session)).expect(200);
+    const d = await detailsOf(o);
+    mock.failNextUpdate = true;
+    const res = await o.agent.put('/api/billing/seats').set(key()).send({ extraSeats: 0, version: d.version }).expect(502);
+    expect(res.body.code).toBe('BILLING_PROVIDER_ERROR');
+    expect(await billingRow(o.shopId)).toMatchObject({ extraSeats: 2 });
+    expect((await detailsOf(o)).seats).toMatchObject({ extra: 2, limit: 7 });
   });
 });

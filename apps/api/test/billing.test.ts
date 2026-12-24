@@ -14,11 +14,15 @@ import {
   MeResponse,
   type TicketMessage,
 } from '@repairos/contracts';
-import { PrismaClient } from '@repairos/db';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { billingDueShops, billingFakeShops, PrismaClient } from '@repairos/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BillingAccessService } from '../src/billing/billing-access.service';
+import type { BillingCore } from '../src/billing/billing-core';
 import { BillingJobsService } from '../src/billing/billing-jobs.service';
+import { BILLING_CORE } from '../src/billing/billing.service';
 import {
   adjustSmsCredits,
+  clearFakeBillingIds,
   extendTrial,
   setComplimentary,
   SupportActionError,
@@ -586,6 +590,15 @@ describe('seat limit in the trial and the extra-shop rule (F28)', () => {
       reason: 'UNPAID_SHOP',
       blockingShop: { id: second.id },
     });
+    // Review fix 11: /api/me reads the owned shops' billing in one query, not a transaction per owned shop.
+    const access = app.get(BillingAccessService);
+    const spy = vi.spyOn(access, 'forShop');
+    try {
+      await o.agent.get('/api/me').expect(200);
+      expect(spy).toHaveBeenCalledTimes(1); // the active shop's banner only
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
@@ -661,6 +674,57 @@ describe('daily billing job', () => {
     });
     expect((await jobs.runForShop(o.shopId, new Date())).transition).toBe(true);
     expect((await jobs.runForShop(o.shopId, new Date())).transition).toBe(false);
+  });
+});
+
+describe('review fix 2: the daily job never undoes billing:comp', () => {
+  it('subscribe → cancel → end period → comp → daily run (and a late canceled sync) → still COMPLIMENTARY', async () => {
+    const jobs = app.get(BillingJobsService);
+    const core = app.get<BillingCore>(BILLING_CORE);
+    const o = await ownerWithShop(app, { shopName: 'Bill comp keep' });
+    await adminDb.shopBilling.update({
+      where: { shopId: o.shopId },
+      data: { trialEndsAt: new Date(Date.now() + 3_600_000) },
+    });
+    await subscribe(o);
+    await test(o.agent, 'cancel_at_period_end');
+    await test(o.agent, 'end_period_now');
+    const canceled = await adminDb.shopBilling.findUniqueOrThrow({ where: { shopId: o.shopId } });
+    expect(canceled).toMatchObject({ status: 'CANCELED', stripeStatus: 'canceled' });
+    const oldSub = await core.provider.retrieveSubscription(canceled.stripeSubscriptionId!, new Date());
+    expect(oldSub?.stripeStatus).toBe('canceled');
+
+    await setComplimentary(appDb, { shopId: o.shopId, until: null, note: 'goodwill after cancel' });
+    const comp = await adminDb.shopBilling.findUniqueOrThrow({ where: { shopId: o.shopId } });
+    expect(comp).toMatchObject({
+      status: 'COMPLIMENTARY',
+      stripeSubscriptionId: null,
+      stripeStatus: null,
+      stripeCustomerId: canceled.stripeCustomerId,
+    });
+
+    const later = new Date(Date.now() + 2 * 86_400_000);
+    expect(await billingDueShops(adminDb, later)).not.toContain(o.shopId);
+    await jobs.runDaily(later);
+    expect(await jobs.runForShop(o.shopId, later)).toMatchObject({ synced: false });
+    expect((await adminDb.shopBilling.findUniqueOrThrow({ where: { shopId: o.shopId } })).status).toBe('COMPLIMENTARY');
+
+    // A late webhook / sync carrying the old canceled subscription leaves the complimentary period alone.
+    expect(await core.applySubscription(o.shopId, oldSub!, { actorUserId: null, now: later, current: null })).toEqual({
+      applied: false,
+      reason: 'complimentary_kept',
+    });
+    // Even with a pre-fix row that still points at the canceled subscription (stale id), the sync keeps COMPLIMENTARY
+    // and drops the stale id; the due-shops function ignores it too.
+    await adminDb.shopBilling.update({
+      where: { shopId: o.shopId },
+      data: { stripeSubscriptionId: canceled.stripeSubscriptionId, stripeStatus: 'canceled', stripeSyncedAt: null },
+    });
+    expect(await billingDueShops(adminDb, later)).not.toContain(o.shopId);
+    await core.syncShop(o.shopId, { actorUserId: null, now: later });
+    const after = await adminDb.shopBilling.findUniqueOrThrow({ where: { shopId: o.shopId } });
+    expect(after).toMatchObject({ status: 'COMPLIMENTARY', stripeSubscriptionId: null });
+    expect(await details(o.agent)).toMatchObject({ status: 'COMPLIMENTARY', mode: 'FULL' });
   });
 });
 
@@ -754,5 +818,44 @@ describe('providers', () => {
     } finally {
       await none.close();
     }
+  });
+});
+
+describe('review fix 12: billing:clear-fake after switching staging to Stripe', () => {
+  it('clears the fake customer and subscription; a fake-paid shop goes back to its trial; audited', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Bill clear fake' });
+    await adminDb.shopBilling.update({
+      where: { shopId: o.shopId },
+      data: { trialEndsAt: new Date(Date.now() + 3_600_000) },
+    });
+    await subscribe(o);
+    await o.agent.put('/api/billing/seats').set(key()).send({ extraSeats: 1, version: (await details(o.agent)).version }).expect(200);
+    const before = await adminDb.shopBilling.findUniqueOrThrow({ where: { shopId: o.shopId } });
+    expect(before.stripeSubscriptionId).toMatch(/^fsub_/);
+    expect(before.stripeCustomerId).toMatch(/^fcus_/);
+    expect(await billingFakeShops(adminDb)).toContain(o.shopId);
+    await expect(
+      clearFakeBillingIds(appDb, { shopId: o.shopId, note: 'x', provider: 'fake' }),
+    ).rejects.toBeInstanceOf(SupportActionError);
+    await expect(
+      clearFakeBillingIds(appDb, { shopId: o.shopId, note: ' ', provider: 'stripe' }),
+    ).rejects.toBeInstanceOf(SupportActionError);
+    expect(await clearFakeBillingIds(appDb, { shopId: o.shopId, note: 'staging on Stripe', provider: 'stripe' })).toEqual({
+      cleared: [o.shopId],
+    });
+    expect(await adminDb.shopBilling.findUniqueOrThrow({ where: { shopId: o.shopId } })).toMatchObject({
+      status: 'TRIALING',
+      stripeCustomerId: null,
+      stripeSubscriptionId: null,
+      stripeStatus: null,
+      extraSeats: 0,
+      interval: null,
+      trialEndsAt: before.trialEndsAt,
+    });
+    expect(await billingFakeShops(adminDb)).not.toContain(o.shopId);
+    const [a] = await auditsOf(o.shopId, 'billing.fake_ids_cleared');
+    expect(a).toMatchObject({ actorUserId: null, before: { status: 'ACTIVE' }, after: { status: 'TRIALING', note: 'staging on Stripe' } });
+    // Running it again changes nothing.
+    expect(await clearFakeBillingIds(appDb, { shopId: o.shopId, note: 'again', provider: 'stripe' })).toEqual({ cleared: [] });
   });
 });

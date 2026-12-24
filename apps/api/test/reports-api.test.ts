@@ -224,6 +224,22 @@ describe('CSV exports', () => {
     expect(res.body).toMatchObject({ code: 'EXPORT_TOO_LARGE', details: { limit: EXPORT_MAX_ROWS } });
   });
 
+  it('review fix 9: an export refused as too large does not use up the hourly export limit', async () => {
+    const m = await addMember(app, adminDb, team.owner.shopId, 'MANAGER', 'Too Large Limit');
+    const store = app.get(RateLimitStore);
+    // One export left this hour.
+    for (let i = 0; i < EXPORT_RATE_LIMIT.max - 1; i++) await store.hit(EXPORT_RATE_LIMIT_NAME, m.userId, EXPORT_RATE_LIMIT.max, EXPORT_RATE_LIMIT.windowSeconds);
+    const orig = REPORT_RUNNERS.items.csv;
+    stub('items', {
+      csv: async (...args) => ({ ...(await orig(...args)), rowCount: EXPORT_MAX_ROWS + 1 }),
+    });
+    await m.agent.get(`/api/reports/items/export.csv?${RANGE}`).expect(422);
+    await m.agent.get(`/api/reports/items/export.csv?${RANGE}`).expect(422);
+    // The last real export still goes through.
+    await m.agent.get(`/api/reports/sales/export.csv?${RANGE}`).buffer(true).expect(200);
+    await m.agent.get(`/api/reports/sales/export.csv?${RANGE}`).expect(429);
+  });
+
   it('a failure after the headers ends the file with the truncation marker (G4)', async () => {
     const orig = REPORT_RUNNERS.sales.csv;
     stub('sales', {

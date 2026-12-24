@@ -4,6 +4,7 @@
  * routes and by check-in (`CreateTicketInput.items`). Callers hold the ticket row lock (lock order level 4/4b).
  */
 import {
+  canEditLines,
   computeLine,
   type CurrencyCode,
   type DiscountInput,
@@ -19,6 +20,7 @@ import {
   TAX_CLASS_LABELS,
   type TaxClass,
   ticketTotalProblem,
+  type StatusCategory,
   type StockWarning,
   type TicketItemSource,
 } from '@repairos/contracts';
@@ -343,4 +345,18 @@ export const staleQuote = () => new ApiException(409, 'STALE_RECORD', STALE_QUOT
 export async function nextPosition(tx: ScopedTx, ticketId: string): Promise<{ position: number; count: number }> {
   const agg = await tx.ticketItem.aggregate({ where: { ticketId }, _max: { position: true }, _count: { _all: true } });
   return { position: (agg._max.position ?? -1) + 1, count: agg._count._all };
+}
+
+/**
+ * The single line-lock check for writes (LI4 + Sprint 5 E27): an active invoice locks the lines (409 TICKET_INVOICED
+ * naming the invoice), then a closed ticket (409 TICKET_CLOSED).
+ */
+export async function assertLinesEditable(tx: ScopedTx, t: Pick<Ticket, 'statusCategory' | 'invoiceId'>): Promise<void> {
+  const lock = canEditLines({ statusCategory: t.statusCategory as StatusCategory, hasInvoice: t.invoiceId !== null });
+  if (lock.ok) return;
+  if (lock.code === 'TICKET_INVOICED') {
+    const inv = await tx.invoice.findFirst({ where: { id: t.invoiceId! }, select: { numberDisplay: true } });
+    throw apiError('TICKET_INVOICED', { invoice: inv?.numberDisplay ?? '' });
+  }
+  throw apiError(lock.code);
 }

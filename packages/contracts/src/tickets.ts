@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { InvoiceEmailedData, PaymentRecordedData, TicketPaymentFilter, TicketPaymentSummary, WarrantyLine } from './sales';
+import { CancelDepositRefundInput, CollectUnpaidInput, InvoiceEmailedData, PaymentRecordedData, TicketPaymentFilter, TicketPaymentSummary, WarrantyLine } from './sales';
 import { TicketPaymentState } from './sales-helpers';
 import {
   CursorQuery,
@@ -566,6 +566,11 @@ export const ChangeTicketStatusInput = z
      * Settings → Tickets `pickupSignature = REQUIRED` (400 SIGNATURE_REQUIRED). Stored with context PICKUP.
      */
     pickupSignature: SignatureCaptureInput.optional(),
+    /**
+     * Sprint 5 (§5.4.3, E26): collect a ticket that still owes money (`pos.allow_unpaid`, target COLLECTED only,
+     * Idempotency-Key header required, scope `ticket.collect_unpaid`). Without it a balance → 409 BALANCE_DUE.
+     */
+    unpaid: CollectUnpaidInput.optional(),
   })
   .strict();
 export type ChangeTicketStatusInput = z.infer<typeof ChangeTicketStatusInput>;
@@ -602,6 +607,12 @@ export const CancelTicketInput = z
      * every consumed line returns (the checkboxes are ticked by default); [] = none. Ids of other lines → 400.
      */
     returnLineIds: z.array(IdParam).max(50).optional(),
+    /**
+     * Sprint 5 (§6.3, E24, E28): refund the ticket's net deposits in the same transaction (Idempotency-Key header
+     * required, scope `ticket.cancel_deposit`). Tenders other than the original methods need `pos.refund`. A ticket with
+     * deposits and no `depositRefund` → 409 TICKET_HAS_DEPOSIT; an active invoice → 409 TICKET_INVOICED.
+     */
+    depositRefund: CancelDepositRefundInput.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {

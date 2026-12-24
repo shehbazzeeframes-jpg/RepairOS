@@ -1065,8 +1065,16 @@ export type DepositRefundInput = z.input<typeof DepositRefundInput>;
 export const CancelDepositRefundInput = z.object({ sessionId: IdParam, tenders: z.array(GiveBackTenderInput).min(1).max(10) }).strict();
 export type CancelDepositRefundInput = z.input<typeof CancelDepositRefundInput>;
 
-/** `POST /api/tickets/:id/collect` gains `unpaid` (`pos.allow_unpaid`, E26; Idempotency-Key scope `ticket.collect_unpaid`). */
-export const CollectUnpaidInput = UnpaidInput;
+/**
+ * Collect (`POST /api/tickets/:id/status` to the COLLECTED status) gains `unpaid` (`pos.allow_unpaid`, E26;
+ * Idempotency-Key scope `ticket.collect_unpaid`). `sessionId`: the open session the UNPAID invoice is issued in —
+ * required when the ticket has no invoice yet (409 REGISTER_SESSION_REQUIRED), ignored otherwise.
+ */
+export const CollectUnpaidInput = z
+  .object({ reason: UnpaidReason, note: optionalNote(300), sessionId: IdParam.optional() })
+  .strict()
+  .refine((v) => v.reason !== 'OTHER' || !!v.note, { path: ['note'], message: 'Say why' });
+export type CollectUnpaidInput = z.input<typeof CollectUnpaidInput>;
 
 export const RefundLineDto = z.object({
   id: z.string(),
@@ -1104,6 +1112,8 @@ export const RefundDetail = z.object({
   createdByName: FirstName,
   createdAt: IsoDateTime,
   emailQueued: z.boolean().optional(),
+  /** On create only (R8, G5): the cash given back was more than the drawer's expected cash before the refund. */
+  exceedsExpectedCash: z.boolean().optional(),
 });
 export type RefundDetail = z.infer<typeof RefundDetail>;
 

@@ -1,0 +1,326 @@
+/**
+ * Deposits (§4 PY4, E22–E24, E28), later payments on an invoice balance (PY3) and deposit refunds, including the
+ * one inside ticket Cancel. Every write: Idempotency-Key, open session FOR SHARE, README lock order, audit.
+ */
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  type CurrencyCode,
+  type DepositRefundInput,
+  type DepositResponse,
+  hasPermission,
+  type InvoicePaymentResponse,
+  maxDepositMinor,
+  type RefundDetail,
+  type RefundReason,
+  type TakeDepositInput,
+  type TakeInvoicePaymentInput,
+  type TicketPaymentState,
+} from '@repairos/contracts';
+import { recomputeInvoiceBalance, recomputeTicketPayment, type ScopedTx, type Ticket } from '@repairos/db';
+import type { Actor } from '../auth/auth-context';
+import { writeAudit } from '../common/audit';
+import { apiError, forbidden, notFound } from '../common/errors';
+import { PrismaService } from '../prisma/prisma.service';
+import { lockInvoices, lockTickets } from '../repair/locks';
+import { loadShopInfo, type ShopInfo } from '../repair/read';
+import { billToSnapshot, ticketEvent } from './issue';
+import {
+  businessDay,
+  fmtMoney,
+  type GiveBackIn,
+  methodText,
+  moneyTx,
+  type OpenSession,
+  requireOpenSession,
+  resolveGiveBack,
+  resolveTenders,
+  salesSettings,
+  type TenderIn,
+} from './money';
+import { invoiceDetail, loadInvoice, paymentDtos, refundDetail } from './sales-read';
+
+type DepositData = ReturnType<typeof import('@repairos/contracts').TakeDepositInput.parse>;
+type InvoicePaymentData = ReturnType<typeof import('@repairos/contracts').TakeInvoicePaymentInput.parse>;
+type DepositRefundData = ReturnType<typeof import('@repairos/contracts').DepositRefundInput.parse>;
+
+async function netDepositOf(tx: ScopedTx, ticketId: string) {
+  const rows = await tx.payment.findMany({ where: { ticketId, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] } } });
+  return { rows, net: rows.reduce((s, p) => s + p.amountMinor, 0) };
+}
+
+async function lockedTicket(tx: ScopedTx, id: string): Promise<Ticket> {
+  await lockTickets(tx, [id], 'update');
+  const t = await tx.ticket.findFirst({ where: { id } });
+  if (!t) throw notFound();
+  return t;
+}
+
+/** 409 TICKET_INVOICED when the ticket has a non-void invoice. */
+export async function refuseInvoicedTicket(tx: ScopedTx, t: Pick<Ticket, 'invoiceId'>): Promise<void> {
+  if (!t.invoiceId) return;
+  const inv = await tx.invoice.findFirst({ where: { id: t.invoiceId }, select: { numberDisplay: true, voidedAt: true } });
+  if (inv && !inv.voidedAt) throw apiError('TICKET_INVOICED', { invoice: inv.numberDisplay });
+}
+
+/**
+ * Gives a ticket's deposits back (kind DEPOSIT credit record, no number, E28): DEPOSIT_RETURN rows linked to the
+ * refund. `full`: the whole net deposit must go back (ticket Cancel). `methodCheck`: give-back on a method no
+ * deposit was taken by needs `pos.refund` (E24).
+ */
+export async function refundDepositInTx(
+  tx: ScopedTx,
+  actor: Actor,
+  shop: ShopInfo,
+  t: Ticket,
+  session: OpenSession,
+  input: { tenders: GiveBackIn[]; reason: RefundReason; note: string | null },
+  opts: { full: boolean; methodCheck: boolean; now: Date },
+): Promise<{ refundId: string; paymentIds: string[]; paidOutMinor: number }> {
+  const settings = await salesSettings(tx);
+  const money = { currency: t.currency as CurrencyCode, locale: shop.locale };
+  const { rows: deposits, net } = await netDepositOf(tx, t.id);
+  if (net <= 0) throw apiError('REFUND_TENDER_MISMATCH', { amount: fmtMoney(0, money) });
+  const back = resolveGiveBack(input.tenders, settings, money);
+  if (back.totalMinor > net || (opts.full && back.totalMinor !== net) || back.totalMinor <= 0) {
+    throw apiError('REFUND_TENDER_MISMATCH', { amount: fmtMoney(net, money) });
+  }
+  if (opts.methodCheck && !hasPermission(actor.role, 'pos.refund')) {
+    const original = new Set(deposits.filter((d) => d.kind === 'DEPOSIT').map((d) => `${d.method}:${d.otherMethodId ?? ''}`));
+    if (back.rows.some((r) => !original.has(`${r.method}:${r.otherMethodId ?? ''}`))) {
+      throw forbidden('Only an owner or manager can give a deposit back by another method.');
+    }
+  }
+  const customer = t.customerId ? await tx.customer.findFirst({ where: { id: t.customerId } }) : null;
+  const bill = billToSnapshot(customer);
+  const day = businessDay(opts.now, shop.timezone);
+  const refundId = randomUUID();
+  await tx.refund.create({
+    data: {
+      id: refundId,
+      shopId: actor.shopId,
+      kind: 'DEPOSIT',
+      ticketId: t.id,
+      customerId: t.customerId,
+      billToName: bill.billToName,
+      billToAddress: bill.billToAddress,
+      reason: input.reason,
+      note: input.note,
+      netMinor: 0,
+      taxMinor: 0,
+      totalMinor: 0,
+      paidOutMinor: back.totalMinor,
+      balanceReducedMinor: 0,
+      sessionId: session.id,
+      registerId: session.registerId,
+      businessDate: day.date,
+      createdByUserId: actor.userId,
+      createdAt: opts.now,
+    },
+  });
+  const rows = back.rows.map((r) => ({
+    ...r,
+    id: randomUUID(),
+    shopId: actor.shopId,
+    kind: 'DEPOSIT_RETURN',
+    ticketId: t.id,
+    refundId,
+    invoiceId: null,
+    customerId: t.customerId,
+    sessionId: session.id,
+    registerId: session.registerId,
+    businessDate: day.date,
+    createdByUserId: actor.userId,
+    createdAt: opts.now,
+  }));
+  await tx.payment.createMany({ data: rows });
+  await recomputeTicketPayment(tx, [t.id]);
+  await writeAudit(tx, {
+    shopId: actor.shopId,
+    actorUserId: actor.userId,
+    action: 'deposit.refunded',
+    entityId: refundId,
+    after: { number: null, totalMinor: back.totalMinor, methods: back.rows.map((r) => r.method), reason: input.reason },
+  });
+  const after = await tx.ticket.findFirst({ where: { id: t.id }, select: { balanceDueMinor: true } });
+  await ticketEvent(tx, actor, t.id, 'payment_recorded', {
+    action: 'deposit_refund',
+    amountMinor: back.totalMinor,
+    currency: t.currency as CurrencyCode,
+    invoice: null,
+    creditNote: null,
+    paymentIds: rows.map((r) => r.id),
+    methods: back.rows.map(methodText),
+    balanceDueMinor: after?.balanceDueMinor ?? 0,
+  });
+  return { refundId, paymentIds: rows.map((r) => r.id), paidOutMinor: back.totalMinor };
+}
+
+@Injectable()
+export class PaymentsService {
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  /** POST /tickets/:id/deposits (PY4): key → session → ticket. */
+  async takeDeposit(actor: Actor, ticketId: string, input: TakeDepositInput | DepositData, key: string | undefined, now = new Date()) {
+    const data = input as DepositData;
+    return moneyTx<DepositResponse>(this.prisma, actor, 'sales.deposit', key, { ticketId, ...data }, async (tx) => {
+      const session = await requireOpenSession(tx, data.sessionId);
+      const shop = await loadShopInfo(tx);
+      const settings = await salesSettings(tx);
+      const t = await lockedTicket(tx, ticketId);
+      if (t.statusCategory === 'CLOSED') throw apiError('TICKET_CLOSED');
+      await refuseInvoicedTicket(tx, t);
+      const money = { currency: t.currency as CurrencyCode, locale: shop.locale };
+      const { net } = await netDepositOf(tx, t.id);
+      const max = maxDepositMinor(t.quoteTotalMinor, Math.max(0, net), money.currency);
+      const tender = data.tender as TenderIn;
+      if (tender.amountMinor > max) {
+        throw apiError('DEPOSIT_EXCEEDS_QUOTE', { quote: fmtMoney(t.quoteTotalMinor ?? max + net, money), paid: fmtMoney(Math.max(0, net), money) }, undefined, { maxMinor: max });
+      }
+      // Deposits are never rounded (E22): the amount is what is recorded; cash change is tendered − amount.
+      const r = resolveTenders([tender], tender.amountMinor, settings, money, { rounding: false });
+      const row = r.rows[0]!;
+      const day = businessDay(now, shop.timezone);
+      const payment = await tx.payment.create({
+        data: {
+          ...row,
+          id: randomUUID(),
+          shopId: actor.shopId,
+          kind: 'DEPOSIT',
+          ticketId: t.id,
+          invoiceId: null,
+          refundId: null,
+          customerId: t.customerId,
+          sessionId: session.id,
+          registerId: session.registerId,
+          businessDate: day.date,
+          createdByUserId: actor.userId,
+          createdAt: now,
+        },
+      });
+      await recomputeTicketPayment(tx, [t.id]);
+      const after = (await tx.ticket.findFirst({ where: { id: t.id } }))!;
+      await writeAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'deposit.recorded',
+        entityId: payment.id,
+        after: { ticketId: t.id, method: row.method, amountMinor: row.amountMinor },
+      });
+      await ticketEvent(tx, actor, t.id, 'payment_recorded', {
+        action: 'deposit',
+        amountMinor: row.amountMinor,
+        currency: money.currency,
+        invoice: null,
+        creditNote: null,
+        paymentIds: [payment.id],
+        methods: [methodText(row)],
+        balanceDueMinor: after.balanceDueMinor,
+      });
+      // TODO(sprint5-email): enqueue the DEPOSIT_RECEIPT email here when `email.send` (print/messaging agent).
+      const [dto] = await paymentDtos(tx, [payment]);
+      return {
+        status: 201,
+        resultId: payment.id,
+        body: {
+          payment: dto!,
+          changeMinor: r.changeMinor,
+          depositNetMinor: after.depositMinor,
+          ticketPaymentState: after.paymentState as TicketPaymentState,
+          emailQueued: false,
+        },
+      };
+    });
+  }
+
+  /** POST /invoices/:id/payments (PY3): key → session → the invoice's tickets → invoice. */
+  async takeInvoicePayment(actor: Actor, invoiceId: string, input: TakeInvoicePaymentInput | InvoicePaymentData, key: string | undefined, now = new Date()) {
+    const data = input as InvoicePaymentData;
+    return moneyTx<InvoicePaymentResponse>(this.prisma, actor, 'sales.payment', key, { invoiceId, ...data }, async (tx) => {
+      const session = await requireOpenSession(tx, data.sessionId);
+      const shop = await loadShopInfo(tx);
+      const settings = await salesSettings(tx);
+      await loadInvoice(tx, invoiceId);
+      const ticketIds = [
+        ...new Set(
+          (await tx.invoiceLine.findMany({ where: { invoiceId, ticketId: { not: null } }, select: { ticketId: true } })).map((l) => l.ticketId!),
+        ),
+      ].sort();
+      await lockTickets(tx, ticketIds, 'update');
+      await lockInvoices(tx, [invoiceId]);
+      const inv = await loadInvoice(tx, invoiceId);
+      if (inv.voidedAt) throw apiError('INVOICE_VOID');
+      const money = { currency: inv.currency as CurrencyCode, locale: shop.locale };
+      if (inv.balanceDueMinor <= 0) throw apiError('PAYMENT_EXCEEDS_BALANCE', { balance: fmtMoney(0, money) }, undefined, { balanceDueMinor: 0 });
+      const r = resolveTenders(data.tenders as TenderIn[], inv.balanceDueMinor, settings, money, { rounding: true });
+      const day = businessDay(now, shop.timezone);
+      const rows = r.rows.map((row) => ({
+        ...row,
+        id: randomUUID(),
+        shopId: actor.shopId,
+        kind: 'SALE',
+        invoiceId,
+        ticketId: null,
+        refundId: null,
+        customerId: inv.customerId,
+        sessionId: session.id,
+        registerId: session.registerId,
+        businessDate: day.date,
+        createdByUserId: actor.userId,
+        createdAt: now,
+      }));
+      await tx.payment.createMany({ data: rows });
+      const cached = await recomputeInvoiceBalance(tx, invoiceId);
+      await recomputeTicketPayment(tx, ticketIds);
+      for (const row of rows) {
+        await writeAudit(tx, {
+          shopId: actor.shopId,
+          actorUserId: actor.userId,
+          action: 'payment.recorded',
+          entityId: row.id,
+          after: { invoiceId, method: row.method, amountMinor: row.amountMinor },
+        });
+      }
+      for (const tid of ticketIds) {
+        await ticketEvent(tx, actor, tid, 'payment_recorded', {
+          action: 'payment',
+          amountMinor: r.paidMinor,
+          currency: money.currency,
+          invoice: { id: invoiceId, numberDisplay: inv.numberDisplay },
+          creditNote: null,
+          paymentIds: rows.map((x) => x.id),
+          methods: r.rows.map(methodText),
+          balanceDueMinor: cached.balanceDueMinor,
+        });
+      }
+      // TODO(sprint5-email): enqueue the PAYMENT_RECEIPT email here when `email.send` (print/messaging agent).
+      const payments = await tx.payment.findMany({ where: { id: { in: rows.map((x) => x.id) } } });
+      return {
+        status: 201,
+        resultId: rows[0]!.id,
+        body: { payments: await paymentDtos(tx, payments), changeMinor: r.changeMinor, invoice: await invoiceDetail(tx, actor, invoiceId, shop, now), emailQueued: false },
+      };
+    });
+  }
+
+  /** POST /tickets/:id/deposits/refund (pos.refund): key → session → ticket. */
+  async refundDeposit(actor: Actor, ticketId: string, input: DepositRefundInput | DepositRefundData, key: string | undefined, now = new Date()) {
+    const data = input as DepositRefundData;
+    return moneyTx<RefundDetail>(this.prisma, actor, 'sales.deposit_refund', key, { ticketId, ...data }, async (tx) => {
+      const session = await requireOpenSession(tx, data.sessionId);
+      const shop = await loadShopInfo(tx);
+      const t = await lockedTicket(tx, ticketId);
+      await refuseInvoicedTicket(tx, t);
+      const done = await refundDepositInTx(
+        tx,
+        actor,
+        shop,
+        t,
+        session,
+        { tenders: data.tenders as GiveBackIn[], reason: data.reason, note: data.note ?? null },
+        { full: false, methodCheck: false, now },
+      );
+      return { status: 201, resultId: done.refundId, body: await refundDetail(tx, done.refundId, shop) };
+    });
+  }
+}

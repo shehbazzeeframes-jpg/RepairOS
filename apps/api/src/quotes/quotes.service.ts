@@ -44,6 +44,7 @@ import {
   finishLineWrite,
   lineContext,
   nextPosition,
+  assertLinesEditable,
   staleQuote,
   stripUndef,
 } from './lines';
@@ -93,7 +94,7 @@ export class QuotesService {
       items: quote.items,
       totals: quote.totals ?? totalsOf([], t.currency, t.pricesIncludeTax),
       quote,
-      canEdit: hasPermission(actor.role, 'tickets.edit') && canEditLines({ statusCategory: t.statusCategory as StatusCategory }).ok,
+      canEdit: hasPermission(actor.role, 'tickets.edit') && canEditLines({ statusCategory: t.statusCategory as StatusCategory, hasInvoice: t.invoiceId !== null }).ok,
       canDiscount: hasPermission(actor.role, 'pos.discount'),
       ...extra,
     };
@@ -119,8 +120,7 @@ export class QuotesService {
       await lockTickets(tx, [ticketId], 'update');
       const t = await tx.ticket.findFirst({ where: { id: ticketId } });
       if (!t) throw notFound();
-      const lock = canEditLines({ statusCategory: t.statusCategory as StatusCategory });
-      if (!lock.ok) throw apiError(lock.code);
+      await assertLinesEditable(tx, t);
       if (t.itemsVersion !== itemsVersion) throw staleQuote();
       const out = await fn(tx, t);
       await finishLineWrite(tx, t);
@@ -515,7 +515,7 @@ export class QuotesService {
         const settings = await this.quoteSettingsRow(tx);
         const target = (row: Ticket) => quoteStatusTarget('sent', { statusId: row.statusId, statusCategory: row.statusCategory as StatusCategory }, settings);
         const t = await this.lockForQuote(tx, ticketId, target);
-        if (t.statusCategory === 'CLOSED') throw apiError('TICKET_CLOSED');
+        await assertLinesEditable(tx, t);
         if (t.itemsVersion !== input.itemsVersion) throw staleQuote();
         const { rev } = await this.createRevision(tx, actor, t, input.copyOnly ? 'COPIED' : null, input.channel ?? null, now);
         await tx.ticketEvent.create({

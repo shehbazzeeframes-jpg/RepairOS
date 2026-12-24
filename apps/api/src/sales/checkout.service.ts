@@ -1,0 +1,186 @@
+/**
+ * POST /sales/preview and POST /sales/checkout (story §3–§5, §7, E1–E6, E14–E17, E22, E25, E33).
+ *
+ * Checkout is ONE transaction in the README lock order: key (0c) → session FOR SHARE (1d) → statuses FOR SHARE →
+ * customer → tickets (sorted) → products/levels (stock helper) → devices (collect) → invoice number (6c) → inserts.
+ */
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  canTransition,
+  type CheckoutInput,
+  type CheckoutResponse,
+  hasPermission,
+  type SalesPreviewInput,
+  type SalesPreviewResponse,
+  type StatusCategory,
+} from '@repairos/contracts';
+import { type ScopedTx, type Ticket, TxRetryError } from '@repairos/db';
+import type { Actor } from '../auth/auth-context';
+import { apiError, forbidden, validationFailed } from '../common/errors';
+import { PrismaService } from '../prisma/prisma.service';
+import { lockCustomers, lockStatuses, lockTickets } from '../repair/locks';
+import { deletePasscodeOnClose } from '../repair/passcode';
+import { loadShopInfo, refreshCustomerCounters, type ShopInfo } from '../repair/read';
+import { buildSale, type CartInput, throwProblem } from './cart';
+import { allocateDepositReturn, issueInvoice, ticketEvent } from './issue';
+import { fmtMoney, type GiveBackIn, moneyTx, requireOpenSession, resolveGiveBack, resolveTenders, salesSettings, type TenderIn } from './money';
+import { invoiceDetail } from './sales-read';
+
+type CheckoutData = ReturnType<typeof import('@repairos/contracts').CheckoutInput.parse>;
+type PreviewData = ReturnType<typeof import('@repairos/contracts').SalesPreviewInput.parse>;
+
+/**
+ * Collects one READY ticket inside a money transaction (PU1, E25): COLLECTED system status, closedAt, the
+ * `status_changed` event, the passcode rule (device lock, level 5) and the customer counters (customer already locked).
+ */
+export async function collectTicketInTx(
+  tx: ScopedTx,
+  actor: Actor,
+  shop: ShopInfo,
+  t: Ticket,
+  collected: { id: string; category: string; notifyCustomer: boolean },
+  now: Date,
+): Promise<void> {
+  await tx.ticket.update({
+    where: { id: t.id },
+    data: {
+      statusId: collected.id,
+      statusCategory: collected.category,
+      statusChangedAt: now,
+      closedAt: now,
+      statusIdBeforeClose: t.statusId,
+      version: { increment: 1 },
+    },
+  });
+  await ticketEvent(tx, actor, t.id, 'status_changed', { fromStatusId: t.statusId, toStatusId: collected.id, notifyPending: collected.notifyCustomer });
+  await deletePasscodeOnClose(tx, { shopId: actor.shopId, ticketId: t.id, deviceId: t.deviceId, settingOn: shop.deletePasscodeOnClose });
+}
+
+export async function collectedStatus(tx: ScopedTx) {
+  const s = await tx.ticketStatus.findFirst({ where: { systemRole: 'COLLECTED' } });
+  if (!s) throw apiError('NOT_FOUND');
+  return s;
+}
+
+@Injectable()
+export class CheckoutService {
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  /** Writes nothing; problems come back as data (CO2). */
+  async preview(actor: Actor, input: SalesPreviewInput | PreviewData): Promise<SalesPreviewResponse> {
+    return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId }).tx(async (tx) => {
+      const shop = await loadShopInfo(tx);
+      const settings = await salesSettings(tx);
+      const draft = await buildSale(tx, actor, shop, settings, input as CartInput);
+      return draft.preview;
+    });
+  }
+
+  async checkout(actor: Actor, input: CheckoutInput | CheckoutData, key: string | undefined, now = new Date()) {
+    const data = input as CheckoutData;
+    return moneyTx<CheckoutResponse>(this.prisma, actor, 'sales.checkout', key, data, async (tx) => {
+      const session = await requireOpenSession(tx, data.sessionId);
+      const shop = await loadShopInfo(tx);
+      const settings = await salesSettings(tx);
+      const ticketIds = [...new Set(data.ticketIds)].sort();
+      const collectIds = [...new Set(data.collect?.ticketIds ?? [])];
+
+      // Statuses (FOR SHARE) → customer → tickets, then re-check nothing moved before the locks landed.
+      const before = ticketIds.length ? await tx.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true, statusId: true, customerId: true } }) : [];
+      const collected = collectIds.length ? await collectedStatus(tx) : null;
+      await lockStatuses(tx, [...before.map((t) => t.statusId), collected?.id], 'share');
+      const customerId = before[0]?.customerId ?? data.customerId ?? null;
+      await lockCustomers(tx, [customerId, ...before.map((t) => t.customerId)]);
+      await lockTickets(tx, ticketIds, 'update');
+      const draft = await buildSale(tx, actor, shop, settings, data as CartInput);
+      for (const t of draft.tickets) {
+        const b = before.find((x) => x.id === t.id);
+        if (!b || b.statusId !== t.statusId || b.customerId !== t.customerId) throw new TxRetryError('ticket changed before its lock');
+      }
+      const first = draft.preview.problems[0];
+      if (first) throwProblem(first, shop.prefix);
+
+      // E5: the cart the cashier saw (items versions + server total).
+      const stale = draft.tickets.some((t) => data.ticketItemsVersions[t.id] !== undefined && data.ticketItemsVersions[t.id] !== t.itemsVersion);
+      if (stale || data.expectedTotalMinor !== draft.preview.totals.totalMinor) {
+        throw apiError('TOTALS_CHANGED', undefined, undefined, { preview: draft.preview });
+      }
+
+      const money = { currency: draft.currency, locale: shop.locale };
+      const toPay = draft.preview.totals.amountToPayMinor;
+      const tenders = resolveTenders(data.tenders as TenderIn[], toPay, settings, money, { rounding: true });
+
+      // PY4.5: deposits above the total go back now, through the given tenders.
+      const returnDue = draft.preview.totals.depositReturnMinor;
+      let depositReturns: ReturnType<typeof allocateDepositReturn> = [];
+      if (returnDue > 0 || (data.depositReturn?.length ?? 0) > 0) {
+        const back = resolveGiveBack((data.depositReturn ?? []) as GiveBackIn[], settings, money, 'depositReturn');
+        if (back.totalMinor !== returnDue) throw apiError('REFUND_TENDER_MISMATCH', { amount: fmtMoney(returnDue, money) });
+        depositReturns = allocateDepositReturn(back.rows, draft.depositsByTicket, draft.tickets.map((t) => t.id));
+      }
+
+      // E25/E26: a balance stays open only with pos.allow_unpaid, a reason and a customer.
+      const balanceDue = Math.max(0, toPay - tenders.paidMinor);
+      if (balanceDue > 0) {
+        if (!data.leaveBalance) throw apiError('BALANCE_DUE_NOT_ALLOWED', { amount: fmtMoney(balanceDue, money) }, undefined, { balanceDueMinor: balanceDue });
+        if (!hasPermission(actor.role, 'pos.allow_unpaid')) throw forbidden('Only an owner or manager can leave a balance due.');
+        if (!draft.customer) throw apiError('CUSTOMER_REQUIRED');
+      }
+
+      // Collect at checkout (PU1.3): tickets of this sale, READY → COLLECTED, pickup signature rule.
+      const toCollect: Ticket[] = [];
+      if (collectIds.length) {
+        for (const id of collectIds) {
+          const t = draft.tickets.find((x) => x.id === id);
+          if (!t) throw validationFailed([{ path: ['collect', 'ticketIds'], message: 'Collect tickets of this sale' }]);
+          const r = canTransition({ category: t.statusCategory as StatusCategory, id: t.statusId }, { ...collected!, category: collected!.category as StatusCategory }, {
+            role: actor.role,
+            via: 'status',
+            now,
+          });
+          if (!r.ok) throw r.code === 'FORBIDDEN' ? forbidden() : apiError(r.code, undefined, r.message);
+          toCollect.push(t);
+        }
+        const sig = data.collect?.signatureAttachmentId ?? null;
+        if (sig) {
+          const a = await tx.attachment.findFirst({ where: { id: sig, kind: 'SIGNATURE', ticketId: { in: collectIds }, deletedAt: null }, select: { id: true } });
+          if (!a) throw validationFailed([{ path: ['collect', 'signatureAttachmentId'], message: 'Capture the pickup signature on this ticket' }]);
+        } else if (shop.signatureModes.pickup === 'REQUIRED') {
+          throw apiError('SIGNATURE_REQUIRED');
+        }
+      }
+
+      const email = data.email?.send ? (data.email.to ?? draft.preview.customer?.email ?? null) : null;
+      const issued = await issueInvoice(tx, actor, shop, settings, draft, {
+        session,
+        now,
+        tenders: tenders.rows,
+        depositReturns,
+        unpaid: balanceDue > 0 && data.leaveBalance ? { reason: data.leaveBalance.reason, note: data.leaveBalance.note ?? null } : null,
+        buyerTaxId: data.buyerTaxId ?? null,
+        note: data.note ?? null,
+        billToEmail: email,
+        beforeNumber: async () => {
+          for (const t of toCollect) await collectTicketInTx(tx, actor, shop, t, collected!, now);
+          if (toCollect.length && customerId) await refreshCustomerCounters(tx, [customerId]);
+        },
+      });
+      // TODO(sprint5-email): enqueue the INVOICE receipt email here when `email.send` (owned by the print/messaging
+      // agent: `enqueueReceiptEmail(tx, { trigger: 'INVOICE', invoiceId, to })`). Until then emailQueued is false and
+      // the address is kept on the invoice as `billToEmail`.
+      const invoice = await invoiceDetail(tx, actor, issued.invoiceId, shop, now);
+      return {
+        status: 201,
+        resultId: issued.invoiceId,
+        body: {
+          invoice,
+          changeMinor: tenders.changeMinor,
+          cashRoundingMinor: tenders.roundingMinor,
+          collectedTicketIds: toCollect.map((t) => t.id),
+          emailQueued: false,
+          print: settings.afterCheckoutPrint,
+        },
+      };
+    });
+  }
+}

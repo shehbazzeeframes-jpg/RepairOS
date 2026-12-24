@@ -13,7 +13,7 @@ import {
   lockSummaryLabel,
   type LockType,
   type PrintData,
-  type PrintDocument,
+  type TicketPrintDocument as PrintDocument,
   type PrintLogInput,
   type PrintLogResponse,
   type PrintSettings,

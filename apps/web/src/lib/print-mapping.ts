@@ -181,4 +181,12 @@ export function thermalLengthMm(heightPx: number): number {
   return Math.min(3000, Math.max(50, Math.ceil((heightPx * 25.4) / 96) + 2));
 }
 
-export const PRINT_TITLES: Record<PrintDocument, string> = { intake_receipt: 'Intake receipt', device_label: 'Device label' };
+export const PRINT_TITLES: Record<PrintDocument, string> = {
+  intake_receipt: 'Intake receipt',
+  device_label: 'Device label',
+  invoice: 'Invoice',
+  credit_note: 'Credit note',
+  deposit_receipt: 'Deposit receipt',
+  payment_receipt: 'Payment receipt',
+  z_report: 'Z-report',
+};

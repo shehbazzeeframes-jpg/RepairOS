@@ -37,6 +37,7 @@ describe('model classification', () => {
       'Register',
       'RegisterSession',
       'RegisterSessionNote',
+      'SalesDocumentPrint',
       'SalesIdempotencyKey',
       'ShopSalesSettings',
     ];

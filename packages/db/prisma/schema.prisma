@@ -1445,6 +1445,9 @@ model Message {
   invoiceId           String?
   refundId            String?
   paymentId           String?
+  /// Sprint 5 receipt emails (PR3.3): the HTML body rendered at queue time (`body` holds the text alternative).
+  /// Cleared to "[erased]" with the body on customer erase.
+  html                String?
   /// AUTOMATIC | MANUAL (click-to-chat / SMS-app task).
   delivery            String    @default("AUTOMATIC")
   templateKey         String?
@@ -2214,4 +2217,24 @@ model SalesIdempotencyKey {
   @@unique([shopId, scope, key])
   @@index([createdAt])
   @@map("sales_idempotency_keys")
+}
+
+/// Sprint 5 print log of sales documents (E30: the first print is the original, later ones print "COPY"; PR1.4).
+/// Append-only (SELECT/INSERT grants + trigger). `copy` counts up per document; no FK to the document (it is one of
+/// invoices / refunds / payments / register_sessions by `document`), so the API checks it exists in the shop first.
+model SalesDocumentPrint {
+  id              String   @id @default(cuid())
+  shopId          String
+  /// invoice | credit_note | deposit_receipt | payment_receipt | z_report (contracts SalesPrintDocument)
+  document        String
+  documentId      String
+  /// THERMAL_80 | A4 | LETTER
+  format          String
+  copy            Int
+  copies          Int      @default(1)
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  @@unique([shopId, document, documentId, copy])
+  @@map("sales_document_prints")
 }

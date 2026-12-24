@@ -15,6 +15,7 @@ import {
   type OptOutEvent,
   pickChannels,
   publicStatusUrl,
+  RECEIPT_MESSAGE_TRIGGERS,
   sendTiming,
   statusTemplateKey,
   TEMPORARY_RETRY_DELAYS_SECONDS,
@@ -638,6 +639,14 @@ export class NotificationEngine {
    */
   private async recheckAtSend(tx: ScopedTx, shop: ShopCtx, m: MessageRow, now: Date): Promise<boolean> {
     if (m.trigger === 'KEYWORD_REPLY' || !m.customerId) return false;
+    if (isReceiptTrigger(m.trigger)) {
+      // Receipts are transactional and go to the address typed or confirmed at the counter (E31): no opt-out, channel
+      // or address re-check; only an erased customer stops them (the address was redacted).
+      const c = await loadCustomerCtx(tx, m.customerId);
+      if (c && !c.erased) return false;
+      await tx.message.update({ where: { id: m.id }, data: { status: 'SKIPPED', skipReason: 'CUSTOMER_ERASED', scheduledFor: null, nextAttemptAt: null } });
+      return true;
+    }
     const finish = async (data: Prisma.MessageUpdateInput) => {
       await this.refundSms(tx, m);
       await tx.message.update({ where: { id: m.id }, data });
@@ -709,6 +718,27 @@ export class NotificationEngine {
 
   private async callProvider(shop: ShopCtx, m: MessageRow): Promise<{ providerMessageId: string; provider: string; status: string; segments?: number }> {
     if (!m.to || !m.body) throw new MessagingSendError('Message has no recipient or body', 'BAD_REQUEST');
+    if (m.channel === 'EMAIL' && isReceiptTrigger(m.trigger)) {
+      // Sprint 5 receipts (PR3.3): the HTML rendered at queue time, no unsubscribe footer or List-Unsubscribe header
+      // (transactional, PR3.5).
+      try {
+        const r = await this.deps.providers.email.send(
+          {
+            to: m.to,
+            subject: m.subject ?? shop.name,
+            text: m.body,
+            html: m.html ?? emailHtml(m.body, null),
+            replyTo: shop.settings.replyToEmail ?? undefined,
+            fromName: `${shop.name} via RepairOS`,
+            idempotencyKey: m.id,
+          },
+          { shopId: shop.id },
+        );
+        return { providerMessageId: r.id, provider: this.deps.providers.email.name === 'resend' ? 'RESEND' : 'EMAIL_OUTBOX', status: 'sent' };
+      } catch (err) {
+        throw emailSendError(err);
+      }
+    }
     if (m.channel === 'EMAIL') {
       const footerToken = m.customerId ? await this.db(shop.id).tx((tx) => ensureOptOutLink(tx, this.config.keyring, shop.id, m.customerId as string)) : null;
       const html = emailHtml(m.body, footerToken ? `${this.config.appUrl}/u/${footerToken}` : null);
@@ -1130,9 +1160,13 @@ export class NotificationEngine {
       // Review M4: recorded and applied in one transaction.
       if (!(await recordWebhookEvent(tx, shopId, event))) return false;
       const eventId = event.eventId;
-      const m = await tx.message.findFirst({ where: { id: messageId }, select: { id: true, customerId: true, ticketId: true } });
+      const m = await tx.message.findFirst({ where: { id: messageId }, select: { id: true, customerId: true, ticketId: true, trigger: true, to: true } });
       if (!m) return true;
-      if ((kind === 'bounced' || kind === 'complained') && m.customerId) {
+      // A receipt sent to an address typed at the counter says nothing about the customer's stored email (E31).
+      const aboutStoredEmail =
+        !isReceiptTrigger(m.trigger) ||
+        (m.customerId !== null && (await tx.customer.findFirst({ where: { id: m.customerId }, select: { email: true } }))?.email?.toLowerCase() === m.to?.toLowerCase());
+      if ((kind === 'bounced' || kind === 'complained') && m.customerId && aboutStoredEmail) {
         await tx.$queryRaw`SELECT "id" FROM "customers" WHERE "id" = ${m.customerId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
         if (kind === 'bounced') await tx.customer.updateMany({ where: { id: m.customerId, erasedAt: null }, data: { emailBouncedAt: now } });
         else await this.applyOptOutToCustomers(tx, shopId, [m.customerId], { kind: 'email_complaint' }, now);
@@ -1155,6 +1189,11 @@ export class NotificationEngine {
 }
 
 // ---------- helpers ----------
+
+/** Sprint 5 receipt emails (INVOICE / CREDIT_NOTE / DEPOSIT_RECEIPT / PAYMENT_RECEIPT). */
+export function isReceiptTrigger(trigger: string | null): boolean {
+  return trigger !== null && (RECEIPT_MESSAGE_TRIGGERS as readonly string[]).includes(trigger);
+}
 
 interface StoredStatus {
   status: string;

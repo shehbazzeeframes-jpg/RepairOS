@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { IsoDateTime, LocalDate } from './common';
 import { CountryCode, CurrencyCode } from './markets';
-import { PaperSize } from './print';
+import { MAX_PRINT_COPIES, PaperSize, PrintFormat } from './print';
 import { DocumentPaper, PaymentKind, PaymentMethod, ZReportSummary } from './sales-helpers';
 import { InvoiceLineKind, RefundKind, RefundReason, VoidReason } from './sales';
 import { TaxClass, TaxRowSchema } from './tax-engine';
@@ -192,7 +192,53 @@ export type ZReportPrintData = z.infer<typeof ZReportPrintData>;
 export const SalesPrintData = z.discriminatedUnion('document', [InvoicePrintData, CreditNotePrintData, DepositReceiptPrintData, PaymentReceiptPrintData, ZReportPrintData]);
 export type SalesPrintData = z.infer<typeof SalesPrintData>;
 
+/**
+ * `paper` picks the title (E14) and defaults to the shop's "After checkout, print" setting (thermal when NONE). `live=1`
+ * (register sessions only) returns the X-report of an OPEN session (G29, `reports.view`); a closed session always
+ * returns its stored Z-report.
+ */
 export const SalesPrintQuery = z.object({ paper: DocumentPaper.optional(), live: z.enum(['1', '0']).optional() });
+export type SalesPrintQuery = z.infer<typeof SalesPrintQuery>;
+
+/** Paper formats a sales document can be printed on (THERMAL_80 = 80 mm roll; A4 / LETTER = full page). */
+export const SalesPrintFormat = PrintFormat.extract(['THERMAL_80', 'A4', 'LETTER']);
+export type SalesPrintFormat = z.infer<typeof SalesPrintFormat>;
+export const salesPrintPaper = (f: SalesPrintFormat): DocumentPaper => (f === 'THERMAL_80' ? 'THERMAL_80' : 'FULL_PAGE');
+
+/**
+ * POST /api/invoices/:id/print-log · /api/refunds/:id/print-log · /api/payments/:id/print-log ·
+ * /api/register-sessions/:id/print-log → 201 `SalesPrintLogResponse`. Called by the web print view when it OPENS (like
+ * the Sprint 3 ticket print log). Records one print in `sales_document_prints`; `copy` = 1 for the original, n for
+ * reprints, and every later print-data answers `copy: true` (E30). Printing a ticket invoice also writes the ticket
+ * timeline `printed` `{ document: 'invoice', format, copy, copies }` (PR1.4). Same permission as the print-data.
+ */
+export const SalesPrintLogInput = z
+  .object({ format: SalesPrintFormat, copies: z.number().int().min(1).max(MAX_PRINT_COPIES).default(1), live: z.boolean().optional() })
+  .strict();
+export type SalesPrintLogInput = z.input<typeof SalesPrintLogInput>;
+export const SalesPrintLogResponse = z.object({ copy: z.number().int().min(1) });
+export type SalesPrintLogResponse = z.infer<typeof SalesPrintLogResponse>;
+
+export const SALES_PRINT_PATHS = {
+  invoicePrintData: '/api/invoices/:id/print-data',
+  invoicePrintLog: '/api/invoices/:id/print-log',
+  invoiceEmail: '/api/invoices/:id/email',
+  refundPrintData: '/api/refunds/:id/print-data',
+  refundPrintLog: '/api/refunds/:id/print-log',
+  refundEmail: '/api/refunds/:id/email',
+  paymentPrintData: '/api/payments/:id/print-data',
+  paymentPrintLog: '/api/payments/:id/print-log',
+  paymentEmail: '/api/payments/:id/email',
+  sessionPrintData: '/api/register-sessions/:id/print-data',
+  sessionPrintLog: '/api/register-sessions/:id/print-log',
+} as const;
+
+/** "j•••@gmail.com" (PR3.6, §13.5 toast): first character of the local part, then three dots. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return '•••';
+  return `${email.slice(0, 1)}•••${email.slice(at)}`;
+}
 
 /**
  * G22: tax code letters for a document's lines. US → T (rate > 0) / N; else A, B, C… by ascending rate then name,
@@ -232,4 +278,10 @@ export function assignTaxCodes(
     }
   } else summary.push(...ordered.map(([, g]) => g));
   return { codeFor: (l) => codes.get(keyOf(l)) ?? '?', summary };
+}
+
+/** §13.4 titles. */
+export const PAYMENT_RECEIPT_TITLE = 'Payment receipt';
+export function zReportTitle(live: boolean): string {
+  return live ? 'X-report (not closed)' : 'Z-report';
 }

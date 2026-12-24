@@ -152,7 +152,7 @@ describe('validation errors', () => {
     await signUp(agent);
     const res = await agent.post('/api/shops').set('Content-Type', 'application/json').send('{"name":');
     expect(res.status).toBe(400);
-    expect(ApiError.parse(res.body)).toEqual({ statusCode: 400, code: 'VALIDATION_FAILED', message: 'Malformed JSON body' });
+    expect(ApiError.parse(res.body)).toEqual({ statusCode: 400, code: 'VALIDATION_FAILED', message: 'Malformed JSON body', requestId: expect.any(String) });
 
     // Same on the auth routes (parsed by the rate-limit layer), without parser internals.
     const auth = await agentFor(app).post('/api/auth/sign-in/email').set('Content-Type', 'application/json').send('{"email":');

@@ -320,6 +320,7 @@ describe('accept (POST /api/invites/:token/accept)', () => {
       statusCode: 409,
       code: 'MEMBER_DEACTIVATED',
       message: 'Your access to Gone Shop was turned off. Ask an owner or manager to reactivate you.',
+      requestId: expect.any(String),
     });
     expect(await adminDb.membership.findUniqueOrThrow({ where: { id: membership.id } })).toMatchObject({ status: 'DEACTIVATED', role: 'TECHNICIAN' });
     expect(await adminDb.invitation.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'PENDING' });
@@ -387,6 +388,7 @@ describe('shop creation cap (§7)', () => {
       statusCode: 403,
       code: 'SHOP_LIMIT_REACHED',
       message: 'You can own up to 3 shops for now. Contact support if you need more.',
+      requestId: expect.any(String),
     });
 
     // demote one owned shop to MANAGER: now owns 2 → can create again

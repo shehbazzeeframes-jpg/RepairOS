@@ -87,13 +87,15 @@ describe('public status page (PS1, SEC1)', () => {
     const token = await linkFor(t.id);
     const bad = await pub().get('/api/public/s/AAAAAAAAAAAAAAAAAAAAAA').expect(404);
     const malformed = await pub().get('/api/public/s/short').expect(404);
-    expect(malformed.body).toEqual(bad.body);
+    // Same body apart from the per-request id (G18).
+    const same = { ...bad.body, requestId: expect.any(String) };
+    expect(malformed.body).toEqual(same);
     expect(bad.body).toEqual({ statusCode: 404, code: 'PUBLIC_LINK_NOT_FOUND', message: 'This link is no longer valid.', requestId: expect.any(String) });
     expect(bad.headers['cache-control']).toBe('no-store');
 
     const r = await shop.agent.post(`/api/tickets/${t.id}/public-link/reset`).expect(200);
     expect(r.body).toEqual({ revoked: true });
-    expect((await pub().get(`/api/public/s/${token}`).expect(404)).body).toEqual(bad.body);
+    expect((await pub().get(`/api/public/s/${token}`).expect(404)).body).toEqual(same);
     expect((await shop.agent.post(`/api/tickets/${t.id}/public-link/reset`).expect(200)).body).toEqual({ revoked: false });
     const fresh = await linkFor(t.id);
     expect(fresh).not.toBe(token);
@@ -109,7 +111,7 @@ describe('public status page (PS1, SEC1)', () => {
     await adminDb.ticket.update({ where: { id: t.id }, data: { closedAt: new Date(Date.now() - 29 * 86_400_000) } });
     await pub().get(`/api/public/s/${fresh}`).expect(200);
     await adminDb.ticket.update({ where: { id: t.id }, data: { closedAt: new Date(Date.now() - 31 * 86_400_000) } });
-    expect((await pub().get(`/api/public/s/${fresh}`).expect(404)).body).toEqual(bad.body);
+    expect((await pub().get(`/api/public/s/${fresh}`).expect(404)).body).toEqual(same);
   });
 
   it('the token of shop A never reaches shop B data', async () => {

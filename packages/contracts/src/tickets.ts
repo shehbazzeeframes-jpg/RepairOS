@@ -408,9 +408,10 @@ export function ticketInView(t: ViewTicketLike, view: TicketView, ctx: { userId:
 /**
  * - `default`: open views → Urgent first, then due soonest, then number; `closed` view → closed newest.
  * - `due` (soonest), `created` (newest), `updated` (newest), `number` (highest), `closed` (closed newest),
- *   `open_first` (non-closed first, then newest; the customer page's Tickets tab).
+ *   `open_first` (non-closed first, then newest; the customer page's Tickets tab),
+ *   `ready_asc` (Sprint 6: first ready oldest first, never-ready last; dashboard "Waiting for pickup" → View all).
  */
-export const TicketSort = z.enum(['default', 'due', 'created', 'updated', 'number', 'closed', 'open_first']);
+export const TicketSort = z.enum(['default', 'due', 'created', 'updated', 'number', 'closed', 'open_first', 'ready_asc']);
 export type TicketSort = z.infer<typeof TicketSort>;
 
 /** Assignee filter value meaning "no assignee (or deactivated)". */
@@ -467,6 +468,8 @@ export const TicketListResponse = z.object({
   total: z.number().int().min(0),
   totalCapped: z.boolean(),
   serverNow: IsoDateTime,
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type TicketListResponse = z.infer<typeof TicketListResponse>;
 

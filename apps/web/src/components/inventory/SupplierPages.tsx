@@ -45,6 +45,7 @@ import { useUrlSearch } from '@/lib/use-url-search';
 import { DialogFooter } from './fields';
 import { InventoryFrame } from './InventoryFrame';
 import { PurchaseOrderTable } from './PurchaseOrderPages';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const st = (m: string | undefined) => (m ? { type: 'error' as const, message: m } : undefined);
 
@@ -110,7 +111,7 @@ export function SupplierListPage() {
     },
   ];
   return (
-    <InventoryFrame tab="suppliers" actions={<Button label="New supplier" variant="primary" icon={<Icon icon={PlusIcon} />} onClick={() => setEditing('new')} />}>
+    <InventoryFrame tab="suppliers" actions={<WriteButton label="New supplier" variant="primary" icon={<Icon icon={PlusIcon} />} onClick={() => setEditing('new')} />}>
       <title>Suppliers · Inventory · RepairOS</title>
       <HStack gap={3} wrap="wrap" vAlign="end" role="search" aria-label="Filter suppliers">
         <TextInput type="search" label="Search suppliers" isLabelHidden placeholder="Search suppliers" startIcon="search" value={search.value} onChange={search.onChange} onBlur={search.onBlur} width={280} />
@@ -120,13 +121,13 @@ export function SupplierListPage() {
         <RowsSkeleton rows={5} label="Loading suppliers" />
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
-      ) : rows.length === 0 && !q && !archived ? (
+      ) : rows.length === 0 && ((!q && !archived) || list.data?.hasAny === false) ? (
         <EmptyState
           headingLevel={2}
           icon={<Icon icon={BuildingStorefrontIcon} size="lg" color="secondary" />}
           title="Add the suppliers you buy from"
           description="Suppliers make reordering one click: low-stock products are grouped by their preferred supplier."
-          actions={<Button label="New supplier" variant="primary" onClick={() => setEditing('new')} />}
+          actions={<WriteButton label="New supplier" variant="primary" onClick={() => setEditing('new')} />}
         />
       ) : (
         <Table aria-label="Suppliers" data={rows} idKey="id" columns={columns} hasHover textOverflow="wrap" emptyState={<EmptyState isCompact title={`No suppliers match “${q}”`} />} />
@@ -204,7 +205,7 @@ export function SupplierDialog({ supplier, onClose, onSaved }: { supplier: Suppl
         {save.isError && !hasErrorCode(save.error, 'SUPPLIER_DUPLICATE') && !Object.keys(issues).length ? <Banner status="error" title={errorMessage(save.error)} /> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button
+          <WriteButton
             label="Save supplier"
             variant="primary"
             isLoading={save.isPending}
@@ -275,8 +276,8 @@ export function SupplierDetailPage({ id }: { id: string }) {
           {s.archivedAt ? <ArchivedBadge /> : null}
         </HStack>
         <HStack gap={2}>
-          {!s.archivedAt ? <Button label="New purchase order" variant="primary" href={`/inventory/purchase-orders/new?supplier=${s.id}`} /> : null}
-          <Button label="Edit" onClick={() => setEditing(true)} />
+          {!s.archivedAt ? <WriteButton label="New purchase order" variant="primary" href={`/inventory/purchase-orders/new?supplier=${s.id}`} /> : null}
+          <WriteButton label="Edit" onClick={() => setEditing(true)} />
           <MoreMenu label={`More actions for ${s.name}`} alignment="end" items={[{ label: s.archivedAt ? 'Restore' : 'Archive', onClick: () => setArchiving(true) }]} />
         </HStack>
       </HStack>

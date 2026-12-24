@@ -14,6 +14,7 @@ import {
   SPRINT4_AUDIT_ACTIONS,
   SPRINT4_SYSTEM_AUDIT_ACTIONS,
   SPRINT5_AUDIT_ACTIONS,
+  SPRINT6_AUDIT_ACTIONS,
   AuditEventDetail,
   AuditEventListResponse,
   type StaffListItem,
@@ -202,9 +203,16 @@ beforeAll(async () => {
   const saleT3 = await s5.ticketWithLine(a, 2000);
   const sale3 = (await s5.sell(a, sess, { ticketIds: [saleT3.id] }, { expect: 201 })).body.invoice;
   await a.post(`/api/invoices/${sale3.id}/void`).set('Idempotency-Key', randomUUID()).send({ reason: 'WRONG_ITEMS' }).expect(200); // invoice.voided
+  // Sprint 6 reports (apps/api/src/reports): a CSV export.
+  await a.get(`/api/reports/sales/export.csv?${range}`).expect(200); // report.exported
   const saleT4 = await s5.ticketWithLine(a, 2500);
   const collected = await s5.setStatus(a, saleT4.id, 'Collected', { unpaid: { reason: 'BUSINESS_ACCOUNT', sessionId: sess } }, randomUUID());
   expect(collected.status).toBe(200); // ticket.collected_unpaid
+
+  // Sprint 6 dashboard / tax (apps/api/src/dashboard-s6, shop-settings): G16 and F36.
+  await a.post('/api/shop/tax-settings/reviewed').expect(200); // shop.tax_reviewed
+  await a.post('/api/dashboard/getting-started/dismiss').expect(204); // shop.getting_started_dismissed
+  await a.delete('/api/dashboard/getting-started/dismiss').expect(204); // shop.getting_started_restored
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -266,6 +274,29 @@ const SPRINT5_SALES_ACTIONS = [
   'refund.issued',
   'ticket.collected_unpaid',
 ] as const;
+/** Sprint 6 actions written by the dashboard module and the Tax page (G16, F36). */
+const SPRINT6_DASHBOARD_ACTIONS = ['shop.tax_reviewed', 'shop.getting_started_dismissed', 'shop.getting_started_restored'] as const;
+/** Sprint 6 actions written by the reports module. */
+const SPRINT6_REPORTS_ACTIONS = ['report.exported'] as const;
+/**
+ * Sprint 6 billing actions: written by the billing module and asserted (entity, before/after, actor user or system)
+ * in test/billing.test.ts and test/billing-stripe.test.ts; most have actor system (webhooks, daily job, support CLI),
+ * so they are not in the per-action check below.
+ */
+const SPRINT6_BILLING_ACTIONS = [
+  'billing.checkout_started',
+  'billing.subscribed',
+  'billing.status_changed',
+  'billing.plan_changed',
+  'billing.seats_changed',
+  'billing.cancel_scheduled',
+  'billing.resumed',
+  'billing.sms_bundle_purchased',
+  'billing.complimentary_set',
+  'billing.trial_extended',
+  'billing.sms_credits_adjusted',
+  'billing.fake_ids_cleared',
+] as const;
 const WRITTEN_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
   ...SPRINT2_AUDIT_ACTIONS,
@@ -274,25 +305,43 @@ const WRITTEN_ACTIONS = [
   ...SPRINT4_WRITTEN,
   ...SPRINT5_REGISTER_ACTIONS,
   ...SPRINT5_SALES_ACTIONS,
+  ...SPRINT6_REPORTS_ACTIONS,
+  ...SPRINT6_DASHBOARD_ACTIONS,
 ];
 
 describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an audit event', () => {
   it('covers all 54 actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(17);
-    expect(WRITTEN_ACTIONS).toHaveLength(54 + SPRINT4_WRITTEN.length + SPRINT5_REGISTER_ACTIONS.length + SPRINT5_SALES_ACTIONS.length);
+    expect(WRITTEN_ACTIONS).toHaveLength(
+      54 +
+        SPRINT4_WRITTEN.length +
+        SPRINT5_REGISTER_ACTIONS.length +
+        SPRINT5_SALES_ACTIONS.length +
+        SPRINT6_REPORTS_ACTIONS.length +
+        SPRINT6_DASHBOARD_ACTIONS.length,
+    );
     // Sprint 4 actions are declared in contracts (foundation); each moves into SPRINT4_WRITTEN when its service is
     // exercised here. Others (e.g. products.imported) and the system action `stock.integrity_mismatch` are covered by
     // their own tests (test/inventory-io.test.ts). Sprint 5 actions (19) are declared by the foundation; the sales
     // module moves each into WRITTEN_ACTIONS as its endpoint lands.
     expect(SPRINT5_AUDIT_ACTIONS).toHaveLength(19);
-    const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS, ...SPRINT5_AUDIT_ACTIONS].filter(
+    // Sprint 6 actions (16: billing incl. the review-fix billing:clear-fake, report export, tax review, getting
+    // started) are declared by the foundation; the billing / reports / dashboard modules write them and move them into
+    // WRITTEN_ACTIONS.
+    expect(SPRINT6_AUDIT_ACTIONS).toHaveLength(16);
+    const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS, ...SPRINT5_AUDIT_ACTIONS, ...SPRINT6_AUDIT_ACTIONS].filter(
       (x) =>
         !(SPRINT4_WRITTEN as readonly string[]).includes(x) &&
         !(SPRINT5_REGISTER_ACTIONS as readonly string[]).includes(x) &&
-        !(SPRINT5_SALES_ACTIONS as readonly string[]).includes(x),
+        !(SPRINT5_SALES_ACTIONS as readonly string[]).includes(x) &&
+        !(SPRINT6_REPORTS_ACTIONS as readonly string[]).includes(x) &&
+        !(SPRINT6_BILLING_ACTIONS as readonly string[]).includes(x) &&
+        !(SPRINT6_DASHBOARD_ACTIONS as readonly string[]).includes(x),
     ) as readonly string[];
-    expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))));
+    expect(new Set([...WRITTEN_ACTIONS, ...SPRINT6_BILLING_ACTIONS])).toEqual(
+      new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))),
+    );
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));
   });
 

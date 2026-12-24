@@ -4,6 +4,7 @@
 
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { Card } from '@astryxdesign/core/Card';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
@@ -250,7 +251,7 @@ export function FromLowStockDialog({ productIds, onClose }: { productIds?: reado
           <Text color="secondary">{`${plural(body.groups.length, 'order')} · ${plural(productCount, 'product')}`}</Text>
           <DialogFooter>
             <Button label="Cancel" variant="secondary" onClick={onClose} />
-            <Button
+            <WriteButton
               label={`Create ${plural(body.groups.length, 'order')}`}
               variant="primary"
               isDisabled={body.groups.length === 0}

@@ -95,6 +95,7 @@ export function itemDto(i: TicketItem, users: Map<string, UserRef>, extras?: Lin
     taxMinor: i.taxMinor,
     totalMinor: i.totalMinor,
     warrantyDays: i.warrantyDays,
+    warrantyClaim: i.warrantyClaim,
     stockState: i.stockState,
     // Sprint 4: what the line holds out of stock; the cost snapshot only for cost roles (absent, not null, otherwise).
     stock: { state: i.stockState, stockedQuantity: i.stockedQuantity, ...productOnHand },

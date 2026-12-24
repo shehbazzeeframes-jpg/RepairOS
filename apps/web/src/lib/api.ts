@@ -5,12 +5,18 @@ import type { ZodType, ZodTypeDef } from 'zod';
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly body: ApiError;
+  /** The `x-request-id` response header (Sprint 6 G18), shown on load errors so support can find the request. */
+  readonly requestId: string | null;
+  /** Seconds from a `Retry-After` header (429), when sent. */
+  readonly retryAfterSeconds: number | null;
 
-  constructor(body: ApiError) {
+  constructor(body: ApiError, meta: { requestId?: string | null; retryAfterSeconds?: number | null } = {}) {
     super(body.message);
     this.name = 'ApiRequestError';
     this.status = body.statusCode;
     this.body = body;
+    this.requestId = meta.requestId ?? body.requestId ?? null;
+    this.retryAfterSeconds = meta.retryAfterSeconds ?? null;
   }
 }
 
@@ -48,6 +54,27 @@ export async function toApiError(res: Response): Promise<ApiError> {
     code: FALLBACK_CODES[res.status] ?? (res.status >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_FAILED'),
     message,
   };
+}
+
+/** `x-request-id` and `Retry-After` (seconds, or an HTTP date) of a response, for ApiRequestError. */
+export function responseMeta(res: Response, now = Date.now()): { requestId: string | null; retryAfterSeconds: number | null } {
+  const requestId = res.headers.get('x-request-id');
+  const raw = res.headers.get('retry-after');
+  let retryAfterSeconds: number | null = null;
+  if (raw) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) retryAfterSeconds = Math.round(n);
+    else {
+      const at = Date.parse(raw);
+      if (Number.isFinite(at)) retryAfterSeconds = Math.max(0, Math.round((at - now) / 1000));
+    }
+  }
+  return { requestId: requestId || null, retryAfterSeconds };
+}
+
+/** An ApiRequestError for a non-2xx response, keeping the request id and Retry-After. */
+export async function responseError(res: Response): Promise<ApiRequestError> {
+  return new ApiRequestError(await toApiError(res), responseMeta(res));
 }
 
 // ---------- Active shop header (A13 / BK1) ----------
@@ -115,7 +142,7 @@ export async function apiFetch<T>(
     });
   }
 
-  if (!res.ok) throw new ApiRequestError(await toApiError(res));
+  if (!res.ok) throw await responseError(res);
 
   // Belt and braces for in-flight GETs: a response for another shop is never handed to the cache.
   const echoed = res.headers.get(SHOP_ID_HEADER);

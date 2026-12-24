@@ -45,6 +45,7 @@ import { useScanCapture } from '@/lib/use-scan-capture';
 import { DialogFooter, MoneyField, minorToInput, parseMoneyField } from './fields';
 import { ProductPicker } from './ProductPicker';
 import { lookupProduct } from './scan-lookup';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 export interface EditLine extends Record<string, unknown> {
   key: string;
@@ -327,11 +328,11 @@ function PoForm({ po }: { po: PurchaseOrderDetail | null }) {
         <Button label="Cancel" variant="ghost" onClick={() => router.back()} />
         {isDraft ? (
           <>
-            <Button label="Save draft" isLoading={save.isPending && save.variables === false} onClick={() => submit(false)} />
-            <Button label="Save and mark as ordered" variant="primary" isLoading={save.isPending && save.variables === true} onClick={() => submit(true)} />
+            <WriteButton label="Save draft" isLoading={save.isPending && save.variables === false} onClick={() => submit(false)} />
+            <WriteButton label="Save and mark as ordered" variant="primary" isLoading={save.isPending && save.variables === true} onClick={() => submit(true)} />
           </>
         ) : (
-          <Button label="Save changes" variant="primary" isLoading={save.isPending} onClick={() => submit(false)} />
+          <WriteButton label="Save changes" variant="primary" isLoading={save.isPending} onClick={() => submit(false)} />
         )}
       </DialogFooter>
     </VStack>

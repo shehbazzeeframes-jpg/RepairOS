@@ -27,6 +27,8 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/printing', label: 'Receipts & printing', permission: 'settings.view' },
   { href: '/settings/notifications', label: 'Notifications', permission: 'notifications.manage' },
   { href: '/settings/staff', label: 'Staff', permission: 'staff.view' },
+  // Sprint 6 §1.1: owners get the full page, managers the status-only page.
+  { href: '/settings/billing', label: 'Billing', permission: 'billing.manage', orPermissions: ['settings.view'] },
   { href: '/settings/timesheets', label: 'Timesheets', permission: 'timesheet.view' },
   { href: '/settings/audit', label: 'Audit log', permission: 'audit.view' },
 ];
@@ -60,5 +62,6 @@ export function hiddenMainNav(permissions: readonly Permission[]): Set<string> {
   if (visibleSettingsNav(permissions).length === 0) hidden.add('/settings');
   if (!can(permissions, 'inventory.view') && !can(permissions, 'purchasing.receive')) hidden.add('/inventory');
   if (!can(permissions, 'pos.sell') && !can(permissions, 'register.operate')) hidden.add('/sales');
+  if (!can(permissions, 'reports.view')) hidden.add('/reports');
   return hidden;
 }

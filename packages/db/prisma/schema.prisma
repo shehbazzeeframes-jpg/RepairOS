@@ -189,6 +189,14 @@ model Shop {
   /// (CHECK shops_tax_mode_notice_check: both or neither).
   taxModeChangedAt          DateTime?
   pricesEnteredIncludingTax Boolean?
+  /// Sprint 6 (G16, F36 "Tax rates checked"): last time the owner confirmed or changed the tax setup. null = never.
+  taxReviewedAt             DateTime?
+  /// Sprint 6 (F36): the owner hid the Getting started checklist (null = shown). The items themselves are derived.
+  gettingStartedDismissedAt DateTime?
+  // Sprint 6: billing
+  billing                   ShopBilling?
+  smsCreditGrants           SmsCreditGrant[]
+  smsCredits                ShopSmsCredits?
 
   @@map("shops")
 }
@@ -713,67 +721,72 @@ model ShopTicketSettings {
 
 /// A repair ticket (one device per ticket, A21). Issues, checklist and accessories are child tables.
 model Ticket {
-  id                  String         @id @default(cuid())
-  shopId              String
-  shop                Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  id                       String         @id @default(cuid())
+  shopId                   String
+  shop                     Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
   /// Gapless per shop (A4), from nextTicketNumber(). Displayed as `{numberPrefix}{number}`.
-  number              Int
-  statusId            String
+  number                   Int
+  statusId                 String
   /// Denormalised TicketStatus.category (OPEN | WAITING | READY | CLOSED), kept equal by the composite FK.
-  statusCategory      String
-  status              TicketStatus   @relation(fields: [shopId, statusId, statusCategory], references: [shopId, id, category], onDelete: Restrict, onUpdate: Cascade)
-  statusChangedAt     DateTime       @default(now())
+  statusCategory           String
+  status                   TicketStatus   @relation(fields: [shopId, statusId, statusCategory], references: [shopId, id, category], onDelete: Restrict, onUpdate: Cascade)
+  statusChangedAt          DateTime       @default(now())
   /// The status the ticket was in when it was closed (contract `statusBeforeClose`, the Reopen default target);
   /// null while open.
-  statusIdBeforeClose String?
-  statusBeforeClose   TicketStatus?  @relation("TicketStatusBeforeClose", fields: [shopId, statusIdBeforeClose], references: [shopId, id], onDelete: Restrict)
-  priority            TicketPriority @default(NORMAL)
-  customerId          String
-  customer            Customer       @relation(fields: [shopId, customerId], references: [shopId, id], onDelete: Restrict)
-  deviceId            String
-  device              Device         @relation(fields: [shopId, customerId, deviceId], references: [shopId, customerId, id], onDelete: Restrict)
+  statusIdBeforeClose      String?
+  statusBeforeClose        TicketStatus?  @relation("TicketStatusBeforeClose", fields: [shopId, statusIdBeforeClose], references: [shopId, id], onDelete: Restrict)
+  priority                 TicketPriority @default(NORMAL)
+  customerId               String
+  customer                 Customer       @relation(fields: [shopId, customerId], references: [shopId, id], onDelete: Restrict)
+  deviceId                 String
+  device                   Device         @relation(fields: [shopId, customerId, deviceId], references: [shopId, customerId, id], onDelete: Restrict)
   /// A member of this shop (composite FK to memberships); may be deactivated later (then listed as Unassigned).
-  assigneeUserId      String?
-  assignee            Membership?    @relation(fields: [assigneeUserId, shopId], references: [userId, shopId], onDelete: Restrict)
-  description         String?
-  conditionNotes      String?
-  accessoriesOther    String?
+  assigneeUserId           String?
+  assignee                 Membership?    @relation(fields: [assigneeUserId, shopId], references: [userId, shopId], onDelete: Restrict)
+  description              String?
+  conditionNotes           String?
+  accessoriesOther         String?
   /// Integer minor units of `currency` (shop currency snapshot); null = no estimate.
-  estimateMinor       Int?
-  currency            CurrencyCode
-  dueAt               DateTime
-  dueHasTime          Boolean        @default(false)
+  estimateMinor            Int?
+  currency                 CurrencyCode
+  dueAt                    DateTime
+  dueHasTime               Boolean        @default(false)
   /// The root original ticket of a warranty ticket (a warranty ticket is never an original: API rule).
-  warrantyOfTicketId  String?
-  warrantyOf          Ticket?        @relation("TicketWarranty", fields: [shopId, warrantyOfTicketId], references: [shopId, id], onDelete: Restrict)
-  warrantyTickets     Ticket[]       @relation("TicketWarranty")
-  cancelReason        CancelReason?
-  cancelNote          String?
+  warrantyOfTicketId       String?
+  warrantyOf               Ticket?        @relation("TicketWarranty", fields: [shopId, warrantyOfTicketId], references: [shopId, id], onDelete: Restrict)
+  warrantyTickets          Ticket[]       @relation("TicketWarranty")
+  cancelReason             CancelReason?
+  cancelNote               String?
   /// "Device and accessories returned to the customer" confirmation on cancel (TK-C.2; contract `returnedConfirmed`).
-  returnedConfirmed   Boolean        @default(false)
-  closedAt            DateTime?
-  reopenCount         Int            @default(0)
-  version             Int            @default(1)
-  createdByUserId     String?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
+  returnedConfirmed        Boolean        @default(false)
+  closedAt                 DateTime?
+  /// Sprint 6 (F13): the first time the ticket moved into a READY-category status (incl. Unrepairable), and who was
+  /// assigned then. Set once by the `tickets_first_ready` trigger (never moved by reopen or later READY moves);
+  /// backfilled from status history by the migration.
+  firstReadyAt             DateTime?
+  firstReadyAssigneeUserId String?
+  reopenCount              Int            @default(0)
+  version                  Int            @default(1)
+  createdByUserId          String?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
   // Sprint 3 A (§2.5). `pricesIncludeTax` is the shop's setting at creation (B7): a BEFORE INSERT trigger copies it
   // from the shop, whatever the insert says. Lines bump `itemsVersion`, never `version` (B13).
-  pricesIncludeTax    Boolean        @default(false)
-  itemsVersion        Int            @default(0)
+  pricesIncludeTax         Boolean        @default(false)
+  itemsVersion             Int            @default(0)
   /// Denormalised "Quote" list column: line total when the ticket has lines, else the estimate, else null.
-  quoteTotalMinor     Int?
+  quoteTotalMinor          Int?
   /// "Quote declined" badge/filter; cleared by a newer revision or an approval.
-  quoteDeclinedAt     DateTime?
+  quoteDeclinedAt          DateTime?
   // Sprint 5 (§5.4.6): denormalised payment state, written only by app_recompute_ticket_payment (no version bump).
   /// NONE | DEPOSIT | PAID | BALANCE_DUE | REFUNDED (text + CHECK)
-  paymentState        String         @default("NONE")
+  paymentState             String         @default("NONE")
   /// Net deposits (DEPOSIT − DEPOSIT_RETURN) on the ticket.
-  depositMinor        Int            @default(0)
+  depositMinor             Int            @default(0)
   /// The active invoice's balance due; null without an active invoice.
-  balanceDueMinor     Int?
+  balanceDueMinor          Int?
   /// The active (non-void) invoice; composite FK → invoices, cleared on void.
-  invoiceId           String?
+  invoiceId                String?
 
   issues            TicketIssue[]
   checklistItems    TicketChecklistItem[]
@@ -814,7 +827,17 @@ model Ticket {
   // Ticket count per status (settings page) and the ON UPDATE CASCADE of a status category change:
   //   WHERE "shopId" = $1 AND "statusId" = $2
   @@index([shopId, statusId], map: "tickets_status_idx")
+  // Sprint 6 reports (§3.1, F13): Tickets and turnaround "completed in the period", dashboard "Completed this week",
+  //   median turnaround, Waiting for pickup (ready oldest first):
+  //   WHERE "shopId" = $1 AND "firstReadyAt" >= $2 AND "firstReadyAt" < $3
+  @@index([shopId, firstReadyAt], map: "tickets_first_ready_idx")
+  // Technician performance "completed" per technician:
+  //   WHERE "shopId" = $1 AND "firstReadyAssigneeUserId" = $2 AND "firstReadyAt" >= $3 AND "firstReadyAt" < $4
+  //   (and GROUP BY "firstReadyAssigneeUserId" over the period)
+  @@index([shopId, firstReadyAssigneeUserId, firstReadyAt], map: "tickets_first_ready_assignee_idx")
   // Partial index (raw SQL in the migration): tickets_warranty_idx.
+  // Partial index (raw SQL, Sprint 6 polish migration): tickets_ready_first_ready_idx (shopId, firstReadyAt, id)
+  //   WHERE statusCategory = 'READY' — dashboard "Waiting for pickup over 3 days" and the ticket list sort=ready_asc.
   @@map("tickets")
 }
 
@@ -909,6 +932,7 @@ model TicketEvent {
 
   // Timeline of a ticket, cursor-paginated: WHERE "shopId" = $1 AND "ticketId" = $2 ORDER BY "createdAt", "id".
   @@index([shopId, ticketId, createdAt, id])
+  @@index([shopId, createdAt], map: "ticket_events_created_idx")
   @@map("ticket_events")
 }
 
@@ -1070,6 +1094,8 @@ model Product {
 
   @@unique([shopId, id])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "products_search_trgm_idx")
+  // Expression index (raw SQL, Sprint 6 polish migration): products_active_name_idx (shopId, lower(name), sku, id)
+  //   WHERE archivedAt IS NULL — product list default sort, keyset pages.
   @@map("products")
 }
 
@@ -1485,6 +1511,8 @@ model Message {
   overQuota           Boolean   @default(false)
   /// SMS segments charged to the month's allowance / overflow (refunded when the provider rejects the send).
   segmentsCharged     Int       @default(0)
+  /// Sprint 6 (F31): segments paid from bundle credits (not in `segmentsCharged`; given back the same way on a reject).
+  creditCharged       Int       @default(0)
   overflowCharged     Int       @default(0)
   usageMonth          String?
   /// Worker claim of a QUEUED message, set right before the provider call (at-most-once sending).
@@ -1521,6 +1549,8 @@ model SmsUsageMonth {
   month            String
   segments         Int       @default(0)
   overflowSegments Int       @default(0)
+  /// Sprint 6 (F31): segments of this month paid from bundle credits (not part of `segments`).
+  creditSegments   Int       @default(0)
   /// 80 % / 100 % owner notices (once each per month).
   warnedAt         DateTime?
   usedUpAt         DateTime?
@@ -1965,6 +1995,8 @@ model RegisterSession {
   @@unique([shopId, id])
   @@unique([shopId, registerId, number])
   @@index([shopId, openedAt(sort: Desc)])
+  // Partial index (raw SQL in the Sprint 6 migration): register_sessions_closed_idx (shopId, closedAt DESC)
+  //   WHERE status = 'CLOSED' — Register sessions and variance, dashboard cash variance (closed in the period).
   @@map("register_sessions")
 }
 
@@ -2055,6 +2087,10 @@ model Invoice {
   @@index([shopId, customerId, issuedAt(sort: Desc)])
   @@index([shopId, businessDate])
   @@index([shopId, sessionId])
+  // Sprint 6 Staff sales (§2.5): per salesperson over the period:
+  //   WHERE "shopId" = $1 AND "businessDate" BETWEEN $2 AND $3 GROUP BY "createdByUserId" (and the staff filter
+  //   WHERE "shopId" = $1 AND "createdByUserId" = $2 AND "businessDate" BETWEEN $3 AND $4)
+  @@index([shopId, createdByUserId, businessDate], map: "invoices_staff_date_idx")
   @@map("invoices")
 }
 
@@ -2104,6 +2140,8 @@ model InvoiceLine {
   @@unique([shopId, id])
   @@unique([invoiceId, position])
   @@index([shopId, invoiceId, position])
+  // Partial index (raw SQL in the Sprint 6 migration): invoice_lines_technician_idx (shopId, technicianUserId)
+  //   WHERE technicianUserId IS NOT NULL — Technician performance repair revenue per technician.
   @@map("invoice_lines")
 }
 
@@ -2175,6 +2213,9 @@ model Refund {
   @@index([shopId, invoiceId])
   @@index([shopId, ticketId])
   @@index([shopId, sessionId])
+  // Sprint 6 reports (§2.1 refunds in the period, §2.6 Refunds and voids, §2.3 tax minus credit notes):
+  //   WHERE "shopId" = $1 AND "businessDate" BETWEEN $2 AND $3
+  @@index([shopId, businessDate], map: "refunds_business_date_idx")
   @@map("refunds")
 }
 
@@ -2237,4 +2278,104 @@ model SalesDocumentPrint {
 
   @@unique([shopId, document, documentId, copy])
   @@map("sales_document_prints")
+}
+
+// =====================================================================================================================
+// Sprint 6: billing (docs/stories/sprint6-reports-billing-polish.md B11 "Data (billing)", F18–F35)
+// =====================================================================================================================
+
+/// One row per shop (F28), created with the shop (and by the Sprint 6 migration for existing shops). Access is
+/// computed per request from this row by contracts `billingAccess` (F20); TRIAL_ENDED is derived, never stored.
+/// Lock order level 1a (FOR UPDATE to apply a subscription / change seats; FOR SHARE in seat checks).
+model ShopBilling {
+  id                       String    @id @default(cuid())
+  shopId                   String    @unique
+  shop                     Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  /// STANDARD (CHECK).
+  plan                     String    @default("STANDARD")
+  /// TRIALING | ACTIVE | PAST_DUE | UNPAID | CANCELED | COMPLIMENTARY (CHECK, = contracts BillingStatus).
+  status                   String    @default("TRIALING")
+  /// End of the 14th shop-local day after creation (F18; SQL mirror `app_trial_ends_at`).
+  trialEndsAt              DateTime
+  trialReminderSentAt      DateTime?
+  trialEndedEmailSentAt    DateTime?
+  /// US | GB | PK, set at the first subscribe (B0) and never changed by the app.
+  priceRegion              String?
+  /// month | year
+  interval                 String?
+  stripeCustomerId         String?   @unique
+  stripeSubscriptionId     String?   @unique
+  /// Raw Stripe (or fake) subscription status, for support and `hasLiveSubscription`.
+  stripeStatus             String?
+  hasPaymentMethod         Boolean   @default(false)
+  currentPeriodEnd         DateTime?
+  cancelAtPeriodEnd        Boolean   @default(false)
+  pastDueSince             DateTime?
+  /// 0–20 extra users (F29, CHECK).
+  extraSeats               Int       @default(0)
+  /// The open Checkout Session (B2: reuse within 30 minutes instead of creating a second one).
+  pendingCheckoutSessionId String?
+  pendingCheckoutCreatedAt DateTime?
+  /// null = complimentary forever (when status = COMPLIMENTARY).
+  complimentaryUntil       DateTime?
+  complimentaryNote        String?
+  stripeSyncedAt           DateTime?
+  version                  Int       @default(1)
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  @@unique([shopId, id])
+  // Daily job (trial reminders, ended emails, reconciliation): listed by the SECURITY DEFINER app_billing_due_shops():
+  //   WHERE "status" = 'TRIALING' AND "trialEndsAt" < $1
+  @@index([status, trialEndsAt])
+  @@map("shop_billing")
+}
+
+/// Stripe webhook idempotency (B5.3). Platform table like `provider_webhook_events`: the app role only SELECTs (own
+/// shop's rows through RLS); writes go through SECURITY DEFINER functions, because the event is recorded before the
+/// shop is known. `shopId` is for support lookups only (no FK: a deleted shop must not block the purge).
+model BillingWebhookEvent {
+  id          String    @id @default(cuid())
+  eventId     String    @unique
+  type        String
+  shopId      String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  // Purge after 30 days (daily job, app_purge_billing_webhook_events): WHERE "receivedAt" < $1
+  @@index([receivedAt])
+  @@map("billing_webhook_events")
+}
+
+/// Append-only SMS credit ledger (F31, B7): bundles bought and support adjustments. App role SELECT/INSERT only.
+model SmsCreditGrant {
+  id                      String   @id @default(cuid())
+  shopId                  String
+  shop                    Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  /// Signed, never 0 (support may remove credits; bundles are positive).
+  segments                Int
+  /// BUNDLE | SUPPORT (CHECK).
+  source                  String
+  /// One grant per bundle Checkout Session, so a repeated event can't credit twice.
+  stripeCheckoutSessionId String?  @unique
+  amountMinor             Int?
+  currency                String?
+  note                    String?
+  createdByUserId         String?
+  createdAt               DateTime @default(now())
+
+  // Billing page history: WHERE "shopId" = $1 ORDER BY "createdAt" DESC
+  @@index([shopId, createdAt(sort: Desc)])
+  @@map("sms_credit_grants")
+}
+
+/// Cached credit balance per shop (grants − credit use), kept by `grantSmsCredits` / `consumeSmsCredits` only.
+/// Lock order level 7 (after `sms_usage_months`). balance ≥ 0 (CHECK).
+model ShopSmsCredits {
+  shopId    String   @id
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  balance   Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("shop_sms_credits")
 }

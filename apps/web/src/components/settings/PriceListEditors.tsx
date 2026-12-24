@@ -57,6 +57,7 @@ import { CURRENCY_SYMBOL, priceModeLabel } from '@/lib/quote';
 import { useTaxRates } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { apiPath, qk3 } from '@/lib/sprint3-queries';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 1440, 2880, 4320];
 const durationLabel = (m: number) => (m >= 1440 ? `${m / 1440} day${m > 1440 ? 's' : ''}` : m >= 60 ? `${m / 60} h` : `${m} min`);
@@ -351,7 +352,7 @@ function ServiceForm({
                     <SegmentedControlItem value="INCLUDED" label={PART_CHARGE_MODE_LABELS.INCLUDED} />
                     <SegmentedControlItem value="SEPARATE" label={PART_CHARGE_MODE_LABELS.SEPARATE} />
                   </SegmentedControl>
-                  <Button
+                  <WriteButton
                     label={`Remove ${p.name}`}
                     isIconOnly
                     variant="ghost"
@@ -379,7 +380,7 @@ function ServiceForm({
           <TextArea label="Internal notes" isOptional rows={3} maxLength={500} value={notes} onChange={setNotes} />
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="secondary" onClick={onClose} />
-            <Button label="Save service" variant="primary" type="submit" isLoading={save.isPending} />
+            <WriteButton label="Save service" variant="primary" type="submit" isLoading={save.isPending} />
           </HStack>
         </VStack>
       </form>
@@ -504,7 +505,7 @@ function PartForm({ part, onClose }: { part: Product | null; onClose: () => void
           <Text type="supporting" color="secondary">Stock tracking arrives with Inventory.</Text>
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="secondary" onClick={onClose} />
-            <Button label="Save part" variant="primary" type="submit" isLoading={save.isPending} />
+            <WriteButton label="Save part" variant="primary" type="submit" isLoading={save.isPending} />
           </HStack>
         </VStack>
       </form>

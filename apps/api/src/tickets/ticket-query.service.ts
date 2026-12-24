@@ -34,7 +34,9 @@ import { localRange } from '../common/time';
 import { messageDtos } from '../notifications/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { dashboardSales } from '../registers/dashboard-sales';
+import { DashboardS6Service } from '../dashboard-s6/dashboard-s6.service';
 import { loadShopInfo, type ShopInfo, statusMap, statusRefOf, ticketLink, ticketListItems, userRefs } from '../repair/read';
+import { hasAnyRows } from '../common/has-any';
 
 interface KeyRow {
   id: string;
@@ -45,6 +47,7 @@ interface KeyRow {
   createdAt: Date;
   updatedAt: Date;
   closedFlag: boolean;
+  firstReadyAt: Date | null;
 }
 
 /** Same predicate as the counts query and contracts `ticketInView` (deactivated assignee counts as unassigned). */
@@ -59,6 +62,7 @@ export class TicketQueryService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(FileStorageService) private readonly storage: FileStorageService,
+    @Inject(DashboardS6Service) private readonly s6: DashboardS6Service,
   ) {}
 
   private db(actor: Actor) {
@@ -69,7 +73,9 @@ export class TicketQueryService {
     return this.db(actor).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const page = await this.listPage(tx, shop, actor, q, now, true);
-      return { ...page, serverNow: now.toISOString() };
+      // Sprint 6 (G17): any ticket in any view.
+      const hasAny = await hasAnyRows({ itemCount: page.total, cursor: q.cursor }, () => tx.ticket.findFirst({ select: { id: true } }));
+      return { ...page, serverNow: now.toISOString(), hasAny };
     });
   }
 
@@ -201,6 +207,20 @@ export class TicketQueryService {
         keyOf = (r) => [r.number];
         break;
       }
+      case 'ready_asc': {
+        // Sprint 6 (dashboard "Waiting for pickup" → View all): first ready oldest first, never-ready last
+        // (tickets_first_ready_idx serves the Ready view).
+        order = Prisma.sql`t."firstReadyAt" ASC NULLS LAST, t."id"`;
+        const c = decodeKeyset(q.cursor, ['date?', 'string']);
+        if (c) {
+          const [at, id] = c as [Date | null, string];
+          after = at
+            ? Prisma.sql`AND (t."firstReadyAt" > ${at} OR (t."firstReadyAt" = ${at} AND t."id" > ${id}) OR t."firstReadyAt" IS NULL)`
+            : Prisma.sql`AND t."firstReadyAt" IS NULL AND t."id" > ${id}`;
+        }
+        keyOf = (r) => [r.firstReadyAt?.toISOString() ?? null, r.id];
+        break;
+      }
       case 'open_first': {
         order = Prisma.sql`(t."statusCategory" = 'CLOSED'), t."createdAt" DESC, t."id" DESC`;
         const c = decodeKeyset(q.cursor, ['boolean', 'date', 'string']);
@@ -215,7 +235,7 @@ export class TicketQueryService {
 
     const rows = await tx.$queryRaw<KeyRow[]>`
       SELECT t."id", t."number", t."priority"::text AS "priority", t."dueAt", t."closedAt", t."createdAt", t."updatedAt",
-             (t."statusCategory" = 'CLOSED') AS "closedFlag"
+             (t."statusCategory" = 'CLOSED') AS "closedFlag", t."firstReadyAt"
       FROM "tickets" t ${join}
       WHERE ${filter} ${after}
       ORDER BY ${order}
@@ -273,7 +293,9 @@ export class TicketQueryService {
           : [];
       // Sprint 5 §10.1: the `sales` block (pos.sell; salesToday with reports.view).
       const sales = await dashboardSales(tx, actor, shop.timezone, now);
-      return { counts, myQueue: mine.items, myQueueTotal: counts.mine, unassigned, ...(sales ? { sales } : {}) };
+      // Sprint 6 (§P1): business tiles, waiting for pickup, getting started (apps/api/src/dashboard-s6).
+      const s6 = await this.s6.blocks(tx, actor, shop, now);
+      return { counts, myQueue: mine.items, myQueueTotal: counts.mine, unassigned, ...(sales ? { sales } : {}), ...s6 };
     });
   }
 

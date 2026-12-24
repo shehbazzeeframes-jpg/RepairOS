@@ -8,6 +8,7 @@ import {
   SPRINT3_ENFORCED_PERMISSIONS,
   SPRINT4_ENFORCED_PERMISSIONS,
   SPRINT5_ENFORCED_PERMISSIONS,
+  SPRINT6_ENFORCED_PERMISSIONS,
   canEditTimeEntry,
   canManageRole,
   hasPermission,
@@ -187,5 +188,16 @@ describe('canEditTimeEntry (D5)', () => {
   it('Front desk and Technicians edit nothing', () => {
     expect(canEditTimeEntry('FRONT_DESK', 'TECHNICIAN', false)).toBe(false);
     expect(canEditTimeEntry('TECHNICIAN', 'TECHNICIAN', true)).toBe(false);
+  });
+});
+
+describe('Sprint 6 enforced permissions', () => {
+  it('reports for Owner and Manager, billing for the Owner only; no grant changes', () => {
+    expect([...SPRINT6_ENFORCED_PERMISSIONS]).toEqual(['reports.view', 'reports.export', 'billing.manage']);
+    expect(SPRINT6_ENFORCED_PERMISSIONS.filter((p) => hasPermission('OWNER', p))).toEqual([...SPRINT6_ENFORCED_PERMISSIONS]);
+    expect(SPRINT6_ENFORCED_PERMISSIONS.filter((p) => hasPermission('MANAGER', p))).toEqual(['reports.view', 'reports.export']);
+    for (const r of ['FRONT_DESK', 'TECHNICIAN'] as const) {
+      for (const p of SPRINT6_ENFORCED_PERMISSIONS) expect(hasPermission(r, p), `${r} ${p}`).toBe(false);
+    }
   });
 });

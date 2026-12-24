@@ -10,6 +10,7 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { Card } from '@astryxdesign/core/Card';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { FileInput } from '@astryxdesign/core/FileInput';
@@ -187,7 +188,7 @@ function PrintingForm({ s, terms }: { s: PrintSettings; terms: TermsVersion | nu
             {!isReadOnly ? (
               <HStack gap={2}>
                 <FileInput label="Replace logo" mode="input" accept="image/png,image/jpeg,image/webp" value={null} onChange={(f) => chooseLogo(Array.isArray(f) ? (f[0] ?? null) : f)} />
-                <Button label="Remove" variant="ghost" isLoading={removeLogo.isPending} onClick={() => removeLogo.mutate()} />
+                <WriteButton label="Remove" variant="ghost" isLoading={removeLogo.isPending} onClick={() => removeLogo.mutate()} />
               </HStack>
             ) : null}
           </HStack>
@@ -293,7 +294,7 @@ function PrintingForm({ s, terms }: { s: PrintSettings; terms: TermsVersion | nu
               <Button label="Preview receipt" variant="secondary" isDisabled={isReadOnly} onClick={() => openPrint(printViewHref('sample', 'intake_receipt', { sample: 1 }))} />
               <Button label="Preview label" variant="secondary" isDisabled={isReadOnly} onClick={() => openPrint(printViewHref('sample', 'device_label', { sample: 1 }))} />
             </HStack>
-            {!isReadOnly ? <Button label="Save changes" variant="primary" type="submit" isLoading={save.isPending} /> : null}
+            {!isReadOnly ? <WriteButton label="Save changes" variant="primary" type="submit" isLoading={save.isPending} /> : null}
           </HStack>
         </VStack>
       </Card>

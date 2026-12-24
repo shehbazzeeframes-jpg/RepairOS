@@ -1,5 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { BillingAccessService } from './billing/billing-access.service';
+import { ReadOnlyGuard } from './billing/read-only.guard';
 import { LoggerModule } from 'nestjs-pino';
 import type { Logger as PinoLogger } from 'pino';
 import { AuditController } from './audit/audit.controller';
@@ -59,8 +61,12 @@ import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 import { PURCHASING_CONTROLLERS, PURCHASING_PROVIDERS } from './purchasing/purchasing.module';
 import { INVENTORY_CONTROLLERS, INVENTORY_PROVIDERS } from './inventory/inventory.module';
 import { REGISTERS_CONTROLLERS, REGISTERS_PROVIDERS } from './registers/registers.module';
+import { DASHBOARD_S6_CONTROLLERS, DASHBOARD_S6_PROVIDERS } from './dashboard-s6/dashboard-s6.module';
 import { SALES_CONTROLLERS, SALES_PROVIDERS } from './sales/sales.module';
 import { SALES_PRINT_CONTROLLERS, SALES_PRINT_PROVIDERS } from './sales-print/sales-print.module';
+import { REPORTS_CONTROLLERS, REPORTS_PROVIDERS } from './reports/reports.module';
+import { BILLING_CONTROLLERS, billingProviders } from './billing/billing.module';
+import type { StripeClient } from './billing/stripe.provider';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
@@ -100,10 +106,16 @@ export const CONTROLLERS = [
   ...INVENTORY_CONTROLLERS,
   // Sprint 5: sales settings, registers, register sessions
   ...REGISTERS_CONTROLLERS,
+  // Sprint 6: dashboard Getting started dismiss
+  ...DASHBOARD_S6_CONTROLLERS,
   // Sprint 5: checkout, payments, invoices, refunds, warranty
   ...SALES_CONTROLLERS,
   // Sprint 5: printing and receipt emails
   ...SALES_PRINT_CONTROLLERS,
+  // Sprint 6: reports
+  ...REPORTS_CONTROLLERS,
+  // Sprint 6: billing (Stripe / fake / none) and the Stripe webhook
+  ...BILLING_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -111,6 +123,8 @@ export interface AppModuleOverrides {
   publicTicketPort?: PublicTicketPort;
   /** Mocked fetch for the Twilio adapters (tests never call providers). */
   messagingFetch?: typeof fetch;
+  /** Mocked Stripe client for BILLING_PROVIDER=stripe (tests never call Stripe). */
+  billingStripeClient?: StripeClient;
 }
 
 @Module({})
@@ -172,14 +186,21 @@ export class AppModule {
         ...INVENTORY_PROVIDERS,
         // Sprint 5: sales settings, registers, register sessions
         ...REGISTERS_PROVIDERS,
+        // Sprint 6: dashboard business / waiting for pickup / getting started
+        ...DASHBOARD_S6_PROVIDERS,
         ...SALES_PROVIDERS,
         // Sprint 5: printing and receipt emails
         ...SALES_PRINT_PROVIDERS,
-        // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
+        ...REPORTS_PROVIDERS,
+        // Sprint 6: billing access state (F20).
+        BillingAccessService,
+        ...billingProviders({ stripeClient: overrides.billingStripeClient }),
+        // Order matters: AuthGuard populates req.auth, PermissionGuard reads it, ReadOnlyGuard needs the active shop.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },
+        { provide: APP_GUARD, useClass: ReadOnlyGuard },
       ],
-      exports: [CONFIG, PrismaService, AUTH],
+      exports: [CONFIG, PrismaService, AUTH, BillingAccessService],
     };
   }
 }

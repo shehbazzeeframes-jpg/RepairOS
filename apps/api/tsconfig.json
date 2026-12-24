@@ -7,5 +7,5 @@
     "emitDecoratorMetadata": false,
     "noEmit": true
   },
-  "include": ["src", "test", "vitest.config.ts", "tsup.config.ts"]
+  "include": ["src", "test", "scripts", "vitest.config.ts", "tsup.config.ts"]
 }

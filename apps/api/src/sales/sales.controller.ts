@@ -35,6 +35,7 @@ import { CheckoutService } from './checkout.service';
 import { InvoicesService } from './invoices.service';
 import { PaymentsService } from './payments.service';
 import { WarrantyService } from './warranty.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 const KEY = 'idempotency-key';
 
@@ -45,6 +46,7 @@ export class SalesController {
   @RequirePermission('pos.sell')
   @Post('preview')
   @HttpCode(200)
+  @AllowedWhenReadOnly('read')
   preview(@CurrentActor() actor: Actor, @ZodBody(SalesPreviewInput) input: SalesPreviewInput): Promise<SalesPreviewResponse> {
     return this.checkout.preview(actor, input);
   }

@@ -25,7 +25,7 @@ test('lists staff with roles, statuses, last clock-in and the seat meter', async
   });
   await page.goto('/settings/staff');
   await expect(page.getByRole('heading', { level: 1, name: 'Staff' })).toBeVisible();
-  await expect(page.getByText('4 of 5 users')).toBeVisible();
+  await expect(page.getByText('4 of 5 used')).toBeVisible();
   await expect(
     page.getByText('Active users and pending invites count toward your plan.'),
   ).toBeVisible();
@@ -102,7 +102,7 @@ test('at the seat limit the invite button is disabled with the billing message',
     handlers: { 'GET /api/staff': (route) => route.fulfill({ json: staffList(ROWS, 5) }) },
   });
   await page.goto('/settings/staff');
-  await expect(page.getByText('5 of 5 users')).toBeVisible();
+  await expect(page.getByText('5 of 5 used')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite staff' })).toHaveAttribute(
     'aria-disabled',
     'true',
@@ -110,7 +110,7 @@ test('at the seat limit the invite button is disabled with the billing message',
   await expect(
     page
       .locator('.astryx-banner-description')
-      .getByText('Your plan includes 5 users. Extra users are $5/month; billing arrives later.'),
+      .getByText('Your plan includes 5 users. Add users in Settings → Billing.'),
   ).toBeVisible();
 });
 

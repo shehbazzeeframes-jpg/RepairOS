@@ -12,7 +12,7 @@ import { pinoHttp } from 'pino-http';
 import { AppModule, type AppModuleOverrides } from './app.module';
 import { AUTH, type Auth } from './auth/auth';
 import { authRateLimits, invitePreviewRateLimit } from './auth/rate-limit';
-import { ApiErrorFilter, toApiError } from './common/api-error.filter';
+import { ApiErrorFilter, sendApiError, toApiError } from './common/api-error.filter';
 import { jsonBody } from './common/json-body';
 import { RateLimitStore } from './common/rate-limit-store';
 import { serializeReq, serializeRes } from './common/log-redact';
@@ -44,12 +44,22 @@ export function createLogger(config: AppConfig, destination?: DestinationStream)
  * Middleware order: pino-http → helmet → CORS → auth rate limits → Better Auth
  * → JSON body parser → Nest routes → error handler.
  */
-export async function createApp(config: AppConfig, options: CreateAppOptions = {}): Promise<NestExpressApplication> {
+export async function createApp(input: AppConfig, options: CreateAppOptions = {}): Promise<NestExpressApplication> {
+  // Review fix 1: the notification engine's provider always follows config.billing.provider (one source of truth,
+  // even when a caller or test overrides only `billing`).
+  const config: AppConfig = { ...input, notify: { ...input.notify, billingProvider: input.billing.provider } };
   const logger = createLogger(config, options.logDestination);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, logger, options.overrides), {
-    bodyParser: false, // Better Auth reads the raw request; JSON parsing is added after it.
-    bufferLogs: true,
-  });
+  for (const warning of config.billing.warnings) logger.warn(`[config] ${warning}`);
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule.forRoot(config, logger, options.overrides),
+    {
+      bodyParser: false, // Better Auth reads the raw request; JSON parsing is added after it.
+      bufferLogs: true,
+      // A failed start (e.g. a Stripe price lookup key missing, F24) rejects instead of exiting the process: main.ts
+      // logs and exits, the serverless entry retries on the next invocation.
+      abortOnError: false,
+    },
+  );
   app.useLogger(app.get(Logger));
   app.flushLogs();
 
@@ -77,7 +87,7 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
     origin: config.appUrl,
     credentials: true,
     allowedHeaders: ['Content-Type', 'Accept', 'Authorization', 'X-Request-Id', SHOP_ID_HEADER, IDEMPOTENCY_KEY_HEADER],
-    exposedHeaders: [SHOP_ID_HEADER, 'X-Request-Id', 'Content-Disposition'],
+    exposedHeaders: [SHOP_ID_HEADER, 'X-Request-Id', 'Content-Disposition', 'Retry-After'],
   });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new ApiErrorFilter());
@@ -98,6 +108,8 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
     next();
   });
   app.use('/api/webhooks', express.raw({ type: () => true, limit: '256kb' }));
+  // Sprint 6 (B5.1): the Stripe webhook (signature over the exact bytes).
+  app.use('/api/billing/webhooks', express.raw({ type: () => true, limit: '256kb' }));
   app.use('/api/public', express.urlencoded({ extended: false, limit: '16kb' }));
 
   app.use(jsonBody('1mb'));
@@ -121,8 +133,7 @@ export async function createApp(config: AppConfig, options: CreateAppOptions = {
   // Errors raised outside Nest's router (e.g. body-parser) still get the ApiError shape.
   server.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
-    const body = toApiError(err);
-    res.status(body.statusCode).json(body);
+    sendApiError(res, toApiError(err));
   });
 
   return app;

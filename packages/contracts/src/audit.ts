@@ -192,7 +192,39 @@ export const SPRINT5_AUDIT_ACTIONS = [
   'ticket.collected_unpaid',
 ] as const;
 
-/** Every audit action (Sprint 1, 2, 3, 4, then 5). */
+/**
+ * Sprint 6 (story contract summary; payloads hold ids, statuses, amounts and counts, never card or Stripe secret data):
+ * - `billing.checkout_started` `{ interval }`; `billing.subscribed` `{ interval, priceRegion }`;
+ *   `billing.status_changed` `{ from, to }` (actor system, only on change); `billing.plan_changed` `{ from, to }`;
+ *   `billing.seats_changed` `{ from, to }`; `billing.cancel_scheduled` / `billing.resumed` `{}`;
+ *   `billing.sms_bundle_purchased` `{ segments, amountMinor, currency }`; support CLI (actor system + `note`):
+ *   `billing.complimentary_set` `{ until }`, `billing.trial_extended` `{ from, to, days }`,
+ *   `billing.sms_credits_adjusted` `{ delta, balance }`, `billing.fake_ids_cleared` `{ status, … }` (staging switched from
+ *   the fake provider to Stripe: `billing:clear-fake`).
+ * - `report.exported` (Shop) `{ report, from, to, rowCount }` (no filter text).
+ * - `shop.tax_reviewed` (Shop) `{}`: "These are right" on the Tax page (G16).
+ * - `shop.getting_started_dismissed` / `shop.getting_started_restored` (Shop) `{}` (F36, undo).
+ */
+export const SPRINT6_AUDIT_ACTIONS = [
+  'billing.checkout_started',
+  'billing.subscribed',
+  'billing.status_changed',
+  'billing.plan_changed',
+  'billing.seats_changed',
+  'billing.cancel_scheduled',
+  'billing.resumed',
+  'billing.sms_bundle_purchased',
+  'billing.complimentary_set',
+  'billing.trial_extended',
+  'billing.sms_credits_adjusted',
+  'billing.fake_ids_cleared',
+  'report.exported',
+  'shop.tax_reviewed',
+  'shop.getting_started_dismissed',
+  'shop.getting_started_restored',
+] as const;
+
+/** Every audit action (Sprint 1, 2, 3, 4, 5, then 6). */
 export const AUDIT_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
   ...SPRINT2_AUDIT_ACTIONS,
@@ -200,6 +232,7 @@ export const AUDIT_ACTIONS = [
   ...SPRINT4_AUDIT_ACTIONS,
   ...SPRINT4_SYSTEM_AUDIT_ACTIONS,
   ...SPRINT5_AUDIT_ACTIONS,
+  ...SPRINT6_AUDIT_ACTIONS,
 ] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
@@ -232,6 +265,8 @@ export const AuditEntityType = z.enum([
   'Payment',
   'Register',
   'RegisterSession',
+  // Sprint 6
+  'ShopBilling',
 ]);
 export type AuditEntityType = z.infer<typeof AuditEntityType>;
 
@@ -251,6 +286,9 @@ export const AuditActionGroup = z.enum([
   'inventory',
   // Sprint 5
   'sales',
+  // Sprint 6
+  'billing',
+  'reports',
 ]);
 export type AuditActionGroup = z.infer<typeof AuditActionGroup>;
 
@@ -267,6 +305,8 @@ export const AUDIT_ACTION_GROUP_LABELS: Record<AuditActionGroup, string> = {
   notifications: 'Notifications',
   inventory: 'Inventory & purchasing',
   sales: 'Sales & payments',
+  billing: 'Billing',
+  reports: 'Reports',
 };
 
 export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: AuditActionGroup; entityType: AuditEntityType }> = {
@@ -363,6 +403,22 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'deposit.refunded': { label: 'Refunded deposit', group: 'sales', entityType: 'Refund' },
   'refund.issued': { label: 'Issued refund', group: 'sales', entityType: 'Refund' },
   'ticket.collected_unpaid': { label: 'Collected with a balance due', group: 'sales', entityType: 'Ticket' },
+  'billing.checkout_started': { label: 'Started checkout', group: 'billing', entityType: 'ShopBilling' },
+  'billing.subscribed': { label: 'Subscribed', group: 'billing', entityType: 'ShopBilling' },
+  'billing.status_changed': { label: 'Subscription status changed', group: 'billing', entityType: 'ShopBilling' },
+  'billing.plan_changed': { label: 'Changed billing interval', group: 'billing', entityType: 'ShopBilling' },
+  'billing.seats_changed': { label: 'Changed extra users', group: 'billing', entityType: 'ShopBilling' },
+  'billing.cancel_scheduled': { label: 'Scheduled cancellation', group: 'billing', entityType: 'ShopBilling' },
+  'billing.resumed': { label: 'Resumed subscription', group: 'billing', entityType: 'ShopBilling' },
+  'billing.sms_bundle_purchased': { label: 'Bought an SMS bundle', group: 'billing', entityType: 'ShopBilling' },
+  'billing.complimentary_set': { label: 'Set a complimentary period', group: 'billing', entityType: 'ShopBilling' },
+  'billing.trial_extended': { label: 'Extended the trial', group: 'billing', entityType: 'ShopBilling' },
+  'billing.sms_credits_adjusted': { label: 'Adjusted SMS credits', group: 'billing', entityType: 'ShopBilling' },
+  'billing.fake_ids_cleared': { label: 'Cleared test billing data', group: 'billing', entityType: 'ShopBilling' },
+  'report.exported': { label: 'Exported a report', group: 'reports', entityType: 'Shop' },
+  'shop.tax_reviewed': { label: 'Confirmed tax rates', group: 'tax', entityType: 'Shop' },
+  'shop.getting_started_dismissed': { label: 'Hid Getting started', group: 'shop_settings', entityType: 'Shop' },
+  'shop.getting_started_restored': { label: 'Showed Getting started again', group: 'shop_settings', entityType: 'Shop' },
 };
 
 export function auditActionsInGroup(group: AuditActionGroup): AuditAction[] {
@@ -425,6 +481,8 @@ export const AuditEventListResponse = z.object({
   items: z.array(AuditEventSummary),
   /** null = end of list */
   nextCursor: z.string().nullable(),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type AuditEventListResponse = z.infer<typeof AuditEventListResponse>;
 

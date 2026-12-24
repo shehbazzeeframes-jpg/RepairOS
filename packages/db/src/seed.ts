@@ -22,6 +22,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { type CountryCode, type Prisma, PrismaClient, type Role } from '@prisma/client';
 import { hashPassword } from 'better-auth/crypto';
 import { DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS } from '@repairos/contracts';
+import { backfillFirstReady, ensureBillingDefaults } from './billing';
 import { resolveSeedMode } from './seed-guard';
 import { seedPricing } from './seed-pricing';
 import { seedPurchasing } from './seed-purchasing';
@@ -366,6 +367,14 @@ async function main() {
       await seedPurchasing(prisma, { id: s.id, country: s.country, ownerId: owner.id, receiverId });
       const d = MARKET_DEFAULTS[s.country];
       await seedSales(prisma, { id: s.id, country: s.country, currency: d.currency, pricesIncludeTax: d.pricesIncludeTax, ownerId: owner.id, cashierId: receiverId });
+      // Sprint 6: demo shops are COMPLIMENTARY (never read-only, no billing banner); first-Ready times from history.
+      await ensureBillingDefaults(prisma, s.id);
+      await prisma.shopBilling.update({
+        where: { shopId: s.id },
+        data: { status: 'COMPLIMENTARY', complimentaryUntil: null, complimentaryNote: 'Demo shop (seed)' },
+      });
+      const ready = await backfillFirstReady(prisma, s.id);
+      console.log(`[seed]   billing COMPLIMENTARY; first-Ready backfilled on ${ready} tickets`);
     }
     if (staging) {
       // Defence in depth: the outbox trigger already skips writes without a shop context (B33), so this normally

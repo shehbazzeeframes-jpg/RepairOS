@@ -136,6 +136,8 @@ export const TimesheetResponse = z.object({
   staff: z.array(TimesheetStaff),
   /** Entries in range (ignoring the needsReview filter) with flaggedLong || stillOpen. */
   needsReviewCount: z.number().int().min(0),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type TimesheetResponse = z.infer<typeof TimesheetResponse>;
 
@@ -158,7 +160,8 @@ export const TIMESHEET_CSV_COLUMNS = [
 /** Escapes one CSV cell: neutralises formula injection (= + - @, tab, CR) and quotes when needed. */
 export function csvCell(value: string | number | null | undefined): string {
   let s = value === null || value === undefined ? '' : String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // Sprint 6 F17: also when spaces come before the trigger (" =HYPERLINK(...)"), which some spreadsheets still evaluate.
+  if (typeof value === 'string' && /^[ ]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

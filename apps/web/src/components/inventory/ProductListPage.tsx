@@ -55,6 +55,8 @@ import { useUrlSearch } from '@/lib/use-url-search';
 import { TaxModeNoticeBanner } from '@/components/TaxModeNoticeBanner';
 import { InventoryFrame } from './InventoryFrame';
 import { ProductDialogs, type ProductDialog } from './ProductDialogs';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 export interface ProductFilters {
   q: string;
@@ -117,6 +119,7 @@ const hasFilters = (f: ProductFilters) => !!(f.q || f.stock || f.categoryId || f
 
 export function ProductListPage() {
   const { shop } = useSession();
+  const w = useCanWrite();
   const can = useCan();
   const router = useRouter();
   const pathname = usePathname();
@@ -198,13 +201,13 @@ export function ProductListPage() {
   const rowMenu = (p: InventoryProductRow): DropdownMenuOption[] => {
     const items: DropdownMenuOption[] = [];
     if (can('inventory.adjust')) {
-      items.push({ label: 'Adjust stock…', onClick: () => setDialog({ kind: 'adjust', product: p }) });
-      items.push({ label: 'Receive stock…', onClick: () => setDialog({ kind: 'receive', product: p }) });
+      items.push(gateWriteItem(w, { label: 'Adjust stock…', onClick: () => setDialog({ kind: 'adjust', product: p }) }));
+      items.push(gateWriteItem(w, { label: 'Receive stock…', onClick: () => setDialog({ kind: 'receive', product: p }) }));
     }
     items.push({ label: 'Print labels…', onClick: () => setDialog({ kind: 'labels', items: [{ product: p, quantity: Math.max(1, p.stock.onHand ?? 1) }] }) });
     if (can('inventory.manage')) {
-      items.push({ label: 'Edit…', onClick: () => setDialog({ kind: 'edit', productId: p.id }) });
-      items.push(p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) });
+      items.push(gateWriteItem(w, { label: 'Edit…', onClick: () => setDialog({ kind: 'edit', productId: p.id }) }));
+      items.push(gateWriteItem(w, p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) }));
     }
     if (can('purchasing.manage') && !p.archivedAt) items.push({ label: 'Create purchase order', onClick: () => router.push(`/inventory/purchase-orders/new?product=${p.id}${p.preferredSupplier ? `&supplier=${p.preferredSupplier.id}` : ''}`) });
     return items;
@@ -315,7 +318,7 @@ export function ProductListPage() {
     <HStack gap={2} wrap="wrap">
       {can('inventory.manage') ? (
         <>
-          <Button label="Import" icon={<Icon icon={DocumentArrowUpIcon} />} onClick={() => setDialog({ kind: 'import' })} />
+          <WriteButton label="Import" icon={<Icon icon={DocumentArrowUpIcon} />} onClick={() => setDialog({ kind: 'import' })} />
           <Button
             label="Export"
             icon={<Icon icon={ArrowDownTrayIcon} />}
@@ -325,7 +328,7 @@ export function ProductListPage() {
       ) : null}
       <MoreMenu label="More inventory actions" alignment="end" variant="secondary" items={more} />
       {can('inventory.manage') ? (
-        <Button label="New product" variant="primary" icon={<Icon icon={PlusIcon} />} onClick={() => setDialog({ kind: 'new' })} />
+        <WriteButton label="New product" variant="primary" icon={<Icon icon={PlusIcon} />} onClick={() => setDialog({ kind: 'new' })} />
       ) : null}
     </HStack>
   );
@@ -350,7 +353,7 @@ export function ProductListPage() {
           }}
           endContent={
             <HStack gap={3} vAlign="center">
-              {can('inventory.adjust') ? <Button label="Start a stock take" size="sm" href="/inventory/stock-take?new=1" /> : null}
+              {can('inventory.adjust') ? <WriteButton label="Start a stock take" size="sm" href="/inventory/stock-take?new=1" /> : null}
               <Link href="/inventory/products?stock=untracked">Show them</Link>
             </HStack>
           }
@@ -376,9 +379,9 @@ export function ProductListPage() {
           startContent={
             <HStack gap={2} wrap="wrap">
               <Button label="Print labels" size="sm" onClick={() => setDialog({ kind: 'labels', items: selected.map((p) => ({ product: p, quantity: Math.max(1, p.stock.onHand ?? 1) })) })} />
-              {can('inventory.adjust') ? <Button label="Count selected" size="sm" href={`/inventory/stock-take?new=1&products=${selected.map((p) => p.id).join(',')}`} /> : null}
-              {can('purchasing.manage') ? <Button label="Create purchase orders" size="sm" onClick={() => setDialog({ kind: 'from-low-stock', productIds: selected.map((p) => p.id) })} /> : null}
-              {can('inventory.manage') ? <Button label="Archive" size="sm" onClick={() => setDialog({ kind: 'archive', products: selected })} /> : null}
+              {can('inventory.adjust') ? <WriteButton label="Count selected" size="sm" href={`/inventory/stock-take?new=1&products=${selected.map((p) => p.id).join(',')}`} /> : null}
+              {can('purchasing.manage') ? <WriteButton label="Create purchase orders" size="sm" onClick={() => setDialog({ kind: 'from-low-stock', productIds: selected.map((p) => p.id) })} /> : null}
+              {can('inventory.manage') ? <WriteButton label="Archive" size="sm" onClick={() => setDialog({ kind: 'archive', products: selected })} /> : null}
             </HStack>
           }
         />
@@ -442,7 +445,7 @@ export function ProductListPage() {
           />
           <Switch label="Show archived" value={filters.archived} onChange={(archived) => update({ archived })} />
           {isLow && can('purchasing.manage') ? (
-            <Button label="Create purchase orders" variant="primary" size="sm" onClick={() => setDialog({ kind: 'from-low-stock' })} />
+            <WriteButton label="Create purchase orders" variant="primary" size="sm" onClick={() => setDialog({ kind: 'from-low-stock' })} />
           ) : null}
           {filtered ? <Button label="Clear filters" variant="ghost" size="sm" onClick={clear} /> : null}
         </HStack>
@@ -452,7 +455,8 @@ export function ProductListPage() {
         <RowsSkeleton rows={8} label="Loading products" />
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
-      ) : rows.length === 0 && !filtered ? (
+      ) : rows.length === 0 && (!filtered || list.data?.hasAny === false) ? (
+        // ES1.2 / G17: first use when nothing exists (hasAny from the API), never because of a filter.
         <EmptyState
           headingLevel={2}
           icon={<Icon icon={CubeIcon} size="lg" color="secondary" />}
@@ -465,8 +469,8 @@ export function ProductListPage() {
           actions={
             can('inventory.manage') ? (
               <HStack gap={2}>
-                <Button label="New product" variant="primary" onClick={() => setDialog({ kind: 'new' })} />
-                <Button label="Import from CSV" onClick={() => setDialog({ kind: 'import' })} />
+                <WriteButton label="New product" variant="primary" onClick={() => setDialog({ kind: 'new' })} />
+                <WriteButton label="Import from CSV" onClick={() => setDialog({ kind: 'import' })} />
               </HStack>
             ) : undefined
           }
@@ -495,7 +499,7 @@ export function ProductListPage() {
                     isCompact
                     title={`No product with barcode or SKU ${filters.q}`}
                     actions={
-                      can('inventory.manage') ? <Button label="Create product" onClick={() => setDialog({ kind: 'new', barcode: filters.q })} /> : undefined
+                      can('inventory.manage') ? <WriteButton label="Create product" onClick={() => setDialog({ kind: 'new', barcode: filters.q })} /> : undefined
                     }
                   />
                 ) : (

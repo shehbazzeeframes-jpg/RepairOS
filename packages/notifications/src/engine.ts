@@ -3,7 +3,7 @@ import {
   blockedReasonText,
   type ChannelExclusionReason,
   type ChannelPick,
-  chargeSmsSegments,
+  chargeSmsWithCredits,
   FAILED_MESSAGE_STATUSES,
   HELP_REPLY_TEMPLATE,
   MAX_AUTO_MESSAGES_PER_SHOP_PER_HOUR,
@@ -27,8 +27,24 @@ import {
   type UsableChannel,
 } from '@repairos/contracts';
 import { escapeHtml } from '@repairos/email';
-import { afterCommit, type PrismaClient, Prisma, type ScopedTx, tenantDb } from '@repairos/db';
-import { MessagingSendError, toGsmFriendly, type InboundMessageEvent, type MessagingProvider, type StatusUpdateEvent, type WhatsAppTemplateRef } from '@repairos/messaging';
+import {
+  afterCommit,
+  consumeSmsCredits,
+  lockSmsCredits,
+  type PrismaClient,
+  Prisma,
+  returnSmsCredits,
+  type ScopedTx,
+  tenantDb,
+} from '@repairos/db';
+import {
+  MessagingSendError,
+  toGsmFriendly,
+  type InboundMessageEvent,
+  type MessagingProvider,
+  type StatusUpdateEvent,
+  type WhatsAppTemplateRef,
+} from '@repairos/messaging';
 import type { NotifyConfig } from './config';
 import {
   channelContext,
@@ -363,6 +379,13 @@ export class NotificationEngine {
       return 'done' as const;
     };
     if (!customer || customer.erased) return skip('CUSTOMER_ERASED');
+    // Sprint 6 (B6.5): a read-only shop sends no customer messages; planned and scheduled ones are not sent either.
+    if (
+      shop.accessMode === 'READ_ONLY' &&
+      m.trigger !== 'KEYWORD_REPLY' &&
+      !isReceiptTrigger(m.trigger)
+    )
+      return skip('SHOP_READ_ONLY');
 
     if (m.trigger === 'STATUS' && ticket) {
       const status = m.statusId ? await tx.ticketStatus.findFirst({ where: { id: m.statusId }, select: { category: true } }) : null;
@@ -462,29 +485,72 @@ export class NotificationEngine {
 
   // ======================================================================================== quota
 
-  /** Charges SMS segments under the month's row lock (level 10): parallel workers can't overspend (§6.12). */
-  async chargeSms(tx: ScopedTx, shop: ShopCtx, m: Pick<MessageRow, 'id' | 'trigger'>, segments: number, now: Date) {
+  /**
+   * Charges SMS segments under the month's row lock (level 10): parallel workers can't overspend (§6.12). Sprint 6
+   * (F31): what the monthly allowance doesn't cover is taken from SMS bundle credits (`shop_sms_credits`, locked after
+   * the usage month, README lock level 11) before the manual-only overflow; read-only shops (allowance 0) never spend
+   * credits. Credits taken are recorded on the message (`creditCharged`) and the month (`creditSegments`), so a failed
+   * send gives back exactly those (`refundSms`).
+   */
+  async chargeSms(
+    tx: ScopedTx,
+    shop: ShopCtx,
+    m: Pick<MessageRow, 'id' | 'trigger'>,
+    segments: number,
+    now: Date,
+  ) {
     const month = usageMonth(now, shop.timezone);
     await tx.$executeRaw`
       INSERT INTO "sms_usage_months" ("id", "shopId", "month", "updatedAt") VALUES (${`smu_${shop.id}_${month}`}, ${shop.id}, ${month}, now() AT TIME ZONE 'UTC')
       ON CONFLICT ("shopId", "month") DO NOTHING`;
     const [row] = await tx.$queryRaw<{ segments: number; overflowSegments: number }[]>`
       SELECT "segments", "overflowSegments" FROM "sms_usage_months" WHERE "shopId" = ${shop.id} AND "month" = ${month} FOR UPDATE`;
-    const charge = chargeSmsSegments(
-      { used: row?.segments ?? 0, overflowUsed: row?.overflowSegments ?? 0, allowance: shop.smsAllowance, overflowAllowance: shop.settings.smsOverflowAllowance },
+    const used = row?.segments ?? 0;
+    const trigger = (m.trigger ?? 'MANUAL') as MessageTrigger;
+    // Lock the credits row only when the allowance can't cover this message (most sends never touch it).
+    const needsCredits =
+      shop.accessMode === 'FULL' &&
+      trigger !== 'KEYWORD_REPLY' &&
+      segments > Math.max(0, shop.smsAllowance - used);
+    const credits = needsCredits ? await lockSmsCredits(tx, shop.id) : 0;
+    const charge = chargeSmsWithCredits(
+      {
+        used,
+        overflowUsed: row?.overflowSegments ?? 0,
+        allowance: shop.smsAllowance,
+        overflowAllowance: shop.settings.smsOverflowAllowance,
+        credits,
+      },
       segments,
-      (m.trigger ?? 'MANUAL') as MessageTrigger,
+      trigger,
     );
     if (!charge.ok) return charge;
-    if (charge.fromAllowance || charge.fromOverflow) {
+    const fromCredits =
+      charge.fromCredits > 0 ? await consumeSmsCredits(tx, shop.id, charge.fromCredits) : 0;
+    if (charge.fromAllowance || charge.fromOverflow || fromCredits) {
       await tx.$executeRaw`
         UPDATE "sms_usage_months" SET "segments" = "segments" + ${charge.fromAllowance}, "overflowSegments" = "overflowSegments" + ${charge.fromOverflow},
-               "updatedAt" = now() AT TIME ZONE 'UTC'
+               "creditSegments" = "creditSegments" + ${fromCredits}, "updatedAt" = now() AT TIME ZONE 'UTC'
         WHERE "shopId" = ${shop.id} AND "month" = ${month}`;
-      await tx.message.update({ where: { id: m.id }, data: { segmentsCharged: charge.fromAllowance, overflowCharged: charge.fromOverflow, usageMonth: month } });
-      await this.usageAlerts(tx, shop, month, (row?.segments ?? 0) + charge.fromAllowance, charge.fromOverflow > 0);
+      await tx.message.update({
+        where: { id: m.id },
+        data: {
+          segmentsCharged: charge.fromAllowance,
+          overflowCharged: charge.fromOverflow,
+          creditCharged: fromCredits,
+          usageMonth: month,
+        },
+      });
+      if (charge.fromAllowance || charge.fromOverflow)
+        await this.usageAlerts(
+          tx,
+          shop,
+          month,
+          used + charge.fromAllowance,
+          charge.fromOverflow > 0,
+        );
     }
-    return charge;
+    return { ...charge, fromCredits };
   }
 
   /**
@@ -524,12 +590,20 @@ export class NotificationEngine {
   }
 
   private async refundSms(tx: ScopedTx, m: MessageRow): Promise<void> {
-    if (!m.usageMonth || (m.segmentsCharged === 0 && m.overflowCharged === 0)) return;
+    const credit = m.creditCharged ?? 0;
+    if (!m.usageMonth || (m.segmentsCharged === 0 && m.overflowCharged === 0 && credit === 0))
+      return;
     await tx.$executeRaw`
       UPDATE "sms_usage_months" SET "segments" = GREATEST(0, "segments" - ${m.segmentsCharged}),
-             "overflowSegments" = GREATEST(0, "overflowSegments" - ${m.overflowCharged}), "updatedAt" = now() AT TIME ZONE 'UTC'
+             "overflowSegments" = GREATEST(0, "overflowSegments" - ${m.overflowCharged}),
+             "creditSegments" = GREATEST(0, "creditSegments" - ${credit}), "updatedAt" = now() AT TIME ZONE 'UTC'
       WHERE "shopId" = ${m.shopId} AND "month" = ${m.usageMonth}`;
-    await tx.message.update({ where: { id: m.id }, data: { segmentsCharged: 0, overflowCharged: 0 } });
+    // Lock order: the usage month (above) before the credits row (level 11).
+    if (credit > 0) await returnSmsCredits(tx, m.shopId, credit);
+    await tx.message.update({
+      where: { id: m.id },
+      data: { segmentsCharged: 0, overflowCharged: 0, creditCharged: 0 },
+    });
   }
 
   // ======================================================================================== sending
@@ -654,7 +728,10 @@ export class NotificationEngine {
       this.deps.logger?.info({ messageId: m.id, status: data.status, skipReason: data.skipReason ?? null }, 'message re-checked at send time: not sent');
       return true;
     };
-    const skip = (reason: MessageSkipReason) => finish({ status: 'SKIPPED', skipReason: reason, scheduledFor: null, nextAttemptAt: null });
+    const skip = (reason: MessageSkipReason) =>
+      finish({ status: 'SKIPPED', skipReason: reason, scheduledFor: null, nextAttemptAt: null });
+    // Sprint 6 (B6.5): queued customer messages of a read-only shop are not sent (credits and allowance given back).
+    if (shop.accessMode === 'READ_ONLY') return skip('SHOP_READ_ONLY');
     const customer = await loadCustomerCtx(tx, m.customerId);
     if (!customer || customer.erased) return skip('CUSTOMER_ERASED');
     const pick = await this.pick(tx, shop, customer, {

@@ -47,6 +47,7 @@ import { sessionStatusText } from '@/lib/sales-display';
 import { qk5, useRegisters, useSalesSettings } from '@/lib/sales-queries';
 import { useSession } from '@/lib/shop-context';
 import { formatShortDate, formatTime } from '@/lib/timezone';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const PREFIX = /^[A-Z0-9-]{0,6}$/;
 type Method = { id?: string; label: string; active: boolean; usedCount: number };
@@ -215,7 +216,7 @@ function Editor({ settings }: { settings: SalesSettings }) {
           {errors.methods ? <Text color="secondary">{errors.methods}</Text> : null}
           {!isReadOnly ? (
             <HStack>
-              <Button
+              <WriteButton
                 label="Add method"
                 variant="ghost"
                 isDisabled={methods.length >= MAX_OTHER_PAYMENT_METHODS}
@@ -289,7 +290,7 @@ function Editor({ settings }: { settings: SalesSettings }) {
 
       {isReadOnly ? null : (
         <HStack gap={2}>
-          <Button label={save.isPending ? 'Saving…' : 'Save changes'} variant="primary" isDisabled={!isDirty || hasErrors} isLoading={save.isPending} onClick={() => save.mutate()} />
+          <WriteButton label={save.isPending ? 'Saving…' : 'Save changes'} variant="primary" isDisabled={!isDirty || hasErrors} isLoading={save.isPending} onClick={() => save.mutate()} />
         </HStack>
       )}
     </VStack>
@@ -390,12 +391,12 @@ function RegistersSection() {
           adding ? (
             <HStack gap={2} vAlign="end">
               <TextInput label="Register name" hasAutoFocus value={name} onChange={setName} status={add.isError ? { type: 'error', message: errorMessage(add.error) } : undefined} />
-              <Button label="Add" variant="primary" isDisabled={!name.trim() || name.trim().length > 40} isLoading={add.isPending} onClick={() => add.mutate()} />
+              <WriteButton label="Add" variant="primary" isDisabled={!name.trim() || name.trim().length > 40} isLoading={add.isPending} onClick={() => add.mutate()} />
               <Button label="Cancel" variant="ghost" onClick={() => setAdding(false)} />
             </HStack>
           ) : (
             <HStack>
-              <Button
+              <WriteButton
                 label="Add register"
                 variant="ghost"
                 isDisabled={active.length >= MAX_ACTIVE_REGISTERS}
@@ -434,7 +435,7 @@ function RenameRegisterDialog({ register, onClose, onDone }: { register: Registe
         <TextInput label="Register name" hasAutoFocus value={name} onChange={setName} status={save.isError ? { type: 'error', message: errorMessage(save.error) } : undefined} />
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Save" variant="primary" isDisabled={!name.trim()} isLoading={save.isPending} onClick={() => save.mutate()} />
+          <WriteButton label="Save" variant="primary" isDisabled={!name.trim()} isLoading={save.isPending} onClick={() => save.mutate()} />
         </DialogFooter>
       </VStack>
     </Dialog>

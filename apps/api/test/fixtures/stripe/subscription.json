@@ -1,0 +1,67 @@
+{
+  "id": "sub_1QfixtureA",
+  "object": "subscription",
+  "application": null,
+  "billing_cycle_anchor": 1798156800,
+  "cancel_at": null,
+  "cancel_at_period_end": false,
+  "canceled_at": null,
+  "collection_method": "charge_automatically",
+  "created": 1796947200,
+  "currency": "usd",
+  "customer": "cus_Rfixture01",
+  "default_payment_method": "pm_1QfixturePM",
+  "items": {
+    "object": "list",
+    "data": [
+      {
+        "id": "si_fixturePlan",
+        "object": "subscription_item",
+        "created": 1796947200,
+        "current_period_end": 1798156800,
+        "current_period_start": 1796947200,
+        "metadata": {},
+        "price": {
+          "id": "price_standard_month_usd",
+          "object": "price",
+          "active": true,
+          "currency": "usd",
+          "lookup_key": "standard_month_usd",
+          "product": "repairos_standard",
+          "recurring": { "interval": "month", "interval_count": 1, "usage_type": "licensed" },
+          "type": "recurring",
+          "unit_amount": 5000
+        },
+        "quantity": 1,
+        "subscription": "sub_1QfixtureA"
+      },
+      {
+        "id": "si_fixtureExtra",
+        "object": "subscription_item",
+        "created": 1797033600,
+        "current_period_end": 1798156800,
+        "current_period_start": 1796947200,
+        "metadata": {},
+        "price": {
+          "id": "price_extra_user_month_usd",
+          "object": "price",
+          "active": true,
+          "currency": "usd",
+          "lookup_key": "extra_user_month_usd",
+          "product": "repairos_extra_user",
+          "recurring": { "interval": "month", "interval_count": 1, "usage_type": "licensed" },
+          "type": "recurring",
+          "unit_amount": 500
+        },
+        "quantity": 2,
+        "subscription": "sub_1QfixtureA"
+      }
+    ],
+    "has_more": false
+  },
+  "livemode": false,
+  "metadata": { "shopId": "REPLACED_BY_TEST" },
+  "status": "trialing",
+  "trial_end": 1798156800,
+  "trial_start": 1796947200
+}

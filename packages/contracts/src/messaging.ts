@@ -80,6 +80,8 @@ export const MessageSkipReason = z.enum([
   'CONTACT_CHANGED',
   /** Review M3: the channel was switched off (account disabled) after the message was queued. */
   'CHANNEL_OFF',
+  /** Sprint 6 (B6.5): the shop is read-only (trial ended, payment failed, cancelled): no customer messages. */
+  'SHOP_READ_ONLY',
 ]);
 export type MessageSkipReason = z.infer<typeof MessageSkipReason>;
 export const MESSAGE_SKIP_REASON_LABELS: Record<MessageSkipReason, string> = {
@@ -97,6 +99,7 @@ export const MESSAGE_SKIP_REASON_LABELS: Record<MessageSkipReason, string> = {
   OPTED_OUT: 'Not sent: the customer opted out',
   CONTACT_CHANGED: 'Not sent: the contact details changed',
   CHANNEL_OFF: 'Not sent: the channel was turned off',
+  SHOP_READ_ONLY: 'Not sent: shop read-only',
 };
 
 /** WhatsApp per shop (B22): PK default CLICK_TO_CHAT, US/UK OFF. */
@@ -873,6 +876,8 @@ export type MessageLogQuery = z.infer<typeof MessageLogQuery>;
 export const MessageLogResponse = z.object({
   items: z.array(TicketMessage.extend({ ticket: z.object({ id: z.string(), numberLabel: z.string() }).nullable() })),
   nextCursor: z.string().nullable(),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type MessageLogResponse = z.infer<typeof MessageLogResponse>;
 

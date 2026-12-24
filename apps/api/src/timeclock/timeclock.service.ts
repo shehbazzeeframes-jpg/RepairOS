@@ -23,6 +23,7 @@ import { type ApiIssue, apiError, forbidden, notFound, validationFailed } from '
 import { addDays, localDateOf, localRange, localTimeOf, mondayOf, startOfLocalDay } from '../common/time';
 import { PrismaService } from '../prisma/prisma.service';
 import { type EntryContext, toTimeEntryDto } from './time-entry.mapper';
+import { hasAnyRows } from '../common/has-any';
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 
@@ -152,6 +153,8 @@ export class TimeclockService {
         serverNow: ctx.now.toISOString(),
         staff,
         needsReviewCount: entries.filter((e) => needsReview(e.dto)).length,
+        // Sprint 6 (G17): any time entry in any period.
+        hasAny: await hasAnyRows({ itemCount: entries.length }, () => tx.timeEntry.findFirst({ select: { id: true } })),
       };
     });
   }

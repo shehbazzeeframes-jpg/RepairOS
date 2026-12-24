@@ -102,7 +102,7 @@ export const SupplierListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type SupplierListQuery = z.infer<typeof SupplierListQuery>;
-export const SupplierListResponse = z.object({ items: z.array(Supplier), nextCursor: z.string().nullable() });
+export const SupplierListResponse = z.object({ items: z.array(Supplier), nextCursor: z.string().nullable(), hasAny: z.boolean().optional() });
 export type SupplierListResponse = z.infer<typeof SupplierListResponse>;
 export const SupplierNamesResponse = z.object({ items: z.array(SupplierRef) });
 export type SupplierNamesResponse = z.infer<typeof SupplierNamesResponse>;
@@ -244,7 +244,7 @@ export const PurchaseOrderListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type PurchaseOrderListQuery = z.infer<typeof PurchaseOrderListQuery>;
-export const PurchaseOrderListResponse = z.object({ items: z.array(PurchaseOrderSummary), nextCursor: z.string().nullable() });
+export const PurchaseOrderListResponse = z.object({ items: z.array(PurchaseOrderSummary), nextCursor: z.string().nullable(), hasAny: z.boolean().optional() });
 export type PurchaseOrderListResponse = z.infer<typeof PurchaseOrderListResponse>;
 
 const PoQty = z.number().int().min(1, 'Use 1 or more').max(MAX_STOCK_QUANTITY, 'Use 99,999 or less');
@@ -399,6 +399,62 @@ export const FromLowStockResponse = z.object({
   purchaseOrders: z.array(z.object({ id: z.string(), numberLabel: z.string(), created: z.boolean(), lineCount: z.number().int() })),
 });
 export type FromLowStockResponse = z.infer<typeof FromLowStockResponse>;
+
+// ---------- PO form prefill (Sprint 6 IR2.3, G21) ----------
+
+/** Lines in a prefill link, capped (G21). */
+export const PO_PREFILL_MAX_LINES = 100;
+
+/**
+ * `lines=productId:qty,productId:qty` (the web route `/inventory/purchase-orders/new?supplierId=&lines=…` passes it
+ * through). Duplicate products are summed; quantities are clamped to 1–99,999.
+ */
+export const PoPrefillLines = z
+  .string()
+  .trim()
+  .max(8_000)
+  .transform((v, ctx) => {
+    const out = new Map<string, number>();
+    for (const part of v.split(',').filter(Boolean)) {
+      const m = /^([A-Za-z0-9_-]{1,64}):(\d{1,6})$/.exec(part.trim());
+      if (!m) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Use productId:quantity pairs' });
+        return z.NEVER;
+      }
+      out.set(m[1]!, Math.min(MAX_STOCK_QUANTITY, Math.max(1, (out.get(m[1]!) ?? 0) + Number(m[2]))));
+    }
+    if (out.size > PO_PREFILL_MAX_LINES) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Use ${PO_PREFILL_MAX_LINES} lines or fewer` });
+      return z.NEVER;
+    }
+    return [...out.entries()].map(([productId, quantity]) => ({ productId, quantity }));
+  });
+
+/**
+ * GET /api/purchase-orders/prefill?supplierId&lines · `purchasing.manage` → 200 `PurchaseOrderPrefill`: what the new-PO
+ * form shows for "Low stock → Create purchase order" (IR2.3). Nothing is created. Unknown, other-shop and archived
+ * products and an unknown/archived supplier are dropped silently (`skipped` counts lines), never confirming they
+ * exist. `unitCost` (the PO1.2 default: last cost from this supplier, else the product cost) only with
+ * `inventory.view_cost`; the form leaves it blank otherwise and the API fills the default on save.
+ */
+export const PurchaseOrderPrefillQuery = z.object({ supplierId: IdParam.optional(), lines: PoPrefillLines.default('') });
+export type PurchaseOrderPrefillQuery = z.infer<typeof PurchaseOrderPrefillQuery>;
+export const PurchaseOrderPrefill = z.object({
+  supplier: SupplierRef.nullable(),
+  lines: z.array(
+    z.object({
+      productId: z.string(),
+      name: z.string(),
+      sku: z.string(),
+      supplierSku: z.string().nullable(),
+      quantity: z.number().int().min(1),
+      unitCost: z.object({ amountMinor: z.number().int(), currency: CurrencyCode }).optional(),
+    }),
+  ),
+  skipped: z.number().int().min(0),
+});
+export type PurchaseOrderPrefill = z.infer<typeof PurchaseOrderPrefill>;
+export const PURCHASE_ORDER_PREFILL_PATH = '/api/purchase-orders/prefill';
 
 // ---------- PO print data (PO4) ----------
 

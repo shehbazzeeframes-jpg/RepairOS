@@ -67,6 +67,7 @@ import { apiPath, useCurrentTerms, useQuoteRevisions, useQuoteSendPreview } from
 import { formatDayTime, formatShortDate } from '@/lib/timezone';
 import { LinesTable, TotalsBlock } from './QuoteParts';
 import { useMoney } from './QuotePanel';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const err = (m?: string) => (m ? { type: 'error' as const, message: m } : undefined);
 
@@ -224,7 +225,7 @@ export function EditLineDialog({
           ) : null}
           <Footer>
             <Button label="Cancel" variant="secondary" onClick={onClose} />
-            <Button label="Save item" variant="primary" type="submit" isLoading={save.isPending} />
+            <WriteButton label="Save item" variant="primary" type="submit" isLoading={save.isPending} />
           </Footer>
         </VStack>
       </form>
@@ -260,7 +261,7 @@ export function RemoveServiceDialog({
         />
         <Footer>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Remove" variant="destructive" isLoading={isPending} onClick={() => onRemove(withParts)} />
+          <WriteButton label="Remove" variant="destructive" isLoading={isPending} onClick={() => onRemove(withParts)} />
         </Footer>
       </VStack>
     </Dialog>
@@ -364,7 +365,7 @@ export function CustomLineDialog({
           />
           <Footer>
             <Button label="Cancel" variant="secondary" onClick={onClose} />
-            <Button label="Add line" variant="primary" type="submit" isLoading={add.isPending} />
+            <WriteButton label="Add line" variant="primary" type="submit" isLoading={add.isPending} />
           </Footer>
         </VStack>
       </form>
@@ -579,7 +580,7 @@ export function RecordApprovalDialog({
           ) : null}
           <Footer>
             <Button label="Cancel" variant="secondary" onClick={onClose} />
-            <Button label="Record" variant="primary" type="submit" isLoading={record.isPending} />
+            <WriteButton label="Record" variant="primary" type="submit" isLoading={record.isPending} />
           </Footer>
         </VStack>
       </form>

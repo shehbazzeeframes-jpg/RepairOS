@@ -82,6 +82,8 @@ import { AssignDialog, CancelDialog, EditDetailsDialog, ReopenDialog } from './T
 import { PasscodeReveal } from './PasscodeReveal';
 import { TicketTimeline } from './TicketTimeline';
 import { collectBlockedReason, statusMenuTargets, useStatusChanger } from './status-change';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 type DialogKind = 'assign' | 'cancel' | 'reopen' | 'edit' | 'update' | 'signature' | 'deposit' | 'refundDeposit' | null;
 
@@ -204,6 +206,7 @@ function DetailSkeleton() {
 export function TicketDetailPage({ id }: { id: string }) {
   const { me, shop } = useSession();
   const can = useCan();
+  const w = useCanWrite();
   const query = useTicket(id);
   const statuses = useTicketStatuses();
   const changer = useStatusChanger();
@@ -312,17 +315,19 @@ export function TicketDetailPage({ id }: { id: string }) {
     !!ticket.reopenableUntil;
   const moreItems: DropdownMenuOption[] = [];
   if (canEdit && !isClosed)
-    moreItems.push({ label: 'Edit details', onClick: () => setDialog('edit') });
+    moreItems.push(gateWriteItem(w, { label: 'Edit details', onClick: () => setDialog('edit') }));
   if (can('tickets.cancel') && !isClosed)
-    moreItems.push({
-      label: 'Cancel ticket…',
-      variant: 'destructive',
-      onClick: () => setDialog('cancel'),
-      ...(ticket.payment?.invoice && ticket.payment.invoice.status !== 'VOID'
-        ? { isDisabled: true, description: `Void or refund ${ticket.payment.invoice.numberDisplay} first` }
-        : {}),
-    });
-  if (canReopen) moreItems.push({ label: 'Reopen…', onClick: () => setDialog('reopen') });
+    moreItems.push(
+      gateWriteItem(w, {
+        label: 'Cancel ticket…',
+        variant: 'destructive',
+        onClick: () => setDialog('cancel'),
+        ...(ticket.payment?.invoice && ticket.payment.invoice.status !== 'VOID'
+          ? { isDisabled: true, description: `Void or refund ${ticket.payment.invoice.numberDisplay} first` }
+          : {}),
+      }),
+    );
+  if (canReopen) moreItems.push(gateWriteItem(w, { label: 'Reopen…', onClick: () => setDialog('reopen') }));
   if (canEdit && !hasIntakeSignature && !c0.erased)
     moreItems.push({ label: 'Get signature', description: 'Shortcut G', onClick: () => setDialog('signature') });
   if (ticket.status.systemRole === 'COLLECTED' && can('tickets.create'))
@@ -352,14 +357,14 @@ export function TicketDetailPage({ id }: { id: string }) {
       title="Details"
       action={
         canEdit && !isClosed ? (
-          <Button
+          <WriteButton
             label="Edit due and priority"
             size="sm"
             variant="ghost"
             onClick={() => setDialog('edit')}
           >
             Edit
-          </Button>
+          </WriteButton>
         ) : undefined
       }
     >
@@ -477,7 +482,7 @@ export function TicketDetailPage({ id }: { id: string }) {
         title="Intake"
         action={
           canEdit && !isClosed ? (
-            <Button label="Edit details" size="sm" onClick={() => setDialog('edit')} />
+            <WriteButton label="Edit details" size="sm" onClick={() => setDialog('edit')} />
           ) : undefined
         }
       >
@@ -617,11 +622,11 @@ export function TicketDetailPage({ id }: { id: string }) {
             />
           ) : null}
           {canEdit && !isClosed ? (
-            <Button label="Assign" onClick={() => setDialog('assign')} />
+            <WriteButton label="Assign" onClick={() => setDialog('assign')} />
           ) : null}
-          {canEdit ? <Button label="Add note" variant="ghost" onClick={focusComposer} /> : null}
+          {canEdit ? <WriteButton label="Add note" variant="ghost" onClick={focusComposer} /> : null}
           {canEdit && !c.erased ? (
-            <Button
+            <WriteButton
               label="Send update"
               onClick={() => {
                 setUpdateChannel(null);
@@ -629,9 +634,9 @@ export function TicketDetailPage({ id }: { id: string }) {
               }}
             />
           ) : null}
-          {sales?.checkOut ? <Button label="Check out" variant="primary" href={`/sales?ticket=${ticket.id}`} /> : null}
-          {sales?.takePayment ? <Button label="Take payment" variant="primary" onClick={payInvoice} /> : null}
-          {sales?.takeDeposit ? <Button label="Take deposit" onClick={() => setDialog('deposit')} /> : null}
+          {sales?.checkOut ? <WriteButton label="Check out" variant="primary" href={`/sales?ticket=${ticket.id}`} /> : null}
+          {sales?.takePayment ? <WriteButton label="Take payment" variant="primary" onClick={payInvoice} /> : null}
+          {sales?.takeDeposit ? <WriteButton label="Take deposit" onClick={() => setDialog('deposit')} /> : null}
           <PrintMenu ticket={ticket} isOpen={printOpen} onOpenChange={setPrintOpen} />
           {moreItems.length ? (
             <MoreMenu

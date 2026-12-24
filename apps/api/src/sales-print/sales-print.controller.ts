@@ -12,6 +12,7 @@ import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-contex
 import { ZodBody, ZodQuery } from '../common/zod';
 import { ReceiptEmailService } from './receipt-email.service';
 import { type SalesPrintLogParsed, SalesPrintService, type SalesPrintTarget } from './sales-print.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 /**
  * Sprint 5 print data, print log and receipt emails (story §8, contract ask 13, `SALES_PRINT_PATHS`). Invoices, credit
@@ -52,6 +53,7 @@ export class InvoicePrintController extends DocumentPrintController {
   @RequirePermission('pos.sell')
   @Post('print-log')
   @HttpCode(201)
+  @AllowedWhenReadOnly('print_log')
   log(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(SalesPrintLogInput) input: SalesPrintLogParsed): Promise<SalesPrintLogResponse> {
     return this.print.log(actor, this.target, id, input);
   }
@@ -80,6 +82,7 @@ export class RefundPrintController extends DocumentPrintController {
   @RequirePermission('pos.sell')
   @Post('print-log')
   @HttpCode(201)
+  @AllowedWhenReadOnly('print_log')
   log(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(SalesPrintLogInput) input: SalesPrintLogParsed): Promise<SalesPrintLogResponse> {
     return this.print.log(actor, this.target, id, input);
   }
@@ -108,6 +111,7 @@ export class PaymentPrintController extends DocumentPrintController {
   @RequirePermission('pos.sell')
   @Post('print-log')
   @HttpCode(201)
+  @AllowedWhenReadOnly('print_log')
   log(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(SalesPrintLogInput) input: SalesPrintLogParsed): Promise<SalesPrintLogResponse> {
     return this.print.log(actor, this.target, id, input);
   }
@@ -134,6 +138,7 @@ export class RegisterSessionPrintController {
   @RequirePermission('register.operate')
   @Post('print-log')
   @HttpCode(201)
+  @AllowedWhenReadOnly('print_log')
   log(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(SalesPrintLogInput) input: SalesPrintLogParsed): Promise<SalesPrintLogResponse> {
     return this.print.log(actor, 'register_session', id, input);
   }

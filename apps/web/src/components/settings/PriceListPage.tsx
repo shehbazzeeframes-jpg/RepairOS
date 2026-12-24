@@ -60,6 +60,7 @@ import { todayInZone } from '@/lib/timezone';
 import { useDebounced } from '@/lib/use-debounced';
 import { ImportWizard } from './ImportWizard';
 import { PartEditor, ServiceEditor } from './PriceListEditors';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type TabKey = 'services' | 'parts';
 const PAGE_SIZES = [25, 50, 100];
@@ -130,11 +131,11 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
         <HStack gap={2} wrap="wrap">
           {tab === 'services' ? (
             <>
-              <Button label="Import" icon={<Icon icon={DocumentArrowUpIcon} />} onClick={() => setImporting(true)} />
+              <WriteButton label="Import" icon={<Icon icon={DocumentArrowUpIcon} />} onClick={() => setImporting(true)} />
               <Button label="Export" icon={<Icon icon={ArrowDownTrayIcon} />} onClick={() => void exportCsv()} />
             </>
           ) : null}
-          <Button
+          <WriteButton
             label={tab === 'services' ? 'New service' : 'New part'}
             variant="primary"
             icon={<Icon icon={PlusIcon} />}
@@ -203,7 +204,8 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
       ) : query.isError ? (
         <LoadError error={query.error} onRetry={() => void query.refetch()} title="Couldn't load the price list." />
       ) : rows.length === 0 ? (
-        filtering ? (
+        // ES1.2 / G17: a filter shows "no results" unless the API says nothing exists at all (hasAny false).
+        filtering && (query.data as { hasAny?: boolean } | undefined)?.hasAny !== false ? (
           <EmptyState
             title={debounced ? `No ${noun} match “${debounced}”` : `No ${noun} match these filters`}
             actions={
@@ -226,8 +228,8 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
             description="Shops usually start with their top 10 repairs. The import template has examples."
             actions={
               <HStack gap={2}>
-                <Button label="New service" variant="primary" onClick={() => setEditing({ kind: 'services', id: null })} />
-                <Button label="Import from CSV" onClick={() => setImporting(true)} />
+                <WriteButton label="New service" variant="primary" onClick={() => setEditing({ kind: 'services', id: null })} />
+                <WriteButton label="Import from CSV" onClick={() => setImporting(true)} />
               </HStack>
             }
           />
@@ -236,7 +238,7 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
             icon={<Icon icon={TagIcon} size="lg" color="secondary" />}
             title="No parts yet"
             description="Parts you add here can be put on quotes. Stock tracking arrives with Inventory."
-            actions={<Button label="New part" variant="primary" onClick={() => setEditing({ kind: 'parts', id: null })} />}
+            actions={<WriteButton label="New part" variant="primary" onClick={() => setEditing({ kind: 'parts', id: null })} />}
           />
         )
       ) : tab === 'services' ? (

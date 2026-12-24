@@ -590,6 +590,8 @@ export const CustomerListResponse = z.object({
   /** Matches for the same filters, capped at LIST_TOTAL_CAP. */
   total: z.number().int().min(0),
   totalCapped: z.boolean(),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
 });
 export type CustomerListResponse = z.infer<typeof CustomerListResponse>;
 

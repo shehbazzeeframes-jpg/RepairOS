@@ -51,6 +51,8 @@ import { DialogFooter, PurchaseOrderNotFound } from './fields';
 import { FromLowStockDialog } from './FromLowStockDialog';
 import { InventoryFrame } from './InventoryFrame';
 import { LabelPrintDialog, type LabelRow } from './LabelPrintDialog';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 const MANAGER_STATUSES: { value: string; label: string }[] = [
   { value: 'open', label: 'Open' },
@@ -98,7 +100,7 @@ export function PurchaseOrderTable({ search, hideSupplier, pastOnly }: { search:
             header: '',
             width: pixel(104),
             renderCell: (o: PurchaseOrderSummary) =>
-              o.status === 'ORDERED' || o.status === 'PARTIALLY_RECEIVED' ? <Button label="Receive" size="sm" href={`/inventory/purchase-orders/${o.id}/receive`} /> : null,
+              o.status === 'ORDERED' || o.status === 'PARTIALLY_RECEIVED' ? <WriteButton label="Receive" size="sm" href={`/inventory/purchase-orders/${o.id}/receive`} /> : null,
           },
         ]),
   ];
@@ -145,7 +147,9 @@ export function PurchaseOrderListPage() {
   if (supplierId) api.set('supplierId', supplierId);
   if (q.trim()) api.set('q', q.trim());
   const list = usePurchaseOrders(api.toString());
-  const empty = list.data && list.data.items.length === 0 && status === 'open' && !supplierId && !q;
+  // ES1.2 / G17: `hasAny` false = the shop has no purchase orders at all (first use, whatever the filters).
+  const none = list.data?.items.length === 0 && list.data.hasAny === false;
+  const empty = none || (list.data && list.data.items.length === 0 && status === 'open' && !supplierId && !q);
   return (
     <InventoryFrame
       tab="purchase-orders"
@@ -153,7 +157,7 @@ export function PurchaseOrderListPage() {
         isManager ? (
           <HStack gap={2}>
             <Button label="From low stock" onClick={() => setFromLow(true)} />
-            <Button label="New purchase order" variant="primary" icon={<Icon icon={PlusIcon} />} href="/inventory/purchase-orders/new" />
+            <WriteButton label="New purchase order" variant="primary" icon={<Icon icon={PlusIcon} />} href="/inventory/purchase-orders/new" />
           </HStack>
         ) : undefined
       }
@@ -179,12 +183,12 @@ export function PurchaseOrderListPage() {
         <EmptyState
           headingLevel={2}
           icon={<Icon icon={ClipboardDocumentListIcon} size="lg" color="secondary" />}
-          title={isManager ? 'No open purchase orders' : 'Nothing to receive'}
+          title={isManager ? (none ? 'No purchase orders yet' : 'No open purchase orders') : 'Nothing to receive'}
           description={isManager ? 'Create one, or let RepairOS suggest orders from low stock.' : 'Deliveries your manager has ordered show here.'}
           actions={
             isManager ? (
               <HStack gap={2}>
-                <Button label="New purchase order" variant="primary" href="/inventory/purchase-orders/new" />
+                <WriteButton label="New purchase order" variant="primary" href="/inventory/purchase-orders/new" />
                 <Button label="From low stock" onClick={() => setFromLow(true)} />
               </HStack>
             ) : undefined
@@ -202,6 +206,7 @@ export function PurchaseOrderListPage() {
 
 export function PurchaseOrderDetailPage({ id }: { id: string }) {
   const { shop } = useSession();
+  const w = useCanWrite();
   const can = useCan();
   const router = useRouter();
   const showToast = useToast();
@@ -233,8 +238,8 @@ export function PurchaseOrderDetailPage({ id }: { id: string }) {
   const remaining = (l: PurchaseOrderLine) => Math.max(0, l.qtyOrdered - l.qtyReceived);
   const short = po.lines.filter((l) => remaining(l) > 0);
   const more: DropdownMenuOption[] = [];
-  if (po.allowed.close) more.push({ label: 'Close without the rest…', onClick: () => setDialog('close') });
-  if (po.allowed.cancel) more.push({ label: 'Cancel order…', onClick: () => setDialog('cancel') });
+  if (po.allowed.close) more.push(gateWriteItem(w, { label: 'Close without the rest…', onClick: () => setDialog('close') }));
+  if (po.allowed.cancel) more.push(gateWriteItem(w, { label: 'Cancel order…', onClick: () => setDialog('cancel') }));
   const columns: TableColumn<PurchaseOrderLine>[] = [
     {
       key: 'product',
@@ -292,10 +297,10 @@ export function PurchaseOrderDetailPage({ id }: { id: string }) {
           {isManager ? <Link href={`/inventory/suppliers/${po.supplier.id}`}>{po.supplierName}</Link> : <Text color="secondary">{po.supplierName}</Text>}
         </VStack>
         <HStack gap={2} wrap="wrap">
-          {po.status === 'DRAFT' && po.allowed.order ? <Button label="Mark as ordered" variant="primary" onClick={() => setDialog('order')} /> : null}
-          {po.allowed.receive && po.status !== 'DRAFT' ? <Button label="Receive delivery" variant="primary" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
-          {po.allowed.edit ? <Button label="Edit" href={`/inventory/purchase-orders/${po.id}/edit`} /> : null}
-          {po.status === 'DRAFT' && po.allowed.receive && isManager ? <Button label="Receive now" tooltip="Marks it ordered and receives" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
+          {po.status === 'DRAFT' && po.allowed.order ? <WriteButton label="Mark as ordered" variant="primary" onClick={() => setDialog('order')} /> : null}
+          {po.allowed.receive && po.status !== 'DRAFT' ? <WriteButton label="Receive delivery" variant="primary" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
+          {po.allowed.edit ? <WriteButton label="Edit" href={`/inventory/purchase-orders/${po.id}/edit`} /> : null}
+          {po.status === 'DRAFT' && po.allowed.receive && isManager ? <WriteButton label="Receive now" tooltip="Marks it ordered and receives" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
           {po.allowed.print ? <Button label="Print" icon={<Icon icon={PrinterIcon} />} onClick={() => window.open(`/print/purchase-orders/${po.id}`, '_blank')} /> : null}
           {more.length ? <MoreMenu label={`More actions for ${po.numberLabel}`} alignment="end" items={more} /> : null}
         </HStack>
@@ -402,7 +407,7 @@ export function PurchaseOrderDetailPage({ id }: { id: string }) {
             {action.isError ? <Banner status="error" title={errorMessage(action.error)} /> : null}
             <DialogFooter>
               <Button label="Keep order" variant="secondary" onClick={() => setDialog(null)} />
-              <Button label="Cancel order" variant="destructive" isLoading={action.isPending} onClick={() => action.mutate('cancel')} />
+              <WriteButton label="Cancel order" variant="destructive" isLoading={action.isPending} onClick={() => action.mutate('cancel')} />
             </DialogFooter>
           </VStack>
         </Dialog>

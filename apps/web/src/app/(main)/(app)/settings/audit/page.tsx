@@ -25,6 +25,7 @@ import {
   type AuditEventSummary,
 } from '@repairos/contracts';
 import { useMemo, useState } from 'react';
+import { weekStartsOn } from '@repairos/contracts';
 import { DateRangeFilter } from '@/components/DateRangeFilter';
 import { LoadError, PageIntro, RowsSkeleton } from '@/components/PageStates';
 import { RequirePermission } from '@/components/RequirePermission';
@@ -184,6 +185,7 @@ function AuditContent() {
       />
       <HStack gap={4} vAlign="end" wrap="wrap">
         <DateRangeFilter
+          weekStartsOn={weekStartsOn(shop.country)}
           label="Dates"
           value={range}
           onChange={setRange}

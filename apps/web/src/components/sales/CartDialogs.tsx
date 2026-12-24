@@ -31,6 +31,7 @@ import { useCan } from '@/components/RequirePermission';
 import { MoneyInput, minorToText, parseMoneyText } from '@/components/ui/MoneyInput';
 import { apiFetch } from '@/lib/api';
 import { useSession } from '@/lib/shop-context';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const st = (m: string | null | undefined) => (m ? { type: 'error' as const, message: m } : undefined);
 const REASONS = (Object.keys(PRICE_CHANGE_REASON_LABELS) as PriceChangeReason[]).filter((r) => r !== 'WARRANTY');
@@ -90,7 +91,7 @@ export function PosCustomLineDialog({ onClose, onAdd }: { onClose: () => void; o
         <NumberInput label="Warranty days" isOptional isIntegerOnly min={0} max={730} value={warranty ?? undefined} onChange={(v) => setWarranty(v ?? null)} description={warranty ? undefined : 'No warranty'} />
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Add line" variant="primary" onClick={submit} />
+          <WriteButton label="Add line" variant="primary" onClick={submit} />
         </DialogFooter>
       </VStack>
     </Dialog>
@@ -170,7 +171,7 @@ export function CartLineDialog({
         <Text hasTabularNumbers aria-live="polite">{`Line total ${money(Math.max(0, gross - off))}`}</Text>
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Save" variant="primary" onClick={save} />
+          <WriteButton label="Save" variant="primary" onClick={save} />
         </DialogFooter>
       </VStack>
     </Dialog>
@@ -234,7 +235,7 @@ export function OrderDiscountDialog({
         {input && !tooMuch ? <Text hasTabularNumbers aria-live="polite">{`−${money(off)} off ${money(cartAmountMinor)} · new total ${money(cartAmountMinor - off)}`}</Text> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Apply" variant="primary" onClick={submit} />
+          <WriteButton label="Apply" variant="primary" onClick={submit} />
         </DialogFooter>
       </VStack>
       <AlertDialog

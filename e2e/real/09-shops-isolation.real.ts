@@ -3,7 +3,6 @@ import {
   addMemberApi,
   apiAs,
   auditEvents,
-  createShopApi,
   inviteExistingApi,
   jsonHeaders,
   newOwnerShop,
@@ -12,6 +11,7 @@ import {
   signInContext,
   uniqueEmail,
 } from './support/stack';
+import { subscribeApi } from './support/sprint6';
 
 test.describe('Shop switcher (A3)', () => {
   test('SW-01 a user in two shops switches from the user menu; nav, permissions and clock follow the active shop', async ({
@@ -63,67 +63,62 @@ test.describe('Shop switcher (A3)', () => {
 });
 
 test.describe('Shop cap (SC1)', () => {
-  test('CAP-01 owning 3 shops blocks the 4th (UI banner + API 403); memberships as staff do not count', async ({
+  test('CAP-01 F28: an unpaid shop blocks the next one (menu dialog, onboarding banner, API 403 UNPAID_SHOP); paying unlocks it; staff memberships do not count', async ({
     page,
   }) => {
-    const u = await newOwnerShop('US', 'Capper'); // owns 1
+    const u = await newOwnerShop('US', 'Capper'); // owns 1, in its trial (unpaid)
     // Also staff (technician) in someone else's shop: must not count.
     const other = await newOwnerShop('PK', 'Other');
     await inviteExistingApi(other.ctx, u.ctx, u.email, 'TECHNICIAN');
-    await createShopApi(u.ctx, `Cap two ${Date.now().toString(36)}`, 'GB'); // owns 2
 
+    // API: the 2nd owned shop is refused while the 1st is unpaid, naming it.
+    const blocked = await u.ctx.post('/api/shops', { headers: jsonHeaders, data: { name: 'Second QA', country: 'GB' } });
+    expect(blocked.status()).toBe(403);
+    const err = await blocked.json();
+    expect(err.code).toBe('SHOP_LIMIT_REACHED');
+    expect(err.details).toMatchObject({ reason: 'UNPAID_SHOP', blockingShop: { id: u.shop.id, name: u.shop.name } });
+
+    // UI: the menu item stays enabled and explains, with a link to the blocking shop's billing (§12.2, D23).
     await signInContext(page, u.email);
     await page.goto('/');
     await page.getByRole('button', { name: `Account: ${u.name}` }).click();
-    await page.getByRole('menuitem', { name: 'Create a new shop' }).click();
-    await expect(page).toHaveURL(/\/onboarding\?new=1$/);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Set up another shop' }),
-    ).toBeVisible();
-    await page.getByLabel('Shop name').fill('Third Shop QA');
-    await page.getByRole('combobox', { name: 'Country' }).click();
-    await page.getByRole('option', { name: 'Pakistan' }).click();
-    await page.getByRole('button', { name: 'Create shop' }).click();
-    await expect(page).toHaveURL(/\/$/);
-    await expect(
-      page.getByRole('navigation', { name: 'Shop' }).getByRole('link', { name: 'Third Shop QA' }),
-    ).toBeVisible();
-
-    // 4th: menu item disabled with the message, and the API refuses.
-    await page.getByRole('button', { name: `Account: ${u.name}` }).click();
     const item = page.getByRole('menuitem', { name: /Create a new shop/ });
-    await expect(item).toBeVisible();
-    await page.screenshot({ path: shot('cap-01-menu-at-3') });
-    const disabled = (await item.getAttribute('aria-disabled')) === 'true';
-    test
-      .info()
-      .annotations.push({ type: 'menu item disabled at 3', description: String(disabled) });
-    expect.soft(disabled, 'Create a new shop menu item is disabled at 3 owned shops').toBe(true);
-    await page.keyboard.press('Escape');
+    await expect(item).not.toHaveAttribute('aria-disabled', 'true');
+    await item.click();
+    const dialog = page.getByRole('alertdialog', { name: `Subscribe ${u.shop.name} first` });
+    await expect(dialog).toBeVisible();
+    await page.screenshot({ path: shot('cap-01-unpaid-dialog') });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
 
+    // The onboarding form shows the same reason (a race with the menu) and keeps its values.
     await page.goto('/onboarding?new=1');
-    await page.getByLabel('Shop name').fill('Fourth Shop QA');
+    await page.getByLabel('Shop name').fill('Second Shop QA');
     await page.getByRole('combobox', { name: 'Country' }).click();
     await page.getByRole('option', { name: 'United Kingdom' }).click();
     await page.getByRole('button', { name: 'Create shop' }).click();
-    await expect(
-      page.getByText('You can own up to 3 shops for now. Contact support if you need more.'),
-    ).toBeVisible();
-    const res = await u.ctx.post('/api/shops', {
-      headers: jsonHeaders,
-      data: { name: 'Fifth', country: 'US' },
-    });
-    expect(res.status()).toBe(403);
-    expect((await res.json()).code).toBe('SHOP_LIMIT_REACHED');
+    await expect(page.getByText(`Each shop has its own subscription and free trial. Subscribe ${u.shop.name} before you create another shop.`)).toBeVisible();
+    await expect(page.getByLabel('Shop name')).toHaveValue('Second Shop QA');
+    await expect(page.getByRole('button', { name: `Go to ${u.shop.name} billing` })).toBeVisible();
+
+    // Paying for the first shop (fake provider) lets the second one through.
+    await subscribeApi(u.ctx, { shopId: u.shop.id });
+    await page.getByRole('button', { name: 'Create shop' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('navigation', { name: 'Shop' }).getByRole('link', { name: 'Second Shop QA' })).toBeVisible();
+
+    // And the new (unpaid) second shop blocks a third.
+    const third = await u.ctx.post('/api/shops', { headers: jsonHeaders, data: { name: 'Third QA', country: 'US' } });
+    expect(third.status()).toBe(403);
+    expect((await third.json()).details).toMatchObject({ reason: 'UNPAID_SHOP', blockingShop: { name: 'Second Shop QA' } });
   });
 
   test('CAP-02 a shop where the user is a deactivated owner does not count', async () => {
-    const u = await newOwnerShop('US', 'Deowned');
-    // Another owner in u's first shop deactivates u.
+    const u = await newOwnerShop('US', 'Deowned'); // owns 1, unpaid: blocks a 2nd
+    const blocked = await u.ctx.post('/api/shops', { headers: jsonHeaders, data: { name: 'Blocked', country: 'GB' } });
+    expect(blocked.status()).toBe(403);
+    // Another owner in u's shop deactivates u: the unpaid shop no longer counts as u's.
     const co = uniqueEmail('coowner');
     const coCtx = await addMemberApi(u.ctx, co, 'OWNER', 'Co Owner');
-    await createShopApi(u.ctx, `D2 ${Date.now().toString(36)}`, 'US');
-    await createShopApi(u.ctx, `D3 ${Date.now().toString(36)}`, 'US'); // owns 3
     const items = (await (await coCtx.get('/api/staff')).json()).items as {
       id: string;
       email: string;

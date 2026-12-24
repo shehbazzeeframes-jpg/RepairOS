@@ -17,6 +17,7 @@ import type { Response } from 'express';
 import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-context';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { CustomersService } from './customers.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 /** Customers (story §1). Bodies of create/update are parsed with the country-aware schemas in the service. */
 @Controller('customers')
@@ -112,6 +113,7 @@ export class CustomersController {
   @RequirePermission('customers.export_delete')
   @Post(':id/erase')
   @HttpCode(200)
+  @AllowedWhenReadOnly('customer_privacy')
   erase(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(EraseCustomerInput) input: EraseCustomerInput): Promise<EraseCustomerResponse> {
     return this.customers.erase(actor, id, input);
   }

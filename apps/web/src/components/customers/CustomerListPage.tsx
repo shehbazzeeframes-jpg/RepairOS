@@ -33,6 +33,7 @@ import {
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadError, RowsSkeleton } from '@/components/PageStates';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { useCan } from '@/components/RequirePermission';
 import { PhoneText } from '@/components/ui/PhoneText';
 import { isTypingTarget, onRowLinkKeyDown } from '@/lib/focus';
@@ -197,7 +198,7 @@ export function CustomerListPage() {
       <HStack gap={4} hAlign="between" vAlign="center" wrap="wrap">
         <Heading level={1}>Customers</Heading>
         {can('customers.manage') ? (
-          <Button
+          <WriteButton
             label="New customer"
             variant="primary"
             icon={<Icon icon={PlusIcon} />}
@@ -291,15 +292,16 @@ export function CustomerListPage() {
         <RowsSkeleton rows={8} label="Loading customers" />
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
-      ) : rows.length === 0 && !filtered ? (
+      ) : rows.length === 0 && (!filtered || list.data?.hasAny === false) ? (
+        // ES1.2: first use only when nothing exists at all (hasAny), never because of a filter.
         <EmptyState
           headingLevel={2}
           icon={<Icon icon={UsersIcon} size="lg" color="secondary" />}
           title="No customers yet"
-          description="They're added when you check in a device."
+          description="They're added when you check in a device, or you can add one now."
           actions={
             can('customers.manage') ? (
-              <Button label="New customer" variant="primary" href="/customers/new" />
+              <WriteButton label="Add customer" variant="primary" href="/customers/new" />
             ) : undefined
           }
         />

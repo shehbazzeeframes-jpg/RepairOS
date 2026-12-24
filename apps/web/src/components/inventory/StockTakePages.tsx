@@ -55,6 +55,7 @@ import { useScanCapture } from '@/lib/use-scan-capture';
 import { DialogFooter } from './fields';
 import { InventoryFrame } from './InventoryFrame';
 import { lookupProduct } from './scan-lookup';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const SCOPE_TEXT: Record<StockCountScope, string> = { ALL: 'All tracked', CATEGORY: 'One category', LOW: 'Low and negative', SELECTED: 'Selected' };
 
@@ -77,7 +78,7 @@ export function StockTakeListPage() {
   return (
     <InventoryFrame
       tab="stock-take"
-      actions={<Button label="New count" variant="primary" isDisabled={!!open} tooltip={open ? 'Finish or cancel the open count first' : undefined} onClick={() => setIsNew(true)} />}
+      actions={<WriteButton label="New count" variant="primary" isDisabled={!!open} tooltip={open ? 'Finish or cancel the open count first' : undefined} onClick={() => setIsNew(true)} />}
     >
       <title>Stock take · Inventory · RepairOS</title>
       {counts.isPending ? (
@@ -107,7 +108,7 @@ export function StockTakeListPage() {
               icon={<Icon icon={ClipboardDocumentCheckIcon} size="lg" color="secondary" />}
               title="No stock takes yet"
               description="Count your shelves to make RepairOS match them. Uncounted products are left as they are."
-              actions={<Button label="New count" variant="primary" onClick={() => setIsNew(true)} />}
+              actions={<WriteButton label="New count" variant="primary" onClick={() => setIsNew(true)} />}
             />
           ) : past.length ? (
             <Table aria-label="Past stock takes" data={past} idKey="id" columns={columns} density="compact" />
@@ -176,7 +177,7 @@ function NewCountDialog({ selected, onClose }: { selected: string[]; onClose: ()
         ) : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Start counting" variant="primary" isDisabled={scope === 'CATEGORY' && !categoryId} isLoading={create.isPending} onClick={() => create.mutate()} />
+          <WriteButton label="Start counting" variant="primary" isDisabled={scope === 'CATEGORY' && !categoryId} isLoading={create.isPending} onClick={() => create.mutate()} />
         </DialogFooter>
       </VStack>
     </Dialog>
@@ -462,7 +463,7 @@ function Review({ count }: { count: StockCountDetail }) {
             value={toZero}
             onChange={setToZero}
           />
-          <Button label="Post count" variant="primary" onClick={() => setConfirm(true)} />
+          <WriteButton label="Post count" variant="primary" onClick={() => setConfirm(true)} />
         </HStack>
       ) : null}
       <AlertDialog

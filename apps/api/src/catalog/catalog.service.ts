@@ -29,6 +29,7 @@ import {
   serviceSearchDto,
   wordsFilter,
 } from './catalog-read';
+import { hasAnyRows } from '../common/has-any';
 
 export type CreateServiceData = ReturnType<typeof CreateServiceSchema.parse>;
 export type UpdateServiceData = ReturnType<typeof UpdateServiceSchema.parse>;
@@ -71,6 +72,8 @@ export class CatalogService {
           serviceSearchDto(s, { currency: shop.currency, pricesIncludeTax: shop.pricesIncludeTax, partCount: counts.get(s.id) ?? 0, isSuggested: false }),
         ),
         nextCursor: page.nextCursor,
+        // Sprint 6 (G17): any service, archived included.
+        hasAny: await hasAnyRows({ itemCount: page.items.length, cursor: q.cursor }, () => tx.service.findFirst({ select: { id: true } })),
       };
     });
   }

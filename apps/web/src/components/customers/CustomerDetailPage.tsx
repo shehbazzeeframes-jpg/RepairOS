@@ -83,6 +83,8 @@ import {
   missingConsentSources,
   type ConsentValue,
 } from './ConsentEditor';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 type TabKey = 'tickets' | 'devices' | 'invoices' | 'details';
 
@@ -183,7 +185,7 @@ function ConsentDialog({ customer, onClose }: { customer: CustomerDetail; onClos
           />
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={onClose} />
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label="Save consent"
@@ -371,6 +373,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
     queryClient.setQueryData(qk.customer(shop.id, next.id), next);
     void queryClient.invalidateQueries({ queryKey: qk.customersAll(shop.id) });
   };
+  const canWrite = useCanWrite();
   const archive = useMutation({
     mutationFn: (action: 'archive' | 'restore') =>
       apiFetch(customerPath(action, id), CustomerDetail, { method: 'POST' }),
@@ -436,11 +439,8 @@ export function CustomerDetailPage({ id }: { id: string }) {
   const setTab = (t: string) => router.replace(`${pathname}?tab=${t}`, { scroll: false });
   const more: DropdownMenuOption[] = [];
   if (can('customers.manage')) {
-    more.push(
-      isArchived
-        ? { label: 'Restore', onClick: () => archive.mutate('restore') }
-        : { label: 'Archive…', onClick: () => setDialog('archive') },
-    );
+    // Archive / Restore are writes: disabled in read-only (or offline) with the reason (§8.2, BUG-S6-09).
+    more.push(gateWriteItem(canWrite, isArchived ? { label: 'Restore', onClick: () => archive.mutate('restore') } : { label: 'Archive…', onClick: () => setDialog('archive') }));
   }
   if (can('customers.export_delete')) {
     more.push({
@@ -498,7 +498,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
         </VStack>
         <HStack gap={2} vAlign="center">
           {can('tickets.create') && !isArchived ? (
-            <Button
+            <WriteButton
               label="New ticket"
               variant="primary"
               icon={<Icon icon={PlusIcon} />}
@@ -506,7 +506,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
             />
           ) : null}
           {can('customers.manage') ? (
-            <Button label="Edit" href={`/customers/${c.id}/edit`} />
+            <WriteButton label="Edit" href={`/customers/${c.id}/edit`} />
           ) : null}
           {more.length ? <MoreMenu label="More actions" alignment="end" items={more} /> : null}
         </HStack>
@@ -519,7 +519,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
           description="Hidden from lists and search. Their tickets and history stay."
           endContent={
             can('customers.manage') ? (
-              <Button label="Restore" size="sm" onClick={() => archive.mutate('restore')} />
+              <WriteButton label="Restore" size="sm" onClick={() => archive.mutate('restore')} />
             ) : undefined
           }
         />
@@ -553,7 +553,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
         <VStack gap={3}>
           {can('customers.manage') && !isArchived ? (
             <HStack>
-              <Button
+              <WriteButton
                 label="Add device"
                 icon={<Icon icon={PlusIcon} />}
                 onClick={() => setDeviceDialog({ device: null })}
@@ -625,12 +625,14 @@ export function CustomerDetailPage({ id }: { id: string }) {
                   renderCell: (d) => {
                     const items: DropdownMenuOption[] = [];
                     if (can('customers.manage') && !d.archivedAt)
-                      items.push({ label: 'Edit…', onClick: () => setDeviceDialog({ device: d }) });
+                      items.push(gateWriteItem(canWrite, { label: 'Edit…', onClick: () => setDeviceDialog({ device: d }) }));
                     if (can('tickets.create') && !d.archivedAt && !isArchived)
-                      items.push({
-                        label: 'New ticket for this device',
-                        href: `/tickets/new?customerId=${c.id}&deviceId=${d.id}`,
-                      });
+                      items.push(
+                        gateWriteItem(canWrite, {
+                          label: 'New ticket for this device',
+                          href: `/tickets/new?customerId=${c.id}&deviceId=${d.id}`,
+                        }),
+                      );
                     if (d.ticketCount > 0)
                       items.push({
                         label: 'Ticket history',
@@ -638,12 +640,15 @@ export function CustomerDetailPage({ id }: { id: string }) {
                       });
                     if (can('customers.manage'))
                       items.push(
-                        d.archivedAt
-                          ? {
-                              label: 'Restore',
-                              onClick: () => deviceArchive.mutate({ device: d, action: 'restore' }),
-                            }
-                          : { label: 'Archive…', onClick: () => setArchivingDevice(d) },
+                        gateWriteItem(
+                          canWrite,
+                          d.archivedAt
+                            ? {
+                                label: 'Restore',
+                                onClick: () => deviceArchive.mutate({ device: d, action: 'restore' }),
+                              }
+                            : { label: 'Archive…', onClick: () => setArchivingDevice(d) },
+                        ),
                       );
                     return items.length ? (
                       <MoreMenu
@@ -694,7 +699,7 @@ export function CustomerDetailPage({ id }: { id: string }) {
                   Consent
                 </Heading>
                 {can('customers.manage') ? (
-                  <Button label="Change consent" size="sm" onClick={() => setDialog('consent')} />
+                  <WriteButton label="Change consent" size="sm" onClick={() => setDialog('consent')} />
                 ) : null}
               </HStack>
               <MetadataList label={{ position: 'start', width: 200 }}>

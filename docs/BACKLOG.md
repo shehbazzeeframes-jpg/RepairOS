@@ -4,16 +4,18 @@ Known follow-ups that are deliberately not in the current sprint. Each item says
 
 ## Security / platform
 
-### Billing ties extra shops to subscriptions (Sprint 6)
-*Source: Sprint 0 API review, finding 15 (cap and rate limit done in Sprint 1).*
-`POST /api/shops` is capped at 3 owned shops (`SHOP_OWNED_LIMIT`) and 5 creations per hour
-(`SHOP_CREATE_PER_HOUR`, in-memory). Sprint 6 billing replaces the flat cap with subscription-based limits.
-
 ### Shared store for rate limits
 *Source: Sprint 0 API.*
 Auth rate limits use express-rate-limit's in-memory store, so each API instance counts separately
 and counts reset on restart. Move to a Redis store (`rate-limit-redis`) when the API runs more than
 one instance (before the beta).
+
+## Done in Sprint 6 (kept for context)
+
+- Billing ties extra shops to subscriptions (Sprint 0 API review, finding 15): `POST /api/shops` is allowed when the
+  user owns no shop or every owned shop is paid for (FULL access with a subscription, or complimentary; F28), else
+  `403 SHOP_LIMIT_REACHED { reason: 'UNPAID_SHOP', blockingShop }`. `SHOP_OWNED_LIMIT` stays as a safety cap, raised to
+  10, with the 5-per-hour limit. `GET /api/me` reports `shopCreation`. Tests: `apps/api/test/billing.test.ts`.
 
 ## Done in Sprint 1 (kept for context)
 
@@ -83,3 +85,12 @@ Sprint 5 E14 invoice titles, UK full vs simplified VAT invoices, PK sales tax in
 
 ### FBR Tier-1 check for Pakistan pilots (before PK beta)
 Ask pilot shops whether FBR POS integration applies to them (R7). If yes, plan FBR integration before the PK beta.
+
+### Confirm subscription prices (before go-live)
+Sprint 6 R1 uses working figures (PK $20/month USD, UK and extra-user/SMS bundle prices). Product owner confirms.
+
+### Stripe account and go-live (before paid launch)
+Create the Stripe account for the RepairOS entity, test and live keys, statement descriptor, portal branding; run the price setup script; switch production to `BILLING_PROVIDER=stripe` (Sprint 6 R2).
+
+### Accountant: tax on RepairOS subscriptions; legal: subscription terms and data retention (before paid launch)
+Stripe Tax decision (R3); auto-renewal, cancellation, refunds of unused annual time, retention of cancelled shops' data (R4).

@@ -8,6 +8,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ageInviteSends, auditOf, emailsTo, inviteTokenFor, lastEmailTo, ownerWithShop, type OwnerWithShop } from './fixtures';
 import { agentFor, APP_URL, createTestApp, signUp, TEST_OUTBOX_DIR, uniqueEmail } from './helpers';
+import type { AppConfig } from '../src/config';
 
 let app: NestExpressApplication;
 let adminDb: PrismaClient;
@@ -320,6 +321,7 @@ describe('accept (POST /api/invites/:token/accept)', () => {
       statusCode: 409,
       code: 'MEMBER_DEACTIVATED',
       message: 'Your access to Gone Shop was turned off. Ask an owner or manager to reactivate you.',
+      requestId: expect.any(String),
     });
     expect(await adminDb.membership.findUniqueOrThrow({ where: { id: membership.id } })).toMatchObject({ status: 'DEACTIVATED', role: 'TECHNICIAN' });
     expect(await adminDb.invitation.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'PENDING' });
@@ -377,31 +379,50 @@ describe('forgot password (D4)', () => {
 });
 
 describe('shop creation cap (§7)', () => {
-  it('the 3rd owned shop succeeds and the 4th is 403 SHOP_LIMIT_REACHED; non-owner and deactivated owner shops do not count', async () => {
-    const owner = await ownerWithShop(app);
-    await owner.agent.post('/api/shops').send({ name: 'Two', country: 'US' }).expect(201);
-    await owner.agent.post('/api/shops').send({ name: 'Three', country: 'US' }).expect(201);
-    const fourth = await owner.agent.post('/api/shops').send({ name: 'Four', country: 'US' });
-    expect(fourth.status).toBe(403);
-    expect(fourth.body).toEqual({
-      statusCode: 403,
-      code: 'SHOP_LIMIT_REACHED',
-      message: 'You can own up to 3 shops for now. Contact support if you need more.',
-    });
+  // The flat cap and the hourly limit on their own: BILLING_PROVIDER=none (every shop paid for), so the Sprint 6
+  // extra-shop rule (F28, test/billing.test.ts) doesn't apply.
+  const noBilling: Partial<AppConfig> = {
+    billing: { provider: 'none', automaticTax: false, warnings: [], stripe: null },
+  };
 
-    // demote one owned shop to MANAGER: now owns 2 → can create again
-    const m = await adminDb.membership.findFirstOrThrow({ where: { userId: owner.userId, shopId: owner.shopId } });
-    await adminDb.membership.update({ where: { id: m.id }, data: { role: 'MANAGER' } });
-    await owner.agent.post('/api/shops').send({ name: 'Four', country: 'US' }).expect(201);
-    expect((await owner.agent.post('/api/shops').send({ name: 'Five', country: 'US' })).status).toBe(403);
-    // a deactivated OWNER membership doesn't count
-    const own = await adminDb.membership.findFirstOrThrow({ where: { userId: owner.userId, role: 'OWNER' } });
-    await adminDb.membership.update({ where: { id: own.id }, data: { status: 'DEACTIVATED' } });
-    await owner.agent.post('/api/shops').send({ name: 'Five', country: 'US' }).expect(201);
+  it('the 3rd owned shop succeeds and the 4th is 403 SHOP_LIMIT_REACHED; non-owner and deactivated owner shops do not count', async () => {
+    const capped = await createTestApp({ ...noBilling, shopOwnedLimit: 3 });
+    try {
+      const owner = await ownerWithShop(capped);
+      await owner.agent.post('/api/shops').send({ name: 'Two', country: 'US' }).expect(201);
+      await owner.agent.post('/api/shops').send({ name: 'Three', country: 'US' }).expect(201);
+      const fourth = await owner.agent.post('/api/shops').send({ name: 'Four', country: 'US' });
+      expect(fourth.status).toBe(403);
+      expect(fourth.body).toEqual({
+        statusCode: 403,
+        code: 'SHOP_LIMIT_REACHED',
+        message: 'You can own up to 3 shops. Contact support if you need more.',
+        details: { reason: 'CAP', blockingShop: null },
+        requestId: expect.any(String),
+      });
+
+      // demote one owned shop to MANAGER: now owns 2 → can create again
+      const m = await adminDb.membership.findFirstOrThrow({
+        where: { userId: owner.userId, shopId: owner.shopId },
+      });
+      await adminDb.membership.update({ where: { id: m.id }, data: { role: 'MANAGER' } });
+      await owner.agent.post('/api/shops').send({ name: 'Four', country: 'US' }).expect(201);
+      expect(
+        (await owner.agent.post('/api/shops').send({ name: 'Five', country: 'US' })).status,
+      ).toBe(403);
+      // a deactivated OWNER membership doesn't count
+      const own = await adminDb.membership.findFirstOrThrow({
+        where: { userId: owner.userId, role: 'OWNER' },
+      });
+      await adminDb.membership.update({ where: { id: own.id }, data: { status: 'DEACTIVATED' } });
+      await owner.agent.post('/api/shops').send({ name: 'Five', country: 'US' }).expect(201);
+    } finally {
+      await capped.close();
+    }
   });
 
   it('more than N shops per hour → 429 RATE_LIMITED', async () => {
-    const limited = await createTestApp({ shopCreatePerHour: 2, shopOwnedLimit: 10 });
+    const limited = await createTestApp({ ...noBilling, shopCreatePerHour: 2, shopOwnedLimit: 10 });
     try {
       const agent = agentFor(limited);
       await signUp(agent);
@@ -416,7 +437,7 @@ describe('shop creation cap (§7)', () => {
   });
 
   it('M1: N parallel creates never exceed the owned-shop cap (exactly 3 shops)', async () => {
-    const roomy = await createTestApp({ shopCreatePerHour: 100, shopOwnedLimit: 3 });
+    const roomy = await createTestApp({ ...noBilling, shopCreatePerHour: 100, shopOwnedLimit: 3 });
     try {
       const agent = agentFor(roomy);
       const { userId } = await signUp(agent);
@@ -432,7 +453,7 @@ describe('shop creation cap (§7)', () => {
   });
 
   it('M1: the hourly slot is reserved before the create and given back when the create fails', async () => {
-    const tight = await createTestApp({ shopCreatePerHour: 3, shopOwnedLimit: 1 });
+    const tight = await createTestApp({ ...noBilling, shopCreatePerHour: 3, shopOwnedLimit: 1 });
     try {
       const agent = agentFor(tight);
       const { userId } = await signUp(agent);

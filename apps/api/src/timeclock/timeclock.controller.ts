@@ -13,6 +13,7 @@ import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-contex
 import { isPrefetchRequest } from '../common/prefetch';
 import { ZodBody, ZodQuery, ZodValidationPipe } from '../common/zod';
 import { TimeclockService } from './timeclock.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 /** Self clock in/out (story §5 C1). Server time only; scope is the active shop. */
 @Controller('timeclock')
@@ -35,6 +36,7 @@ export class TimeclockController {
   @RequirePermission('timeclock.self')
   @Post('clock-out')
   @HttpCode(200)
+  @AllowedWhenReadOnly('clock_out')
   clockOut(@CurrentActor() actor: Actor): Promise<TimeclockStatus> {
     return this.timeclock.clockOut(actor);
   }

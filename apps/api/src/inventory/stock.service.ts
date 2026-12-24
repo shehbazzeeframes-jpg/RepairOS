@@ -33,6 +33,7 @@ import { loadShopInfo, userRefs } from '../repair/read';
 import { bumpProductCatalogue, lockProductCatalogue, onHandOf } from './inventory-read';
 import { ProductsService } from './products.service';
 import { claimIdempotencyKey, finishIdempotencyKey, rethrowStockRace, turnTrackingOn } from './stock-write';
+import { hasAnyRows } from '../common/has-any';
 
 type AdjustData = ReturnType<typeof import('@repairos/contracts').AdjustStockInput.parse>;
 type ReceiveData = ReturnType<typeof import('@repairos/contracts').ManualReceiveInput.parse>;
@@ -304,6 +305,7 @@ export class StockService {
       return {
         items: await movementDtos(tx, page, hasPermission(actor.role, 'inventory.view_cost'), shop.prefix),
         nextCursor: rows.length > q.limit && last ? encodeKeyset([last.createdAt.toISOString(), String(last.seq)]) : null,
+        hasAny: await hasAnyRows({ itemCount: page.length, cursor: q.cursor }, () => tx.stockMovement.findFirst({ select: { id: true } })),
       };
     });
   }

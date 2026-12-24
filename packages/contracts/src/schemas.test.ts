@@ -19,6 +19,7 @@ import {
   SPRINT4_AUDIT_ACTIONS,
   SPRINT4_SYSTEM_AUDIT_ACTIONS,
   SPRINT5_AUDIT_ACTIONS,
+  SPRINT6_AUDIT_ACTIONS,
   StaffListQuery,
   TimesheetQuery,
   UpdateTimeEntryInput,
@@ -110,15 +111,18 @@ describe('timesheets', () => {
 });
 
 describe('audit', () => {
-  it('has the 22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3 + 20 Sprint 4 (+ 1 system) + 19 Sprint 5 actions, each in a group', () => {
+  it('has the 22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3 + 20 Sprint 4 (+ 1 system) + 19 Sprint 5 + 16 Sprint 6 actions, each in a group', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT2_AUDIT_ACTIONS).toHaveLength(12);
     expect(SPRINT3_AUDIT_ACTIONS).toHaveLength(20);
     expect(SPRINT4_AUDIT_ACTIONS).toHaveLength(20);
     expect(SPRINT4_SYSTEM_AUDIT_ACTIONS).toEqual(['stock.integrity_mismatch']);
     expect(SPRINT5_AUDIT_ACTIONS).toHaveLength(19);
-    expect(AUDIT_ACTIONS).toHaveLength(94);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(94);
+    expect(SPRINT6_AUDIT_ACTIONS).toHaveLength(16);
+    expect(AUDIT_ACTIONS).toHaveLength(110);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(110);
+    expect(auditActionsInGroup('billing')).toHaveLength(12);
+    expect(auditActionsInGroup('reports')).toEqual(['report.exported']);
     expect(auditActionsInGroup('sales')).toEqual([...SPRINT5_AUDIT_ACTIONS]);
     expect(Object.keys(AUDIT_ACTION_META).sort()).toEqual([...AUDIT_ACTIONS].sort());
     expect(auditActionsInGroup('business_hours')).toEqual(['shop.hours_updated']);

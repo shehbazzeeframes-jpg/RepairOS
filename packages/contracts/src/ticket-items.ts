@@ -109,6 +109,11 @@ export const TicketItem = z.object({
   totalMinor: z.number().int(),
   /** Services (snapshot) and custom lines (WA1.2, optional); null on parts (they take the product's at checkout). */
   warrantyDays: z.number().int().nullable(),
+  /**
+   * Sprint 6 (P6.4, Sprint 5 QA O5): a zero-price warranty copy of an earlier line (WA3.2), so the UI doesn't infer it
+   * from the price and `priceOverride.reason`. Optional so older responses still parse.
+   */
+  warrantyClaim: z.boolean().optional(),
   stockState: StockState,
   /** Sprint 4: what the line took out of stock (TP1/TP2). `stock.state` = `stockState`. */
   stock: TicketItemStock,

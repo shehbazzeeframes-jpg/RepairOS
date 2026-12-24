@@ -1,4 +1,6 @@
 import {
+  type AccessMode,
+  billingAccess,
   type ChannelContext,
   type ChannelCustomer,
   type ChannelShop,
@@ -21,7 +23,7 @@ import {
   type WhatsappMode,
   zonedParts,
 } from '@repairos/contracts';
-import type { ScopedTx } from '@repairos/db';
+import { loadBillingSnapshot, type ScopedTx } from '@repairos/db';
 import type { NotifyConfig } from './config';
 import { defaultMessagingSettings, defaultTemplate, FIXED_TEMPLATE_KEYS, TEMPLATE_CHANNELS } from './defaults';
 import type { TemplateValues } from './render';
@@ -69,6 +71,8 @@ export interface ShopCtx {
   settings: MessagingSettingsRow;
   /** Effective monthly allowance: the shop override, else plan configuration. */
   smsAllowance: number;
+  /** Sprint 6 (B6.5): READ_ONLY shops send no automatic messages (the billing agent wires the skip). */
+  accessMode: AccessMode;
   smsAccount: AccountRow | null;
   whatsappAccount: AccountRow | null;
 }
@@ -122,7 +126,11 @@ export async function ensureTemplates(tx: ScopedTx, shopId: string, country: Cou
   if (rows.length) await tx.notificationTemplate.createMany({ data: rows, skipDuplicates: true });
 }
 
-export async function loadShopCtx(tx: ScopedTx, config: Pick<NotifyConfig, 'smsSegmentsPlan' | 'smsSegmentsTrial' | 'billingAssumePaid'>): Promise<ShopCtx> {
+export async function loadShopCtx(
+  tx: ScopedTx,
+  config: Pick<NotifyConfig, 'smsSegmentsPlan' | 'smsSegmentsTrial'> & Partial<Pick<NotifyConfig, 'billingProvider'>>,
+  now: Date = new Date(),
+): Promise<ShopCtx> {
   const [shop] = await tx.$queryRaw<ShopRow[]>`
     SELECT s."id", s."name", s."country"::text AS "country", s."currency"::text AS "currency", s."locale", s."timezone", s."phone",
            s."addressLine1", s."addressLine2", s."city", s."region", s."postcode", st."numberPrefix",
@@ -132,12 +140,20 @@ export async function loadShopCtx(tx: ScopedTx, config: Pick<NotifyConfig, 'smsS
     FROM "shops" s LEFT JOIN "shop_ticket_settings" st ON st."shopId" = s."id"
     WHERE s."id" = app_current_shop_id()`;
   if (!shop) throw new Error('Shop not found');
+  const billingRow = await loadBillingSnapshot(tx, shop.id);
+  if (!billingRow) throw new Error('Shop not found');
   let settings = await tx.shopMessagingSettings.findFirst({});
   if (!settings) {
     await ensureMessagingDefaults(tx, shop.id, shop.country);
     settings = await tx.shopMessagingSettings.findFirstOrThrow({});
   }
   const accounts = await tx.messagingAccount.findMany({ where: { status: { not: 'DISABLED' } }, orderBy: { createdAt: 'desc' } });
+  const access = billingAccess(billingRow, now, {
+    provider: config.billingProvider ?? 'fake',
+    smsSegmentsPlan: config.smsSegmentsPlan,
+    smsSegmentsTrial: config.smsSegmentsTrial,
+    smsOverride: settings.smsMonthlyAllowance,
+  });
   return {
     id: shop.id,
     name: shop.name,
@@ -152,9 +168,10 @@ export async function loadShopCtx(tx: ScopedTx, config: Pick<NotifyConfig, 'smsS
     ),
     hours: shop.hours,
     settings,
-    // Backlog: there is no billing yet, so every shop is on the trial allowance (SMS_SEGMENTS_TRIAL) unless
-    // BILLING_ASSUME_PAID=1 (demos) gives the plan's (SMS_SEGMENTS_PLAN). A shop override always wins.
-    smsAllowance: settings.smsMonthlyAllowance ?? (config.billingAssumePaid ? config.smsSegmentsPlan : config.smsSegmentsTrial),
+    // Sprint 6 (F30): from the billing row — trial 50, plan 300 (subscribed / complimentary), 0 when read-only; a shop
+    // override wins while the shop has full access. BILLING_PROVIDER=none = plan.
+    smsAllowance: access.smsAllowance,
+    accessMode: access.mode,
     smsAccount: accounts.find((a) => a.channel === 'SMS') ?? null,
     whatsappAccount: accounts.find((a) => a.channel === 'WHATSAPP') ?? null,
   };
@@ -248,12 +265,32 @@ export interface QuotaCtx {
   remaining: number;
   overflowRemaining: number;
   percentUsed: number;
+  /**
+   * Sprint 6 (F31): SMS bundle credits left (`shop_sms_credits.balance`, a plain read), used after the allowance. 0 in
+   * read-only (credits can't be spent then, B7.4).
+   */
+  credits: number;
 }
 
 export async function loadQuota(tx: ScopedTx, shop: ShopCtx, now: Date, month = usageMonth(now, shop.timezone)): Promise<QuotaCtx> {
   const row = await tx.smsUsageMonth.findFirst({ where: { month } });
-  const u = { used: row?.segments ?? 0, overflowUsed: row?.overflowSegments ?? 0, allowance: shop.smsAllowance, overflowAllowance: shop.settings.smsOverflowAllowance };
-  return { month, ...u, ...smsQuotaState(u) };
+  const u = {
+    used: row?.segments ?? 0,
+    overflowUsed: row?.overflowSegments ?? 0,
+    allowance: shop.smsAllowance,
+    overflowAllowance: shop.settings.smsOverflowAllowance,
+  };
+  const credits =
+    shop.accessMode === 'FULL'
+      ? ((await tx.shopSmsCredits.findFirst({ select: { balance: true } }))?.balance ?? 0)
+      : 0;
+  const state = smsQuotaState(u);
+  // Allowance used up but bundle credits left: automatic SMS still goes out (charged to credits, F31 order of use).
+  const level =
+    credits > 0 && (state.level === 'ALLOWANCE_USED_UP' || state.level === 'OVERFLOW_USED_UP')
+      ? 'WARNING'
+      : state.level;
+  return { month, ...u, ...state, level, credits };
 }
 
 export async function whatsappWindowOpen(tx: ScopedTx, e164: string | null, now: Date): Promise<boolean> {

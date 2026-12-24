@@ -1,7 +1,24 @@
 import { createRequire } from 'node:module';
-import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring, resolveAppDatabaseUrl } from '@repairos/db';
-import { UPLOAD_RATE_LIMIT } from '@repairos/contracts';
-import { type EmailConfig, isDevNodeEnv, isStagingEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
+import {
+  type FieldKeyring,
+  FieldKeyError,
+  isFieldKeyUnset,
+  parseFieldKeyring,
+  resolveAppDatabaseUrl,
+} from '@repairos/db';
+import {
+  assertStripeEnv,
+  type BillingProviderName,
+  parseBillingEnv,
+  UPLOAD_RATE_LIMIT,
+} from '@repairos/contracts';
+import {
+  type EmailConfig,
+  isDevNodeEnv,
+  isStagingEnv,
+  loadEmailConfig,
+  requireNodeEnv,
+} from '@repairos/email';
 import { loadMessagingConfig, type MessagingConfig } from '@repairos/messaging';
 import { loadNotifyConfig, type NotifyConfig } from '@repairos/notifications';
 import { loadStorageConfig, type StorageConfig } from '@repairos/storage';
@@ -24,6 +41,8 @@ export interface AppConfig {
   /** express "trust proxy" setting (TRUST_PROXY), used for client IPs in logs and rate limits. */
   trustProxy: boolean | number | string;
   logLevel: string;
+  /** Sprint 6 (P4.3): statements slower than this log `ALERT slow-query` (normalised SQL, no parameters). SLOW_QUERY_MS, default 200; 0 = off. */
+  slowQueryMs: number;
   version: string;
   /** Email provider settings (D6: production requires RESEND_API_KEY and EMAIL_FROM). */
   email: EmailConfig;
@@ -33,7 +52,7 @@ export interface AppConfig {
    */
   emailDelivery: 'queue' | 'sync';
   redisUrl: string;
-  /** §7: max shops a user may own (ACTIVE OWNER memberships). SHOP_OWNED_LIMIT, default 3. */
+  /** §7 / F28: max shops a user may own (ACTIVE OWNER memberships). SHOP_OWNED_LIMIT, default 10. */
   shopOwnedLimit: number;
   /** §7: max shops a user may create per hour (in-memory, per process). SHOP_CREATE_PER_HOUR, default 5. */
   shopCreatePerHour: number;
@@ -55,6 +74,19 @@ export interface AppConfig {
   fieldEncryption: FieldKeyring | null;
   /** Sprint 3 B: customer notifications (links, webhooks, SMS allowances; @repairos/notifications). */
   notify: NotifyConfig;
+  /**
+   * Sprint 6 BILLING_PROVIDER (F23, B9.2): `stripe` | `fake` (default in development/test and on staging) | `none`
+   * (billing off: every shop complimentary; also what the removed BILLING_ASSUME_PAID=1 means). STRIPE_AUTOMATIC_TAX=1
+   * turns on Stripe Tax (off, R3). Production requires BILLING_PROVIDER=stripe with STRIPE_SECRET_KEY and
+   * STRIPE_WEBHOOK_SECRET (startup fails naming the missing one); staging defaults to `fake` and refuses live keys.
+   */
+  billing: {
+    provider: BillingProviderName;
+    automaticTax: boolean;
+    warnings: string[];
+    /** Set when provider = stripe (never logged). */
+    stripe: { secretKey: string; webhookSecret: string } | null;
+  };
   /** SMS / WhatsApp providers (MESSAGING_SMS_PROVIDER / MESSAGING_WHATSAPP_PROVIDER; outbox in dev/test). */
   messaging: MessagingConfig;
   /**
@@ -192,7 +224,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (nodeEnv !== 'test' && (WEAK_SECRETS.has(secret) || secret.length < 32)) {
     throw new Error('BETTER_AUTH_SECRET must be at least 32 characters and not a placeholder (openssl rand -base64 32)');
   }
-  return {
+  const config: AppConfig = {
     nodeEnv,
     staging: isStagingEnv(env),
     port: Number(env.PORT ?? 4000),
@@ -202,17 +234,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     authRateLimitMax: Number(env.AUTH_RATE_LIMIT_MAX ?? 10),
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     logLevel: env.LOG_LEVEL ?? 'info',
+    slowQueryMs: Math.max(0, Number(env.SLOW_QUERY_MS ?? 200) || 0),
     version: readVersion(),
     email: loadEmailConfig(env),
     emailDelivery: parseEmailDelivery(env.EMAIL_DELIVERY, nodeEnv),
     redisUrl: env.REDIS_URL ?? 'redis://localhost:6379',
-    shopOwnedLimit: positiveInt(env.SHOP_OWNED_LIMIT, 3),
+    shopOwnedLimit: positiveInt(env.SHOP_OWNED_LIMIT, 10),
     shopCreatePerHour: positiveInt(env.SHOP_CREATE_PER_HOUR, 5),
     invitePreviewRateLimit: positiveInt(env.INVITE_PREVIEW_RATE_LIMIT, 30),
     passwordResetPerEmailHour: positiveInt(env.PASSWORD_RESET_PER_EMAIL_HOUR, 5),
     devOutbox: env.DEV_OUTBOX?.trim() === '1',
     fieldEncryption: loadFieldEncryption(env.FIELD_ENCRYPTION_KEY, nodeEnv),
     notify: loadNotifyConfig({ ...env, NODE_ENV: nodeEnv }),
+    billing: loadBillingConfig({ ...env, NODE_ENV: nodeEnv }),
     messaging: loadMessagingConfig({ ...env, NODE_ENV: nodeEnv }),
     messageDispatch: parseMessageDispatch(env.MESSAGE_DISPATCH, nodeEnv),
     rateLimitPrefix: env.RATE_LIMIT_PREFIX?.trim() || 'rl',
@@ -223,6 +257,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     queueTransport,
     cronSecret: loadCronSecret(env.CRON_SECRET, nodeEnv, queueTransport),
   };
+  // Review fix 1: one source of truth for the billing provider (the notification engine reads notify.billingProvider).
+  config.notify.billingProvider = config.billing.provider;
+  return config;
+}
+
+/** F23 / B9.2: strict BILLING_PROVIDER (required in production) and, for `stripe`, both Stripe keys. */
+export function loadBillingConfig(env: Record<string, string | undefined>): AppConfig['billing'] {
+  const parsed = parseBillingEnv(env, { requireExplicitInProduction: true });
+  return { ...parsed, stripe: parsed.provider === 'stripe' ? assertStripeEnv(env) : null };
 }
 
 /** Path of the local-disk file route (contracts `STORAGE_PATHS.localFile`). */

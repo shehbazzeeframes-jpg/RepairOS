@@ -7,6 +7,7 @@
  */
 
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -146,7 +147,7 @@ export function RemoveWithStockDialog({
         ) : null}
         <HStack gap={2} hAlign="end">
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button
+          <WriteButton
             label="Remove"
             variant="destructive"
             isLoading={isPending}

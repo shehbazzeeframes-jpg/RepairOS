@@ -187,6 +187,13 @@ export const SPRINT5_ENFORCED_PERMISSIONS = [
   'reports.view',
 ] as const satisfies readonly Permission[];
 
+/**
+ * Keys whose routes/screens are enforced from Sprint 6 (story Part A/B). No grant changes: `reports.view` now gates every
+ * report and the dashboard Business row; `reports.export` (O/M) every CSV; `inventory.view_cost` the cost columns of
+ * reports; `billing.manage` (Owner only) Settings → Billing and every billing write.
+ */
+export const SPRINT6_ENFORCED_PERMISSIONS = ['reports.view', 'reports.export', 'billing.manage'] as const satisfies readonly Permission[];
+
 const MANAGER: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'shop.delete');
 
 const FRONT_DESK: readonly Permission[] = [

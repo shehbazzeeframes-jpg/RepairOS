@@ -8,6 +8,7 @@
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { FileInput } from '@astryxdesign/core/FileInput';
@@ -203,7 +204,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
             </Text>
             <HStack gap={2} hAlign="end" wrap="wrap">
               <Button label="Choose another file" variant="secondary" onClick={() => setStep(0)} isDisabled={isCommitting} />
-              <Button
+              <WriteButton
                 label={isCommitting ? 'Importing…' : valid === 0 ? 'Nothing to import' : `Import ${valid} valid ${valid === 1 ? 'row' : 'rows'}`}
                 variant="primary"
                 isDisabled={valid === 0}

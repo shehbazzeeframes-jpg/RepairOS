@@ -43,11 +43,14 @@ import { onHandText, receivedText } from '@/lib/stock-display';
 import { formatLocalDate, formatShortDate } from '@/lib/timezone';
 import { MovementTable } from './MovementTable';
 import { ProductDialogs, type ProductDialog } from './ProductDialogs';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 type DetailTab = 'movements' | 'purchase-orders' | 'tickets';
 
 export function ProductDetailPage({ id }: { id: string }) {
   const can = useCan();
+  const w = useCanWrite();
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -82,13 +85,16 @@ export function ProductDetailPage({ id }: { id: string }) {
   const more: DropdownMenuOption[] = [];
   if (can('purchasing.manage') && !p.archivedAt)
     more.push({ label: 'Create purchase order', onClick: () => router.push(`/inventory/purchase-orders/new?product=${p.id}${p.preferredSupplier ? `&supplier=${p.preferredSupplier.id}` : ''}`) });
-  if (can('inventory.manage') && can('inventory.view_cost')) more.push({ label: 'Edit average cost…', onClick: () => setDialog({ kind: 'cost', product: p }) });
+  if (can('inventory.manage') && can('inventory.view_cost')) more.push(gateWriteItem(w, { label: 'Edit average cost…', onClick: () => setDialog({ kind: 'cost', product: p }) }));
   if (can('inventory.manage'))
     more.push(
-      p.stock.trackStock
-        ? { label: 'Stop tracking stock', onClick: () => setDialog({ kind: 'stop-tracking', product: p }) }
-        : { label: 'Start tracking stock', onClick: () => setDialog({ kind: 'start-tracking', product: p }) },
-      p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) },
+      gateWriteItem(
+        w,
+        p.stock.trackStock
+          ? { label: 'Stop tracking stock', onClick: () => setDialog({ kind: 'stop-tracking', product: p }) }
+          : { label: 'Start tracking stock', onClick: () => setDialog({ kind: 'start-tracking', product: p }) },
+      ),
+      gateWriteItem(w, p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) }),
     );
 
   const setTab = (t: string) => router.replace(t === 'movements' ? pathname : `${pathname}?tab=${t}`, { scroll: false });
@@ -126,10 +132,10 @@ export function ProductDetailPage({ id }: { id: string }) {
           <Text color="secondary">{[`SKU ${p.sku}`, p.barcode ? `Barcode ${p.barcode}` : null, PRODUCT_KIND_LABELS[p.kind]].filter(Boolean).join(' · ')}</Text>
         </VStack>
         <HStack gap={2} wrap="wrap">
-          {can('inventory.adjust') ? <Button label="Adjust stock" variant="primary" onClick={() => setDialog({ kind: 'adjust', product: p })} /> : null}
-          {can('inventory.adjust') ? <Button label="Receive stock" onClick={() => setDialog({ kind: 'receive', product: p })} /> : null}
+          {can('inventory.adjust') ? <WriteButton label="Adjust stock" variant="primary" onClick={() => setDialog({ kind: 'adjust', product: p })} /> : null}
+          {can('inventory.adjust') ? <WriteButton label="Receive stock" onClick={() => setDialog({ kind: 'receive', product: p })} /> : null}
           <Button label="Print labels" onClick={labels} />
-          {can('inventory.manage') ? <Button label="Edit" onClick={() => setDialog({ kind: 'edit', productId: p.id })} /> : null}
+          {can('inventory.manage') ? <WriteButton label="Edit" onClick={() => setDialog({ kind: 'edit', productId: p.id })} /> : null}
           {more.length ? <MoreMenu label={`More actions for ${p.name}`} alignment="end" items={more} /> : null}
         </HStack>
       </HStack>
@@ -138,7 +144,7 @@ export function ProductDetailPage({ id }: { id: string }) {
           status="info"
           title="This product is archived"
           description="It's hidden from pickers and search. Its history is kept."
-          endContent={can('inventory.manage') ? <Button label="Restore" size="sm" onClick={() => setDialog({ kind: 'restore', product: p })} /> : undefined}
+          endContent={can('inventory.manage') ? <WriteButton label="Restore" size="sm" onClick={() => setDialog({ kind: 'restore', product: p })} /> : undefined}
         />
       ) : null}
       {isWide ? (
@@ -196,7 +202,7 @@ function StockCard({
             isCompact
             title={`Stock isn't tracked for this ${noun}`}
             description="Turn tracking on to count it, get low-stock alerts and take it out of stock when it's used on a ticket."
-            actions={can('inventory.manage') ? <Button label="Start tracking" variant="primary" onClick={onStart} /> : undefined}
+            actions={can('inventory.manage') ? <WriteButton label="Start tracking" variant="primary" onClick={onStart} /> : undefined}
           />
         ) : (
           <>
@@ -204,7 +210,7 @@ function StockCard({
               <Banner
                 status="warning"
                 title={`${-(p.stock.onHand ?? 0)} more ${-(p.stock.onHand ?? 0) === 1 ? 'was' : 'were'} used on tickets than you have. Receive stock or correct the count.`}
-                endContent={can('inventory.adjust') ? <Button label="Receive stock" size="sm" onClick={onReceive} /> : undefined}
+                endContent={can('inventory.adjust') ? <WriteButton label="Receive stock" size="sm" onClick={onReceive} /> : undefined}
               />
             ) : null}
             <MetadataList label={{ position: 'start', width: 132 }}>
@@ -354,7 +360,7 @@ function PurchaseOrdersTab({ product }: { product: InventoryProductDetail }) {
         <EmptyState
           isCompact
           title="Not on any purchase order"
-          actions={can('purchasing.manage') ? <Button label="Create purchase order" href={`/inventory/purchase-orders/new?product=${product.id}`} /> : undefined}
+          actions={can('purchasing.manage') ? <WriteButton label="Create purchase order" href={`/inventory/purchase-orders/new?product=${product.id}`} /> : undefined}
         />
       }
     />

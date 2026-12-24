@@ -126,7 +126,9 @@ async function main() {
   let digestEmailQueue: Queue<SendEmailJobData> | null = null;
   if (prisma) {
     const db = prisma;
-    const appUrl = loadNotifyConfig().appUrl;
+    const notifyCfg = loadNotifyConfig();
+    const appUrl = notifyCfg.appUrl;
+    const billingProvider = notifyCfg.billingProvider;
     const emails = new Queue<SendEmailJobData>(EMAIL_QUEUE, { connection });
     digestEmailQueue = emails;
     inventoryQueue = new Queue(INVENTORY_QUEUE, { connection });
@@ -140,7 +142,11 @@ async function main() {
         INVENTORY_QUEUE,
         (job) =>
           processInventoryJob(job, {
-            lowStockDigest: (now) => runLowStockDigests({ prisma: db, appUrl, enqueue, logger }, { now, mode: 'hourly' }),
+            lowStockDigest: (now) =>
+              runLowStockDigests(
+                { prisma: db, appUrl, enqueue, logger, billingProvider },
+                { now, mode: 'hourly' },
+              ),
             stockIntegrityCheck: () => runStockIntegrityCheck({ prisma: db, logger }),
             logger,
           }),

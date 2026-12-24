@@ -65,6 +65,7 @@ import {
 } from '@/lib/sprint3-queries';
 import { formatDayTime, formatLocalDate, formatShortDate, todayInZone } from '@/lib/timezone';
 import { TemplatesTab } from './TemplatesTab';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const TABS = ['channels', 'templates', 'quiet-hours', 'usage', 'log', 'unmatched'] as const;
 type TabKey = (typeof TABS)[number];
@@ -187,7 +188,7 @@ function ChannelsTab() {
               <Badge variant={sms.variant} label={sms.label} />
             </HStack>
             <Text color="secondary">{sms.account?.fromNumber ?? (a.smsOffered ? 'No number yet' : "SMS isn't available in Pakistan yet.")}</Text>
-            {a.smsOffered && !sms.account ? <Button label="Request an SMS number" size="sm" onClick={() => setRequesting('SMS')} /> : null}
+            {a.smsOffered && !sms.account ? <WriteButton label="Request an SMS number" size="sm" onClick={() => setRequesting('SMS')} /> : null}
           </VStack>
         </Card>
         <Card padding={4}>
@@ -207,7 +208,7 @@ function ChannelsTab() {
               <RadioListItem value="CLICK_TO_CHAT" label="Click-to-chat" description="Opens WhatsApp on this device with the message ready" />
               <RadioListItem value="API" label="WhatsApp API" description={wa.label === 'Active' ? 'Sent automatically' : 'Pending setup'} isDisabled={wa.label !== 'Active'} />
             </RadioList>
-            {!wa.account ? <Button label="Connect WhatsApp" size="sm" onClick={() => setRequesting('WHATSAPP')} /> : null}
+            {!wa.account ? <WriteButton label="Connect WhatsApp" size="sm" onClick={() => setRequesting('WHATSAPP')} /> : null}
           </VStack>
         </Card>
         <Card padding={4}>
@@ -221,7 +222,7 @@ function ChannelsTab() {
             <Text color="secondary">{`From ${a.email.fromName}`}</Text>
             <TextInput label="Reply-to email" isOptional value={replyTo ?? s.replyToEmail ?? ''} onChange={setReplyTo} type="email" />
             {replyTo !== null && replyTo !== (s.replyToEmail ?? '') ? (
-              <Button label="Save reply-to" size="sm" onClick={() => save.mutate({ version: s.version, replyToEmail: replyTo.trim() || null })} />
+              <WriteButton label="Save reply-to" size="sm" onClick={() => save.mutate({ version: s.version, replyToEmail: replyTo.trim() || null })} />
             ) : null}
           </VStack>
         </Card>
@@ -275,7 +276,7 @@ function RequestAccountDialog({ channel, onClose }: { channel: 'SMS' | 'WHATSAPP
           {channel === 'WHATSAPP' ? <TextInput label="WhatsApp number to connect" type="tel" value={whatsappNumber} onChange={setWhatsappNumber} /> : null}
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="secondary" onClick={onClose} />
-            <Button label="Send request" variant="primary" type="submit" isLoading={req.isPending} />
+            <WriteButton label="Send request" variant="primary" type="submit" isLoading={req.isPending} />
           </HStack>
         </VStack>
       </form>
@@ -310,7 +311,7 @@ function QuietHoursTab() {
         />
       </HStack>
       <HStack>
-        <Button label="Save quiet hours" variant="primary" type="submit" isDisabled={!draft} isLoading={save.isPending} />
+        <WriteButton label="Save quiet hours" variant="primary" type="submit" isDisabled={!draft} isLoading={save.isPending} />
       </HStack>
     </VStack>
   );
@@ -555,7 +556,7 @@ function LinkDialog({ message, onClose, onLinked }: { message: LogRow; onClose: 
         />
         <HStack gap={2} hAlign="end">
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Link" variant="primary" isDisabled={!ticket} isLoading={link.isPending} onClick={() => link.mutate()} />
+          <WriteButton label="Link" variant="primary" isDisabled={!ticket} isLoading={link.isPending} onClick={() => link.mutate()} />
         </HStack>
       </VStack>
     </Dialog>

@@ -115,7 +115,7 @@ export function sprint1Screenshots() {
         },
       });
       await page.goto('/settings/staff');
-      await expect(page.getByText('5 of 5 users')).toBeVisible();
+      await expect(page.getByText('5 of 5 used')).toBeVisible();
       await settle(page);
       await shot(page, 'staff-seat-limit');
     });

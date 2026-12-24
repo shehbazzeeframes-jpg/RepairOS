@@ -11,6 +11,8 @@
  * (same key, same body) and dropped when the server refuses the request.
  */
 
+import { ReadOnlyDialogBanner, WriteButton } from '@/components/billing/BillingBanner';
+import { isReadOnlyError } from '@/lib/billing';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
@@ -237,8 +239,11 @@ export function PaymentDialog({
         ) : complete.isError && !hasErrorCode(complete.error, 'TOTALS_CHANGED') ? (
           hasErrorCode(complete.error, 'REGISTER_SESSION_CLOSED', 'REGISTER_SESSION_REQUIRED') ? (
             <RequireSession register={register} reason="closed_now" />
+          ) : isReadOnlyError(complete.error) ? (
+            // §8.3: the shop became read-only between requests; the dialog keeps what was entered.
+            <ReadOnlyDialogBanner error={complete.error} />
           ) : hasErrorCode(complete.error, 'IDEMPOTENCY_KEY_REUSED') ? (
-            <Banner status="error" title={errorMessage(complete.error)} endContent={<Button label="Start the payment again" size="sm" variant="secondary" onClick={() => (attempt.renew(), setTenders([]), complete.reset())} />} />
+            <Banner status="error" title={errorMessage(complete.error)} endContent={<WriteButton label="Start the payment again" size="sm" variant="secondary" onClick={() => (attempt.renew(), setTenders([]), complete.reset())} />} />
           ) : (
             <Banner status="error" title={errorMessage(complete.error)} />
           )
@@ -464,7 +469,7 @@ function SaleComplete({ r, onNewSale }: { r: CheckoutResponse; onNewSale: () => 
           <Link href={`/sales/invoices/${inv.id}`}>{`Open ${inv.numberDisplay}`}</Link>
         </HStack>
         <HStack hAlign="end">
-          <Button ref={newRef} label="New sale" variant="primary" onClick={onNewSale} />
+          <WriteButton ref={newRef} label="New sale" variant="primary" onClick={onNewSale} />
         </HStack>
       </VStack>
       {printing ? <SalesPrintFrame kind="invoice" id={inv.id} paper={printing} onDone={() => setPrinting(null)} /> : null}

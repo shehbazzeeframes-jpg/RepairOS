@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
@@ -69,9 +70,32 @@ export async function createShopApi(
   name: string,
   country: 'US' | 'GB' | 'PK',
 ) {
-  const res = await ctx.post('/api/shops', { data: { name, country }, headers: jsonHeaders });
+  let res = await ctx.post('/api/shops', { data: { name, country }, headers: jsonHeaders });
+  if (res.status() === 403) {
+    // Sprint 6 F28: an unpaid owned shop blocks the next one. Older specs only need "a second shop", so pay for the
+    // blocking shop through the fake provider (BILLING_PROVIDER=fake) and try again.
+    const body = (await res.json()) as { code?: string; details?: { reason?: string; blockingShop?: { id: string } | null } };
+    if (body.code === 'SHOP_LIMIT_REACHED' && body.details?.reason === 'UNPAID_SHOP' && body.details.blockingShop) {
+      await payForShopApi(ctx, body.details.blockingShop.id);
+      res = await ctx.post('/api/shops', { data: { name, country }, headers: jsonHeaders });
+    }
+  }
   expect(res.status(), `create shop: ${await res.text()}`).toBe(201);
   return (await res.json()) as { id: string; name: string };
+}
+
+/** Subscribes `shopId` (made the active shop first) with the fake provider's checkout: checkout → pay → sync. */
+export async function payForShopApi(ctx: APIRequestContext, shopId: string) {
+  const sw = await ctx.post('/api/me/active-shop', { headers: jsonHeaders, data: { shopId } });
+  expect(sw.status(), `active shop: ${await sw.text()}`).toBe(200);
+  const co = await ctx.post('/api/billing/checkout', { headers: { ...jsonHeaders, 'idempotency-key': randomUUID() }, data: { interval: 'month' } });
+  expect(co.status(), `checkout: ${await co.text()}`).toBe(200);
+  const sessionId = new URL(((await co.json()) as { url: string }).url).searchParams.get('session')!;
+  const pay = await ctx.post('/api/billing/test/checkout_pay', { headers: jsonHeaders, data: { sessionId } });
+  expect(pay.status(), `checkout_pay: ${await pay.text()}`).toBe(200);
+  const sync = await ctx.post('/api/billing/sync', { headers: jsonHeaders, data: { sessionId } });
+  expect(sync.status(), `sync: ${await sync.text()}`).toBe(200);
+  return sessionId;
 }
 
 /** A brand-new owner with a brand-new shop (keeps tests independent of each other and of the seed). */

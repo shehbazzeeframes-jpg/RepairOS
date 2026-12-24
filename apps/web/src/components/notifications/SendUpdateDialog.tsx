@@ -43,6 +43,7 @@ import {
   openPendingTab,
   sendLabel,
 } from './ComposeParts';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const CUSTOM = '__custom';
 
@@ -229,7 +230,7 @@ export function SendUpdateDialog({
               ) : null}
               <HStack gap={2} hAlign="end">
                 <Button label="Cancel" variant="secondary" onClick={onClose} />
-                <Button
+                <WriteButton
                   label={effective ? sendLabel(effective, delivery, scheduled, c.quietHours.endsAt ? formatTime(c.quietHours.endsAt, shop) : null) : 'Send'}
                   variant="primary"
                   type="submit"

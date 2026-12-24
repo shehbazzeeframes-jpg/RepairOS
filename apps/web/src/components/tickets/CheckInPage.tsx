@@ -154,6 +154,7 @@ import {
   lineFromOption,
   useCheckInSuggestions,
 } from './CheckInSprint3';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 // ---------- Types ----------
 
@@ -1971,7 +1972,7 @@ function CheckInForm({
               }
               endContent={
                 errorCode(create.error) === 'WARRANTY_NOT_ALLOWED' ? (
-                  <Button
+                  <WriteButton
                     label="Create without the warranty link"
                     size="sm"
                     onClick={() => {
@@ -1981,7 +1982,7 @@ function CheckInForm({
                     }}
                   />
                 ) : errorCode(create.error) === 'CUSTOMER_ARCHIVED' && state.customer ? (
-                  <Button
+                  <WriteButton
                     label="Restore and use"
                     size="sm"
                     onClick={() => {

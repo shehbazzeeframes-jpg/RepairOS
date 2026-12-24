@@ -42,6 +42,7 @@ import { ChangeDue, InvoiceStatusBadge, PaymentStateBadge } from './Badges';
 import { RequireSession } from './RegisterBar';
 import { SalesPrintFrame } from './SalesPrint';
 import { TenderPanel } from './TenderPanel';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 type T = Pick<TicketDetail, 'id' | 'numberLabel' | 'status'> & { payment?: TicketPaymentSummary };
 
@@ -155,8 +156,8 @@ export function PaymentCard({
         {sell ? (
           <HStack gap={2} wrap="wrap">
             {a.checkOut ? <Button label="Check out" variant="primary" href={`/sales?ticket=${ticket.id}`} /> : null}
-            {a.takePayment ? <Button label="Take payment" variant="primary" onClick={onTakePayment} /> : null}
-            {a.takeDeposit ? <Button label="Take deposit" variant="secondary" onClick={onTakeDeposit} /> : null}
+            {a.takePayment ? <WriteButton label="Take payment" variant="primary" onClick={onTakePayment} /> : null}
+            {a.takeDeposit ? <WriteButton label="Take deposit" variant="secondary" onClick={onTakeDeposit} /> : null}
             {inv ? <Button label="Print invoice" variant="secondary" onClick={() => setPrinting({ kind: 'invoice', id: inv.id })} /> : null}
           </HStack>
         ) : null}
@@ -308,7 +309,7 @@ export function RefundDepositDialog({ ticket, onClose }: { ticket: T; onClose: (
         {save.isError ? <Banner status="error" title={errorMessage(save.error)} /> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" isDisabled={save.isPending} onClick={onClose} />
-          <Button label={`Refund ${money(p.depositNetMinor)}`} variant="primary" isLoading={save.isPending} isDisabled={left > 0 || !sessionId} onClick={() => save.mutate()} />
+          <WriteButton label={`Refund ${money(p.depositNetMinor)}`} variant="primary" isLoading={save.isPending} isDisabled={left > 0 || !sessionId} onClick={() => save.mutate()} />
         </DialogFooter>
       </VStack>
     </Dialog>

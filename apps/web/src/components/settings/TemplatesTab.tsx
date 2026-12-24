@@ -45,6 +45,7 @@ import { errorMessage } from '@/lib/errors';
 import { useSession } from '@/lib/shop-context';
 import { apiPath, qk3, useTemplates } from '@/lib/sprint3-queries';
 import { useDebounced } from '@/lib/use-debounced';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const CHANNELS: MessageChannel[] = ['SMS', 'WHATSAPP', 'EMAIL'];
 const WA_STATE: Record<string, { label: string; variant: 'success' | 'info' | 'error' | 'warning' }> = {
@@ -293,8 +294,8 @@ function ChannelEditor({ t }: { t: NotificationTemplate }) {
       ) : null}
       {tooLong ? <Banner status="error" title={`Too long: ${sms!.segments} parts. Keep SMS to 4 parts or fewer.`} /> : null}
       <HStack gap={2} hAlign="end">
-        <Button label="Reset to default" variant="ghost" isDisabled={t.isDefault} onClick={() => setConfirmReset(true)} />
-        <Button label="Save template" variant="primary" isDisabled={!dirty || tooLong || preview.isError || !body.trim()} isLoading={save.isPending} onClick={() => save.mutate()} />
+        <WriteButton label="Reset to default" variant="ghost" isDisabled={t.isDefault} onClick={() => setConfirmReset(true)} />
+        <WriteButton label="Save template" variant="primary" isDisabled={!dirty || tooLong || preview.isError || !body.trim()} isLoading={save.isPending} onClick={() => save.mutate()} />
       </HStack>
       <AlertDialog
         isOpen={confirmReset}

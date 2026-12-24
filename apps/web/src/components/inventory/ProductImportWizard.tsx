@@ -8,6 +8,7 @@
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { FileInput } from '@astryxdesign/core/FileInput';
 import { HStack } from '@astryxdesign/core/HStack';
@@ -349,7 +350,7 @@ export function ProductImportWizard({ onClose }: { onClose: () => void }) {
             {isCommitting ? <ProgressBar label={`Importing ${plural(valid, 'row')}. This can take up to 20 seconds.`} isIndeterminate /> : null}
             <DialogFooter>
               <Button label="Back to matching" variant="secondary" onClick={() => setStep(1)} isDisabled={isCommitting} />
-              <Button
+              <WriteButton
                 label={isCommitting ? 'Importing…' : valid === 0 ? 'Nothing to import' : `Import ${valid} valid ${valid === 1 ? 'row' : 'rows'}`}
                 variant="primary"
                 isDisabled={valid === 0}

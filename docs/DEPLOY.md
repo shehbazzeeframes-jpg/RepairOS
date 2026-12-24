@@ -133,7 +133,7 @@ deployments of the API to start; they never change the database, see "Previews" 
 | `DEMO_SEED` | first deploy only | `1` | type it to load the demo shops; **delete it after the first successful deploy** (otherwise every deploy resets the demo shops) |
 | `DEMO_PASSWORD` | with `DEMO_SEED` | 12+ characters | **demo password**. Every demo account signs in with it |
 | `LOG_LEVEL` | no | `info` | `debug` for more detail in the logs |
-| `BILLING_ASSUME_PAID` | no | `1` | gives every shop the paid SMS allowance (only matters once SMS is on) |
+| `BILLING_PROVIDER` | no | `fake` | `fake` (default on staging: Subscribe works without Stripe) or `none` (billing off: every shop complimentary). Production requires `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (test-mode keys only on staging). Replaces `BILLING_ASSUME_PAID` (delete it: production refuses to start while it is set) |
 
 Do **not** set `RESEND_API_KEY`, `TWILIO_*`, `S3_*`, `R2_*`, `QUEUE_TRANSPORT` (it is automatic on Vercel) or `PORT`.
 
@@ -232,9 +232,53 @@ has passed. CI itself needs no Vercel token: Vercel deploys from GitHub by itsel
 | Outbox page is "Not found" | `NEXT_PUBLIC_DEV_OUTBOX=1` missing on the web project (needs a web redeploy) | Add it and redeploy the web project |
 | Daily jobs not running | Cron needs a production deployment and `CRON_SECRET` | API project → **Settings → Cron Jobs** shows `/api/cron/daily`; "Run" there to test |
 
+## Billing with Stripe (Sprint 6)
+
+Staging runs `BILLING_PROVIDER=fake` with no Stripe keys: Subscribe opens an in-app test checkout and the test controls
+on Settings → Billing move the clock. To try real Stripe on staging (test mode only, `sk_test_…`; the API refuses
+`sk_live_…` with `REPAIROS_ENV=staging`), or in production:
+
+1. Stripe dashboard → **Developers → API keys**: copy the secret key into `STRIPE_SECRET_KEY`.
+2. Create the products and prices once from a machine with the key in `.env`: `pnpm billing:stripe-setup`. It is
+   idempotent: prices are found by lookup key, kept when unchanged, and replaced (new price takes the lookup key, the
+   old one is archived) when an amount changes. It also configures the Customer Portal (cancel at period end, payment
+   method, invoices, billing address, tax ID). The API refuses to start with `BILLING_PROVIDER=stripe` if any lookup key
+   is missing and names it.
+3. **Developers → Webhooks → Add endpoint**: `https://<api host>/api/billing/webhooks/stripe` with the events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
+   `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.paid`, `invoice.payment_failed`
+   (`STRIPE_HANDLED_EVENTS` in `packages/contracts`; others are acknowledged and ignored). Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
+4. **Settings → Billing → Subscriptions and emails → Manage failed payments**: Smart Retries over 2 weeks, then
+   **mark the subscription as unpaid** (story B9.4; not "cancel": an unpaid subscription keeps the customer's plan and
+   seats, and paying the open invoice from the portal reactivates it). The app's 14-day grace matches the retries;
+   UNPAID is read-only (`PAYMENT_FAILED`) until the invoice is paid. Also turn on the customer emails for failed
+   payments and expiring cards. `pnpm billing:stripe-setup` can't set these (Stripe has no API for them): set them by
+   hand in test mode and again in live mode.
+5. Set `BILLING_PROVIDER=stripe` and redeploy. On an environment that ran with `fake` before (staging), run
+   `pnpm billing:clear-fake --note "switched to Stripe test mode"` with that environment's `.env` right after the
+   redeploy: Stripe doesn't know the fake customer and subscription ids, so Subscribe and the portal would fail for
+   those shops until they are cleared. `STRIPE_AUTOMATIC_TAX=1` only once Stripe Tax is set up (R3).
+
+Every webhook is checked against the raw body and the signing secret (wrong or older than 5 minutes → 400), stored by
+event id before anything else (a repeat is a no-op), and applied by re-reading the subscription from Stripe, so
+out-of-order deliveries are safe. The daily cron (`/api/cron/daily`) re-syncs stale shops, sends the trial emails and
+records trial/grace/complimentary endings.
+
+Support actions (each writes an audit entry with actor "system" and your note; run with the target environment's
+`.env`):
+
+| Command                                                        | What it does                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `pnpm billing:comp --shop <id> --until 2027-06-30 --note "…"`  | Complimentary access until the date (refused while a live subscription exists) |
+| `pnpm billing:extend-trial --shop <id> --days 7 --note "…"`    | Extends the trial by 1–30 days and re-arms the trial emails                    |
+| `pnpm billing:sms-credits --shop <id> --adjust 500 --note "…"` | Adds (or with a negative number removes) SMS credits                           |
+| `pnpm billing:sync --shop <id>`                                | Re-reads the subscription from the provider                                    |
+| `pnpm billing:clear-fake [--shop <id>] --note "…"`             | After switching an environment from `BILLING_PROVIDER=fake` to `stripe`: clears the fake `fcus_…` / `fsub_…` ids (all shops, or one). A fake-paid shop goes back to its trial (read-only if the trial ended) and subscribes for real; complimentary shops stay complimentary |
+
 ## Going to production later
 
 Production is a separate pair of projects (or a Vercel custom environment) with `REPAIROS_ENV=production` (or unset):
-the API then **refuses to start** without Resend (`RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET`) and the
-demo seed is impossible. Never copy `DEMO_SEED`, `EMAIL_PROVIDER=disabled` or staging secrets to production, and move
+the API then **refuses to start** without Resend (`RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET`) or without
+`BILLING_PROVIDER=stripe` and both Stripe keys (see "Billing with Stripe"), and the demo seed is impossible. Never copy `DEMO_SEED`, `EMAIL_PROVIDER=disabled` or staging secrets to production, and move
 to the Pro plan first.

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DEFAULT_SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_TRIAL, GRACE_DELAY_SECONDS } from '@repairos/contracts';
+import { type BillingProviderName, DEFAULT_SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_TRIAL, GRACE_DELAY_SECONDS, parseBillingEnv } from '@repairos/contracts';
 import { type FieldKeyring, isFieldKeyUnset, parseFieldKeyring } from '@repairos/db';
 import { isDevNodeEnv, requireNodeEnv } from '@repairos/email';
 
@@ -19,13 +19,15 @@ export interface NotifyConfig {
   publicApiUrl: string;
   /** Monthly SMS segments of a paid shop (SMS_SEGMENTS_PLAN, B28). */
   smsSegmentsPlan: number;
-  /**
-   * Monthly SMS segments of a shop without a paid subscription (SMS_SEGMENTS_TRIAL). Until billing exists every shop
-   * is on trial, unless `billingAssumePaid`.
-   */
+  /** Monthly SMS segments of a shop in its trial without a subscription (SMS_SEGMENTS_TRIAL). */
   smsSegmentsTrial: number;
-  /** BILLING_ASSUME_PAID=1: treat every shop as paid (plan allowance), for demos until billing exists. */
-  billingAssumePaid: boolean;
+  /**
+   * Sprint 6 BILLING_PROVIDER (F23): `none` makes every shop complimentary (plan allowance, never read-only). The
+   * allowance itself comes from the shop's billing row (contracts `billingAccess`, F30).
+   */
+  billingProvider: BillingProviderName;
+  // (Review fix 1: no `billingAssumePaid` here. parseBillingEnv maps the removed BILLING_ASSUME_PAID itself; the API
+  // overwrites `billingProvider` with its strict `config.billing.provider`, so there is one source of truth.)
   /** AES-256-GCM keys for public-link tokens and subaccount auth tokens (FIELD_ENCRYPTION_KEY). */
   keyring: FieldKeyring;
   /** Svix secret of the Resend webhook (`whsec_…`); null = Resend webhooks are refused (403). */
@@ -80,7 +82,8 @@ export function loadNotifyConfig(env: NodeJS.ProcessEnv = process.env): NotifyCo
     publicApiUrl,
     smsSegmentsPlan: positiveInt(env.SMS_SEGMENTS_PLAN, DEFAULT_SMS_SEGMENTS_PLAN),
     smsSegmentsTrial: positiveInt(env.SMS_SEGMENTS_TRIAL, DEFAULT_SMS_SEGMENTS_TRIAL),
-    billingAssumePaid: env.BILLING_ASSUME_PAID?.trim() === '1',
+    // The worker never calls Stripe, so production without BILLING_PROVIDER means `stripe` here; the API is strict.
+    billingProvider: parseBillingEnv(env, { requireExplicitInProduction: false }).provider,
     keyring,
     resendWebhookSecret,
     graceSeconds: parseGraceSeconds(env.NOTIFICATION_GRACE_SECONDS, dev),

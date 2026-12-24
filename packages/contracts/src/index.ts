@@ -44,3 +44,8 @@ export * from './inventory-io';
 export * from './sales-helpers';
 export * from './sales';
 export * from './sales-print';
+// Sprint 6: reports, billing
+export * from './report-helpers';
+export * from './report-csv';
+export * from './reports';
+export * from './billing';

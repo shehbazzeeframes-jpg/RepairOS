@@ -88,7 +88,7 @@ describe('tax settings and rates (TX1, D1, D2)', () => {
   it('prices-include-tax toggle is audited', async () => {
     const owner = await ownerWithShop(app);
     const res = await owner.agent.patch('/api/shop/tax-settings').send({ pricesIncludeTax: true }).expect(200);
-    expect(res.body).toEqual({ pricesIncludeTax: true });
+    expect(res.body).toEqual({ pricesIncludeTax: true, taxReviewedAt: expect.any(String) });
     expect((await auditOf(adminDb, owner.shopId, 'shop.tax_settings_updated'))[0]).toMatchObject({
       before: { pricesIncludeTax: false },
       after: { pricesIncludeTax: true },

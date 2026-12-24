@@ -66,6 +66,7 @@ import {
   missingConsentSources,
   type ConsentValue,
 } from './ConsentEditor';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 interface PhoneRow {
   id?: string;
@@ -697,7 +698,7 @@ export function CustomerForm({ customer }: { customer: CustomerDetail | null }) 
           </VStack>
 
           <HStack gap={2}>
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label={isEdit ? 'Save changes' : 'Save customer'}

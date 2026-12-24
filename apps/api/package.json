@@ -12,7 +12,13 @@
     "start": "dotenv -e ../../.env -- node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "dotenv -e ../../.env -- vitest run"
+    "test": "dotenv -e ../../.env -- vitest run",
+    "billing:comp": "dotenv -e ../../.env -- tsx scripts/billing-support.ts comp",
+    "billing:extend-trial": "dotenv -e ../../.env -- tsx scripts/billing-support.ts extend-trial",
+    "billing:sms-credits": "dotenv -e ../../.env -- tsx scripts/billing-support.ts sms-credits",
+    "billing:sync": "dotenv -e ../../.env -- tsx scripts/billing-support.ts sync",
+    "billing:clear-fake": "dotenv -e ../../.env -- tsx scripts/billing-support.ts clear-fake",
+    "billing:stripe-setup": "dotenv -e ../../.env -- tsx scripts/billing-support.ts stripe-setup"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
@@ -40,7 +46,8 @@
     "pino-http": "^10.5.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "stripe": "^23.4.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

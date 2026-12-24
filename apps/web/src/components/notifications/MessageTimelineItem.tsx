@@ -32,6 +32,7 @@ import { messageHeadline, messageStatusChip, sharedNumberText, type StatusChip }
 import { useSession } from '@/lib/shop-context';
 import { AnyBody, apiPath } from '@/lib/sprint3-queries';
 import { formatTime } from '@/lib/timezone';
+import { WriteButton } from '@/components/billing/BillingBanner';
 
 const CHANNEL_ICON: Record<MessageChannel, typeof EnvelopeIcon> = {
   SMS: ChatBubbleLeftIcon,
@@ -142,7 +143,7 @@ export function MessageTimelineItem({
               <Button label="Retry" size="sm" isLoading={act.isPending} onClick={() => act.mutate({ id: m.id, action: 'retry' })} />
             ) : null}
             {m.actions.includes('SEND_ANOTHER_WAY') && onSendAnotherWay ? (
-              <Button label="Send another way" size="sm" variant="ghost" onClick={onSendAnotherWay} />
+              <WriteButton label="Send another way" size="sm" variant="ghost" onClick={onSendAnotherWay} />
             ) : null}
             {m.actions.includes('DISMISS') ? (
               <Button label="Dismiss" size="sm" variant="ghost" onClick={() => act.mutate({ id: m.id, action: 'dismiss' })} />

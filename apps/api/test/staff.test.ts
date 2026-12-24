@@ -128,7 +128,8 @@ describe('invites (S2, S3)', () => {
     expect(blocked.status).toBe(403);
     expect(ApiError.parse(blocked.body)).toMatchObject({
       code: 'SEAT_LIMIT_REACHED',
-      message: 'Your plan includes 5 users. Extra users are $5/month; billing arrives later.',
+      message: 'Your trial includes 5 users. Extra users are available after you subscribe.',
+      details: { limit: 5, canAddSeats: false, isTrial: true },
     });
 
     await owner.agent.post(`/api/staff/invites/${ids[0]}/revoke`).expect(204);

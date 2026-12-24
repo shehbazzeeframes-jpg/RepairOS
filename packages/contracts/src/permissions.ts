@@ -86,14 +86,37 @@ export const PERMISSIONS = [
    * labels for received items. Cannot create, edit, order, close or cancel POs, or receive a DRAFT.
    */
   'purchasing.receive',
+  /**
+   * Sprint 5: open Sales (POS), build a cart of retail items, services and ready tickets, check out, take payments and
+   * deposits, pay a balance due later, see the invoice list/detail, reprint and email invoices and receipts, return an
+   * excess deposit at checkout (E24), search invoices, the customer's Invoices tab.
+   */
   'pos.sell',
   /**
    * Sprint 3 (B3): override a ticket line's unit price and give a line discount (with a reason, audited).
-   * Sprint 5 adds POS/ticket-level discounts.
+   * Sprint 5: line discounts and price overrides at the POS, the ORDER discount, the EXEMPT tax class on a custom line
+   * (review L4), and a zero-price warranty line whose original warranty has expired or never existed (E37).
    */
   'pos.discount',
+  /**
+   * Sprint 5: refunds (credit notes) of any invoice, deposit refunds outside the Cancel flow, voiding any invoice while
+   * its session is open (front desk may void only its OWN invoice within 10 minutes, E19, without this key).
+   */
   'pos.refund',
+  /**
+   * Sprint 5 (new, E25): issue an invoice with a balance due (part or no payment) and Collect a ticket that still owes
+   * money, with a reason. Owner and Manager only.
+   */
+  'pos.allow_unpaid',
+  /**
+   * Sprint 5: open and close a register session (blind cash count, E11), pay in / pay out, print the Z-report of a
+   * session the user closed. Never shows expected cash by itself (that needs `reports.view`).
+   */
   'register.operate',
+  /**
+   * Sprint 5: expected cash live during a session, the session history and every Z-report, the dashboard "Sales today"
+   * tile. Sprint 6: the reports.
+   */
   'reports.view',
   'reports.export',
   'data.import',
@@ -149,6 +172,19 @@ export const SPRINT4_ENFORCED_PERMISSIONS = [
   'inventory.use_parts',
   'purchasing.manage',
   'purchasing.receive',
+] as const satisfies readonly Permission[];
+
+/**
+ * Keys whose routes/screens are enforced from Sprint 5 (story §0). One new key, `pos.allow_unpaid` (O/M, E25); no
+ * other grant changes. `reports.view` is enforced only for the session history and live expected cash this sprint.
+ */
+export const SPRINT5_ENFORCED_PERMISSIONS = [
+  'pos.sell',
+  'pos.discount',
+  'pos.refund',
+  'pos.allow_unpaid',
+  'register.operate',
+  'reports.view',
 ] as const satisfies readonly Permission[];
 
 const MANAGER: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'shop.delete');

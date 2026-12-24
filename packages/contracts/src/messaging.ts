@@ -26,7 +26,13 @@ export const MESSAGE_CHANNEL_LABELS: Record<MessageChannel, string> = { SMS: 'SM
 export const MessageDirection = z.enum(['OUTBOUND', 'INBOUND']);
 export type MessageDirection = z.infer<typeof MessageDirection>;
 
-export const MessageTrigger = z.enum(['STATUS', 'QUOTE', 'MANUAL', 'KEYWORD_REPLY']);
+/**
+ * Sprint 5 (§8 PR3.4, E31, R2): receipt emails are `Message`s of trigger INVOICE / CREDIT_NOTE / DEPOSIT_RECEIPT /
+ * PAYMENT_RECEIPT (channel EMAIL only, transactional: no consent, no quiet hours). They link `invoiceId`, `refundId`
+ * (credit note) or `paymentId` instead of a ticket; `ticketId`/`customerId` are optional for them (walk-in sales).
+ */
+export const MessageTrigger = z.enum(['STATUS', 'QUOTE', 'MANUAL', 'KEYWORD_REPLY', 'INVOICE', 'CREDIT_NOTE', 'DEPOSIT_RECEIPT', 'PAYMENT_RECEIPT']);
+export const RECEIPT_MESSAGE_TRIGGERS = ['INVOICE', 'CREDIT_NOTE', 'DEPOSIT_RECEIPT', 'PAYMENT_RECEIPT'] as const satisfies readonly MessageTrigger[];
 export type MessageTrigger = z.infer<typeof MessageTrigger>;
 
 /**

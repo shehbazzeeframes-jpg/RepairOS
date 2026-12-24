@@ -3,6 +3,7 @@ import { IsoDateTime } from './common';
 import { AttachmentKind, AttachmentVisibility, SignatureContext } from './attachments';
 import { CustomerExport } from './customers';
 import { MessageChannel, MessageDirection, MessageStatus } from './messaging';
+import { InvoiceStatus, PaymentKind, PaymentMethod } from './sales-helpers';
 import { QuoteTotals } from './tax-engine';
 import { QuoteDecisionChannel, QuoteDecisionValue, QuoteDecisionVia, QuoteLineSnapshot } from './ticket-items';
 
@@ -65,6 +66,10 @@ export const CustomerExportManifest = z.object({
     signatures: z.number().int(),
     messages: z.number().int(),
     quoteDecisions: z.number().int(),
+    /** Sprint 5 (§10.6, R4). Optional so v2 readers of older exports still parse. */
+    invoices: z.number().int().optional(),
+    payments: z.number().int().optional(),
+    creditNotes: z.number().int().optional(),
   }),
   files: z.array(CustomerExportFile),
 });
@@ -127,5 +132,54 @@ export const CustomerExportJson = CustomerExport.extend({
       deliveredAt: IsoDateTime.nullable(),
     }),
   ),
+  /**
+   * Sprint 5 (§10.6, R4): invoices with their bill-to snapshot and lines, payments (method, amount, last 4 — never more),
+   * and credit notes. Receipt emails are in `messages`. Optional only so older exports still parse.
+   */
+  invoices: z
+    .array(
+      z.object({
+        numberDisplay: z.string(),
+        issuedAt: IsoDateTime,
+        status: InvoiceStatus,
+        currency: z.string(),
+        billToName: z.string().nullable(),
+        billToAddress: z.string().nullable(),
+        billToEmail: z.string().nullable(),
+        buyerTaxId: z.string().nullable(),
+        ticketNumbers: z.array(z.string()),
+        lines: z.array(z.object({ description: z.string(), quantity: z.number().int(), totalMinor: z.number().int(), taxMinor: z.number().int(), warrantyEndsOn: z.string().nullable() })),
+        totalMinor: z.number().int(),
+        paidMinor: z.number().int(),
+        balanceDueMinor: z.number().int(),
+      }),
+    )
+    .optional(),
+  payments: z
+    .array(
+      z.object({
+        kind: PaymentKind,
+        method: PaymentMethod,
+        methodLabel: z.string(),
+        amountMinor: z.number().int(),
+        cardLast4: z.string().nullable(),
+        invoiceNumber: z.string().nullable(),
+        ticketNumber: z.string().nullable(),
+        createdAt: IsoDateTime,
+      }),
+    )
+    .optional(),
+  creditNotes: z
+    .array(
+      z.object({
+        numberDisplay: z.string().nullable(),
+        kind: z.enum(['INVOICE', 'DEPOSIT']),
+        invoiceNumber: z.string().nullable(),
+        totalMinor: z.number().int(),
+        reason: z.string(),
+        createdAt: IsoDateTime,
+      }),
+    )
+    .optional(),
 });
 export type CustomerExportJson = z.infer<typeof CustomerExportJson>;

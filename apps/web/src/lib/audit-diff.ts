@@ -67,6 +67,11 @@ export const ENTITY_LABELS: Record<AuditEntityType, string> = {
   Supplier: 'Supplier',
   PurchaseOrder: 'Purchase order',
   StockCount: 'Stock count',
+  Invoice: 'Invoice',
+  Refund: 'Credit note',
+  Payment: 'Payment',
+  Register: 'Register',
+  RegisterSession: 'Register session',
 };
 
 export function fieldLabel(key: string): string {

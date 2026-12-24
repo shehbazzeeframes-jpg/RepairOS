@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { InvoiceEmailedData, PaymentRecordedData, TicketPaymentFilter, TicketPaymentSummary, WarrantyLine } from './sales';
+import { TicketPaymentState } from './sales-helpers';
 import {
   CursorQuery,
   IdParam,
@@ -249,6 +251,11 @@ export const TicketListItem = z.object({
    */
   hasUnreadReply: z.boolean().default(false),
   lastMessageFailed: z.boolean().default(false),
+  /**
+   * Sprint 5 (§8.7): the "Payment" column. Optional until the API fills it (absent = NONE). Amounts are shown to every
+   * role (technicians see "Balance due $40.00"), never tender details.
+   */
+  payment: z.object({ state: TicketPaymentState, depositMinor: z.number().int(), balanceDueMinor: z.number().int().nullable() }).optional(),
 });
 export type TicketListItem = z.infer<typeof TicketListItem>;
 
@@ -282,8 +289,11 @@ export const TicketDetail = z.object({
   dueAt: IsoDateTime,
   dueHasTime: z.boolean(),
   isOverdue: z.boolean(),
-  /** "Warranty for T-0998" (root original). */
-  warrantyOf: TicketLink.nullable(),
+  /**
+   * "Warranty for T-0998" (root original). Sprint 5 (contract ask 8, G21): `coveredLines` = the original's lines with
+   * their warranty status, for "Add warranty repair" (optional until the API fills it).
+   */
+  warrantyOf: TicketLink.extend({ coveredLines: z.array(WarrantyLine).optional() }).nullable(),
   /** "Warranty ticket: T-1101" (newest first). */
   warrantyTickets: z.array(TicketLink),
   closedAt: IsoDateTime.nullable(),
@@ -329,6 +339,13 @@ export const TicketDetail = z.object({
    * shows "Customer signature required" up front. The API rule (400 SIGNATURE_REQUIRED) is unchanged.
    */
   signatureModes: z.object({ intake: SignatureMode, pickup: SignatureMode }),
+  /**
+   * Sprint 5 (contract ask 3): the Payment card. Tender fields are stripped for users without `pos.sell`. Optional
+   * until the API fills it.
+   */
+  payment: TicketPaymentSummary.optional(),
+  /** Sprint 5 (WA2, contract ask 8): this ticket's covered lines with status (Warranty card). */
+  warranty: z.array(WarrantyLine).optional(),
 });
 export type TicketDetail = z.infer<typeof TicketDetail>;
 
@@ -428,6 +445,8 @@ export const TicketListQuery = z
     q: SearchText.optional(),
     /** Sprint 3 filters "Quote declined" / "Awaiting approval" (a PENDING, unexpired revision). */
     quote: z.enum(['declined', 'awaiting_approval']).optional(),
+    /** Sprint 5 (§8.7): Payment filter. */
+    payment: TicketPaymentFilter.optional(),
     sort: TicketSort.default('default'),
     cursor: CursorQuery,
     limit: PageSizeQuery,
@@ -689,7 +708,7 @@ export const TIMELINE_EVENT_TYPES = [
   'approval_decided',
   'item_added',
   'item_removed',
-  // reserved for Sprint 5 (payments)
+  // reserved in Sprint 2, written from Sprint 5 (payments)
   'payment_recorded',
   // new in Sprint 3 (§6.12)
   'item_changed',
@@ -700,6 +719,8 @@ export const TIMELINE_EVENT_TYPES = [
   'message_received',
   'public_link_shared',
   'public_link_revoked',
+  // new in Sprint 5 (§10.7)
+  'invoice_emailed',
 ] as const;
 export const TimelineEventType = z.enum(TIMELINE_EVENT_TYPES);
 export type TimelineEventType = z.infer<typeof TimelineEventType>;
@@ -747,8 +768,6 @@ const base = {
   /** null = system (e.g. passcode deleted on close) */
   actor: UserRef.nullable(),
 };
-
-const reserved = <T extends TimelineEventType>(type: T) => z.object({ ...base, type: z.literal(type), data: z.record(z.unknown()) });
 
 /**
  * One timeline item. Values in `before`/`after` are raw stored values (instants ISO UTC, estimate as Money, due as
@@ -916,7 +935,9 @@ export const TicketTimelineItem = z.discriminatedUnion('type', [
   }),
   z.object({ ...base, type: z.literal('public_link_shared'), data: z.object({ via: z.enum(['COPIED', 'MESSAGE', 'PRINT']) }) }),
   z.object({ ...base, type: z.literal('public_link_revoked'), data: z.object({ reason: z.enum(['staff_reset', 'customer_erased']) }) }),
-  reserved('payment_recorded'),
+  /** Sprint 5: deposits, checkout, later payments, refunds, voids, deposit refunds, unpaid collection. */
+  z.object({ ...base, type: z.literal('payment_recorded'), data: PaymentRecordedData }),
+  z.object({ ...base, type: z.literal('invoice_emailed'), data: InvoiceEmailedData }),
 ]);
 export type TicketTimelineItem = z.infer<typeof TicketTimelineItem>;
 

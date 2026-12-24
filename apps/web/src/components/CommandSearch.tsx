@@ -105,7 +105,9 @@ export function searchItems(
     if (i > 0) items.unshift(...items.splice(i, 1));
   }
   if (exact) {
-    const key = exact.kind === 'ticket' ? `ticket:${exact.ticketId}` : `device:${exact.deviceId}`;
+    // Sprint 5 adds invoice / credit-note exact matches (rows rendered by the sales UI).
+    const key =
+      exact.kind === 'ticket' ? `ticket:${exact.ticketId}` : exact.kind === 'device' ? `device:${exact.deviceId}` : exact.kind === 'invoice' ? `invoice:${exact.invoiceId}` : `credit_note:${exact.refundId}`;
     const i = items.findIndex((x) => x.id === key);
     if (i > 0) items.unshift(...items.splice(i, 1));
   }

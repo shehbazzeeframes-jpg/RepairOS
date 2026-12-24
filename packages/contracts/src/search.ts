@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SearchInvoiceResult } from './sales';
 import { IsoDateTime, QueryBoolean, SearchText } from './common';
 import { CustomerKind } from './customers';
 import { DeviceType } from './devices';
@@ -75,11 +76,19 @@ export const GlobalSearchResponse = z.object({
    * `isExactMatch` product opens it when `exactMatch` is null (tickets win, C25).
    */
   products: z.array(SearchProductResult).optional(),
+  /**
+   * Sprint 5 (§10.2, contract ask 15, `pos.sell`): invoice and credit-note numbers (any prefix,
+   * `parseDocumentNumberQuery`); an exact number first (`isExactMatch`). Absent without `pos.sell`.
+   */
+  invoices: z.array(SearchInvoiceResult).optional(),
   /** Where Enter jumps for an exact ticket number / full IMEI / full serial; null otherwise. */
   exactMatch: z
     .discriminatedUnion('kind', [
       z.object({ kind: z.literal('ticket'), ticketId: z.string() }),
       z.object({ kind: z.literal('device'), deviceId: z.string(), customerId: z.string(), ticketId: z.string().nullable() }),
+      /** Sprint 5 (E38): an exact invoice / credit-note number. */
+      z.object({ kind: z.literal('invoice'), invoiceId: z.string() }),
+      z.object({ kind: z.literal('credit_note'), refundId: z.string() }),
     ])
     .nullable(),
 });

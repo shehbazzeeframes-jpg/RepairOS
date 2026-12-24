@@ -23,7 +23,8 @@ describe('pricing lock and quote source (LI4, LI5, B9, B12)', () => {
   it('lines are editable until the ticket is closed (or invoiced in Sprint 5)', () => {
     for (const c of ['OPEN', 'WAITING', 'READY'] as const) expect(canEditLines({ statusCategory: c })).toEqual({ ok: true });
     expect(canEditLines({ statusCategory: 'CLOSED' })).toEqual({ ok: false, code: 'TICKET_CLOSED' });
-    expect(canEditLines({ statusCategory: 'OPEN', hasInvoice: true })).toEqual({ ok: false, code: 'TICKET_CLOSED' });
+    expect(canEditLines({ statusCategory: 'OPEN', hasInvoice: true })).toEqual({ ok: false, code: 'TICKET_INVOICED' });
+    expect(canEditLines({ statusCategory: 'CLOSED', hasInvoice: true })).toEqual({ ok: false, code: 'TICKET_INVOICED' });
   });
   it('source: lines win, then the Sprint 2 estimate, else none', () => {
     expect(quoteSource({ lineCount: 2, estimateMinor: 12_000 })).toBe('lines');

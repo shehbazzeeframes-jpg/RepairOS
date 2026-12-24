@@ -111,7 +111,7 @@ export class BillingService {
   }
 
   private get providerName(): BillingProviderName {
-    return this.config.notify.billingAssumePaid ? 'none' : this.config.billing.provider;
+    return this.config.billing.provider;
   }
 
   private db(actor: Pick<Actor, 'shopId' | 'userId'>) {
@@ -482,18 +482,32 @@ export class BillingService {
 
   /** The row for a subscription change (live, ACTIVE or TRIALING with a subscription). */
   private async changeable(actor: Actor): Promise<{ row: Row; region: PriceRegion; tz: string }> {
-    return this.db(actor).tx(async (tx) => {
-      const { row, country, timezone } = await lockBillingRow(tx, actor.shopId);
-      const live = !!row.stripeSubscriptionId && isLiveStripeStatus(row.stripeStatus);
-      if (!live || (row.stripeStatus !== 'active' && row.stripeStatus !== 'trialing')) {
-        throw apiError('SUBSCRIPTION_REQUIRED', undefined, 'This needs an active subscription.');
-      }
-      return {
-        row,
-        region: (row.priceRegion as PriceRegion | null) ?? priceRegionFor(country),
-        tz: timezone,
-      };
-    });
+    return this.db(actor).tx((tx) => this.changeableInTx(tx, actor));
+  }
+
+  /** Locks `shop_billing` FOR UPDATE (invites take it FOR SHARE, so seat counts can't move while it is held). */
+  private async changeableInTx(
+    tx: ScopedTx,
+    actor: Actor,
+  ): Promise<{ row: Row; region: PriceRegion; tz: string }> {
+    const { row, country, timezone } = await lockBillingRow(tx, actor.shopId);
+    const live = !!row.stripeSubscriptionId && isLiveStripeStatus(row.stripeStatus);
+    if (!live || (row.stripeStatus !== 'active' && row.stripeStatus !== 'trialing')) {
+      throw apiError('SUBSCRIPTION_REQUIRED', undefined, 'This needs an active subscription.');
+    }
+    return {
+      row,
+      region: (row.priceRegion as PriceRegion | null) ?? priceRegionFor(country),
+      tz: timezone,
+    };
+  }
+
+  /**
+   * Review fix 3: a change charged now that Stripe left pending (declined card) changed nothing: say so instead of
+   * returning the unchanged details as if it worked. The subscription itself was applied (old items, current status).
+   */
+  private assertNotPending(sub: AppliedSubscription): void {
+    if (sub.pendingUpdate) throw apiError('BILLING_PAYMENT_FAILED');
   }
 
   private preview(
@@ -550,12 +564,19 @@ export class BillingService {
       }),
     );
     await this.apply(actor, sub, now);
+    this.assertNotPending(sub);
     return this.details(actor, now);
   }
 
+  /** Review fix 7: seats are counted in the same transaction that holds `shop_billing` FOR UPDATE. */
   private async seatCheck(actor: Actor, extraSeats: number, now: Date) {
-    const { row, region, tz } = await this.changeable(actor);
-    const used = await this.db(actor).tx((tx) => seatsUsed(tx, now));
+    return this.db(actor).tx(async (tx) => {
+      const r = await this.changeableInTx(tx, actor);
+      return { ...r, change: this.seatChange(r.row, extraSeats, await seatsUsed(tx, now)) };
+    });
+  }
+
+  private seatChange(row: Row, extraSeats: number, used: number) {
     const change = extraSeatsChange(row.extraSeats, extraSeats, used);
     if (!change.ok) {
       if (change.code === 'SEATS_IN_USE') {
@@ -572,7 +593,7 @@ export class BillingService {
       }
       throw new ApiException(400, 'VALIDATION_FAILED', 'Extra users must be 0 to 20');
     }
-    return { row, region, tz, change };
+    return change;
   }
 
   /** GET /api/billing/seats/preview?extraSeats=N (G12). */
@@ -599,30 +620,83 @@ export class BillingService {
     return this.preview(region, tz, r, interval, extraSeats, row.currentPeriodEnd);
   }
 
-  /** PUT /api/billing/seats { extraSeats, version } (BL5). */
+  /**
+   * PUT /api/billing/seats { extraSeats, version } (BL5).
+   * Review fix 7: the version check, the seat count and (for a cut) the new lower limit are one FOR UPDATE transaction:
+   * a cut writes the lower `extraSeats` BEFORE calling the provider (version + 1), so an invite racing the Stripe call
+   * already sees the lower limit and `used` can never end above it. If the provider call fails, the old value is put
+   * back (only if nothing else changed the row since). More seats are granted only from what the provider returns.
+   */
   async setSeats(
     actor: Actor,
     input: { extraSeats: number; version: number },
     key: string,
     now = new Date(),
   ): Promise<BillingDetails> {
-    const { row, region, change } = await this.seatCheck(actor, input.extraSeats, now);
-    if (row.version !== input.version) throw apiError('STALE_RECORD');
+    const { row, region, change, reserved } = await this.db(actor).tx(async (tx) => {
+      const r = await this.changeableInTx(tx, actor);
+      if (r.row.version !== input.version) throw apiError('STALE_RECORD');
+      const c = this.seatChange(r.row, input.extraSeats, await seatsUsed(tx, now));
+      let reservedVersion: number | null = null;
+      if (c.direction === 'down') {
+        reservedVersion = r.row.version + 1;
+        await tx.shopBilling.updateMany({
+          where: { shopId: actor.shopId, version: r.row.version },
+          data: { extraSeats: input.extraSeats, version: reservedVersion },
+        });
+        await writeBillingAudit(tx, {
+          shopId: actor.shopId,
+          actorUserId: actor.userId,
+          action: 'billing.seats_changed',
+          entityId: r.row.id,
+          before: { extraSeats: r.row.extraSeats },
+          after: { extraSeats: input.extraSeats },
+        });
+      }
+      return { ...r, change: c, reserved: reservedVersion };
+    });
     if (change.direction !== 'none') {
-      const sub = await providerCall(() =>
-        this.provider.updateSubscription({
-          subscriptionId: row.stripeSubscriptionId!,
-          customerId: row.stripeCustomerId!,
-          region,
-          interval: (row.interval as BillingInterval | null) ?? 'month',
-          extraSeats: input.extraSeats,
-          prorationBehavior: change.prorationBehavior!,
-          idempotencyKey: `seats-${actor.shopId}-${key}`,
-        }),
-      );
+      let sub: AppliedSubscription;
+      try {
+        sub = await providerCall(() =>
+          this.provider.updateSubscription({
+            subscriptionId: row.stripeSubscriptionId!,
+            customerId: row.stripeCustomerId!,
+            region,
+            interval: (row.interval as BillingInterval | null) ?? 'month',
+            extraSeats: input.extraSeats,
+            prorationBehavior: change.prorationBehavior!,
+            idempotencyKey: `seats-${actor.shopId}-${key}`,
+          }),
+        );
+      } catch (err) {
+        if (reserved !== null) await this.releaseSeatCut(actor, row, input.extraSeats, reserved);
+        throw err;
+      }
       await this.apply(actor, sub, now);
+      this.assertNotPending(sub);
     }
     return this.details(actor, now);
+  }
+
+  /** The provider refused a seat cut: restore the old limit unless something else changed the row meanwhile. */
+  private async releaseSeatCut(actor: Actor, row: Row, cutTo: number, reservedVersion: number) {
+    await this.db(actor).tx(async (tx) => {
+      const { row: now } = await lockBillingRow(tx, actor.shopId);
+      if (now.version !== reservedVersion || now.extraSeats !== cutTo) return;
+      await tx.shopBilling.updateMany({
+        where: { shopId: actor.shopId, version: reservedVersion },
+        data: { extraSeats: row.extraSeats, version: { increment: 1 } },
+      });
+      await writeBillingAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'billing.seats_changed',
+        entityId: row.id,
+        before: { extraSeats: cutTo },
+        after: { extraSeats: row.extraSeats, reason: 'provider_failed' },
+      });
+    });
   }
 
   /** POST /api/billing/resume (B3.4). */

@@ -488,7 +488,7 @@ export class NotificationEngine {
   /**
    * Charges SMS segments under the month's row lock (level 10): parallel workers can't overspend (§6.12). Sprint 6
    * (F31): what the monthly allowance doesn't cover is taken from SMS bundle credits (`shop_sms_credits`, locked after
-   * the usage month, README lock level 7) before the manual-only overflow; read-only shops (allowance 0) never spend
+   * the usage month, README lock level 11) before the manual-only overflow; read-only shops (allowance 0) never spend
    * credits. Credits taken are recorded on the message (`creditCharged`) and the month (`creditSegments`), so a failed
    * send gives back exactly those (`refundSms`).
    */
@@ -598,7 +598,7 @@ export class NotificationEngine {
              "overflowSegments" = GREATEST(0, "overflowSegments" - ${m.overflowCharged}),
              "creditSegments" = GREATEST(0, "creditSegments" - ${credit}), "updatedAt" = now() AT TIME ZONE 'UTC'
       WHERE "shopId" = ${m.shopId} AND "month" = ${m.usageMonth}`;
-    // Lock order: the usage month (above) before the credits row (level 7).
+    // Lock order: the usage month (above) before the credits row (level 11).
     if (credit > 0) await returnSmsCredits(tx, m.shopId, credit);
     await tx.message.update({
       where: { id: m.id },

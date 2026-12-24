@@ -14,6 +14,7 @@ import {
   ensureQuoteDefaults,
   ensureSalesDefaults,
   ensureTicketDefaults,
+  ownedShopsBilling,
   type ScopedTx,
   type Shop as ShopRow,
 } from '@repairos/db';
@@ -113,20 +114,16 @@ export class ShopsService {
    * stay. Also `MeResponse.shopCreation`, so the web can disable "Create a new shop" with the reason.
    */
   async creationState(userId: string, now = new Date()): Promise<ShopCreation & { owned: number }> {
-    const memberships = await this.prisma.membershipsOf(userId);
-    const owned = memberships.filter((m) => m.status === 'ACTIVE' && m.role === 'OWNER');
+    // Review fix 11: one query for every owned shop's billing row (was a transaction per shop on each GET /api/me).
+    const owned = await this.prisma.forUser(userId, (tx) => ownedShopsBilling(tx));
     if (owned.length >= this.config.shopOwnedLimit)
       return { allowed: false, reason: 'CAP', blockingShop: null, owned: owned.length };
-    for (const m of [...owned].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-      const access = await this.billing.forShop(m.shopId, userId, now);
-      if (!access.paid) {
-        const shop = await this.prisma
-          .forShop({ shopId: m.shopId, userId })
-          .client.shop.findFirst({ select: { id: true, name: true } });
+    for (const snap of owned) {
+      if (!this.billing.fromSnapshot(snap, now).paid) {
         return {
           allowed: false,
           reason: 'UNPAID_SHOP',
-          blockingShop: shop ? { id: shop.id, name: shop.name } : null,
+          blockingShop: { id: snap.shopId, name: snap.shopName },
           owned: owned.length,
         };
       }

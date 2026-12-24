@@ -494,7 +494,7 @@ later re-categorisation of a status does not count). Indexes for the reports (st
 | # | Rows | Mode | Taken by |
 |---|---|---|---|
 | 1a | `shop_billing` | `FOR UPDATE` (`loadBillingSnapshot(tx, shopId, 'update')`) when applying a subscription, seats or support changes; `FOR SHARE` (`'share'`) for seat checks on invite / reactivate; plain read on every request | webhook apply, billing actions, seat checks |
-| 7 | `shop_sms_credits` | `FOR UPDATE` (`lockSmsCredits`), LAST, after the SMS usage month row | SMS send that spills over the monthly allowance, bundle grant, returns on failed sends |
+| 11 | `shop_sms_credits` | `FOR UPDATE` (`lockSmsCredits`), LAST, after the SMS usage month row (level 10) | SMS send that spills over the monthly allowance, bundle grant (after the grant insert), returns on failed sends |
 
 Consumption order (B7): the monthly allowance first (`sms_usage_months.segments`), then credits
 (`consumeSmsCredits` takes at most the balance and returns what it took; `creditSegments` / `messages.creditCharged`
@@ -512,7 +512,9 @@ Functions:
 | `app_mark_billing_webhook_event_processed(eventId, shopId)` | DEFINER | |
 | `app_purge_billing_webhook_events(before)` → int | DEFINER | Daily cleanup |
 | `app_billing_shop_by_stripe_ids(customer, subscription)` → shopId | DEFINER | Webhook → shop lookup (no shop context yet) |
-| `app_billing_due_shops(now)` → shopIds | DEFINER | Daily job: trials ending / ended, past-due grace ending, complimentary ending. Migration `20261230090000_sprint6_billing_due_shops` adds PAST_DUE shops whose 14-day grace ended (up to 22 days) and COMPLIMENTARY shops that ended in the last 7 days, so the read-only transition is recorded |
+| `app_billing_due_shops(now)` → shopIds | DEFINER | Daily job: trials ending / ended, past-due grace ending, complimentary ending. Migration `20261230090000_sprint6_billing_due_shops` adds PAST_DUE shops whose 14-day grace ended (up to 22 days) and COMPLIMENTARY shops that ended in the last 7 days, so the read-only transition is recorded. Review fix `20261231090000_sprint6_billing_due_shops_live`: a final (`canceled` / `incomplete_expired`) subscription is no longer re-synced (it used to overwrite a support COMPLIMENTARY period) |
+| `app_billing_fake_shops()` → shopIds | DEFINER | `pnpm billing:clear-fake`: shops still holding fake-provider ids (`fcus_…` / `fsub_…`) after an environment moved from `fake` to `stripe` |
+| `app_owned_shops_billing()` → snapshot rows | DEFINER | GET /api/me / extra-shop rule (F28): billing snapshots of the shops the current user (`app.user_id`, `userTx`) owns as ACTIVE OWNER, one query |
 
 Backfill: every existing shop gets a 14-day trial **from the migration** (not from its creation date, so no live shop
 turns read-only on deploy); `seed_shop_%` shops become COMPLIMENTARY. The seed sets the demo shops COMPLIMENTARY on

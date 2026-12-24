@@ -4,7 +4,7 @@ import type { RawSqlTx } from './tickets';
 /**
  * Sprint 6 billing helpers (docs/stories/sprint6-reports-billing-polish.md B11, F18–F31; README "Sprint 6"). The access
  * rule itself is the pure contracts `billingAccess(snapshot, now, opts)`; this file only reads and writes the rows.
- * Lock order: `shop_billing` is level 1a (right after the shop row), `shop_sms_credits` level 7 (after
+ * Lock order: `shop_billing` is level 1a (right after the shop row), `shop_sms_credits` level 11 (after
  * `sms_usage_months`). No billing path locks a money or stock row.
  */
 
@@ -71,6 +71,20 @@ export async function loadBillingSnapshot(tx: RawSqlTx, shopId: string, lock?: '
   return { ...r, status };
 }
 
+/**
+ * Review fix 11: the billing snapshots of every shop the transaction's user (`userTx`, app.user_id) owns as an ACTIVE
+ * OWNER, oldest membership first, in one query (SECURITY DEFINER `app_owned_shops_billing`; same columns as
+ * `loadBillingSnapshot`). For GET /api/me and the extra-shop rule (F28).
+ */
+export async function ownedShopsBilling(tx: RawSqlTx): Promise<(BillingSnapshotRow & { shopName: string })[]> {
+  type Row = Omit<BillingSnapshotRow, 'status'> & { status: string; shopName: string };
+  const rows = await tx.$queryRaw<Row[]>`SELECT * FROM app_owned_shops_billing()`;
+  return rows.map((r) => ({
+    ...r,
+    status: (BILLING_STATUSES_DB as readonly string[]).includes(r.status) ? (r.status as BillingStatusDb) : 'TRIALING',
+  }));
+}
+
 // ---------- SMS credits (F31, B7) ----------
 
 export class SmsCreditsBelowZeroError extends Error {
@@ -115,7 +129,7 @@ export async function grantSmsCredits(tx: RawSqlTx, g: SmsCreditGrantInput): Pro
   return { granted: true, balance: row?.balance ?? balance + g.segments };
 }
 
-/** Locks the shop's credit row (level 7, FOR UPDATE), creating it at 0 if missing, and returns the balance. */
+/** Locks the shop's credit row (level 11, FOR UPDATE), creating it at 0 if missing, and returns the balance. */
 export async function lockSmsCredits(tx: RawSqlTx, shopId: string): Promise<number> {
   await tx.$executeRaw`
     INSERT INTO "shop_sms_credits" ("shopId", "balance", "updatedAt") VALUES (${shopId}, 0, now() AT TIME ZONE 'UTC')
@@ -167,6 +181,12 @@ export async function billingShopByStripeIds(db: RawSqlTx | PrismaClient, ids: {
   const [row] = await db.$queryRaw<{ shopId: string | null }[]>`
     SELECT app_billing_shop_by_stripe_ids(${ids.customerId ?? null}, ${ids.subscriptionId ?? null}) AS "shopId"`;
   return row?.shopId ?? null;
+}
+
+/** `billing:clear-fake` (review fix 12): shops whose billing row still holds fake-provider ids (`fcus_` / `fsub_`). */
+export async function billingFakeShops(db: RawSqlTx | PrismaClient): Promise<string[]> {
+  const rows = await db.$queryRaw<{ shopId: string }[]>`SELECT "shopId" FROM app_billing_fake_shops()`;
+  return rows.map((r) => r.shopId);
 }
 
 /** Daily job: shops with trial reminders, ended emails, a stale provider sync, or a grace / complimentary period that just ended. */

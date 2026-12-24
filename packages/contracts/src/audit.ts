@@ -199,7 +199,8 @@ export const SPRINT5_AUDIT_ACTIONS = [
  *   `billing.seats_changed` `{ from, to }`; `billing.cancel_scheduled` / `billing.resumed` `{}`;
  *   `billing.sms_bundle_purchased` `{ segments, amountMinor, currency }`; support CLI (actor system + `note`):
  *   `billing.complimentary_set` `{ until }`, `billing.trial_extended` `{ from, to, days }`,
- *   `billing.sms_credits_adjusted` `{ delta, balance }`.
+ *   `billing.sms_credits_adjusted` `{ delta, balance }`, `billing.fake_ids_cleared` `{ status, … }` (staging switched from
+ *   the fake provider to Stripe: `billing:clear-fake`).
  * - `report.exported` (Shop) `{ report, from, to, rowCount }` (no filter text).
  * - `shop.tax_reviewed` (Shop) `{}`: "These are right" on the Tax page (G16).
  * - `shop.getting_started_dismissed` / `shop.getting_started_restored` (Shop) `{}` (F36, undo).
@@ -216,6 +217,7 @@ export const SPRINT6_AUDIT_ACTIONS = [
   'billing.complimentary_set',
   'billing.trial_extended',
   'billing.sms_credits_adjusted',
+  'billing.fake_ids_cleared',
   'report.exported',
   'shop.tax_reviewed',
   'shop.getting_started_dismissed',
@@ -412,6 +414,7 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'billing.complimentary_set': { label: 'Set a complimentary period', group: 'billing', entityType: 'ShopBilling' },
   'billing.trial_extended': { label: 'Extended the trial', group: 'billing', entityType: 'ShopBilling' },
   'billing.sms_credits_adjusted': { label: 'Adjusted SMS credits', group: 'billing', entityType: 'ShopBilling' },
+  'billing.fake_ids_cleared': { label: 'Cleared test billing data', group: 'billing', entityType: 'ShopBilling' },
   'report.exported': { label: 'Exported a report', group: 'reports', entityType: 'Shop' },
   'shop.tax_reviewed': { label: 'Confirmed tax rates', group: 'tax', entityType: 'Shop' },
   'shop.getting_started_dismissed': { label: 'Hid Getting started', group: 'shop_settings', entityType: 'Shop' },

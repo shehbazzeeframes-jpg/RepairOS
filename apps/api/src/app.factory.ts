@@ -44,7 +44,10 @@ export function createLogger(config: AppConfig, destination?: DestinationStream)
  * Middleware order: pino-http → helmet → CORS → auth rate limits → Better Auth
  * → JSON body parser → Nest routes → error handler.
  */
-export async function createApp(config: AppConfig, options: CreateAppOptions = {}): Promise<NestExpressApplication> {
+export async function createApp(input: AppConfig, options: CreateAppOptions = {}): Promise<NestExpressApplication> {
+  // Review fix 1: the notification engine's provider always follows config.billing.provider (one source of truth,
+  // even when a caller or test overrides only `billing`).
+  const config: AppConfig = { ...input, notify: { ...input.notify, billingProvider: input.billing.provider } };
   const logger = createLogger(config, options.logDestination);
   for (const warning of config.billing.warnings) logger.warn(`[config] ${warning}`);
   const app = await NestFactory.create<NestExpressApplication>(

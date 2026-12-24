@@ -224,7 +224,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (nodeEnv !== 'test' && (WEAK_SECRETS.has(secret) || secret.length < 32)) {
     throw new Error('BETTER_AUTH_SECRET must be at least 32 characters and not a placeholder (openssl rand -base64 32)');
   }
-  return {
+  const config: AppConfig = {
     nodeEnv,
     staging: isStagingEnv(env),
     port: Number(env.PORT ?? 4000),
@@ -257,6 +257,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     queueTransport,
     cronSecret: loadCronSecret(env.CRON_SECRET, nodeEnv, queueTransport),
   };
+  // Review fix 1: one source of truth for the billing provider (the notification engine reads notify.billingProvider).
+  config.notify.billingProvider = config.billing.provider;
+  return config;
 }
 
 /** F23 / B9.2: strict BILLING_PROVIDER (required in production) and, for `stripe`, both Stripe keys. */

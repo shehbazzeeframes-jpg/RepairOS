@@ -18,7 +18,7 @@ export class BillingAccessService {
 
   /** Options of `billingAccess` from the configuration (provider, SMS allowances). */
   options(smsOverride: number | null = null): BillingAccessOptions {
-    const provider = this.config.notify.billingAssumePaid ? 'none' : this.config.billing.provider;
+    const provider = this.config.billing.provider;
     return { provider, smsSegmentsPlan: this.config.notify.smsSegmentsPlan, smsSegmentsTrial: this.config.notify.smsSegmentsTrial, smsOverride };
   }
 

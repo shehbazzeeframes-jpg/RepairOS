@@ -128,7 +128,7 @@ export async function ensureTemplates(tx: ScopedTx, shopId: string, country: Cou
 
 export async function loadShopCtx(
   tx: ScopedTx,
-  config: Pick<NotifyConfig, 'smsSegmentsPlan' | 'smsSegmentsTrial' | 'billingAssumePaid'> & Partial<Pick<NotifyConfig, 'billingProvider'>>,
+  config: Pick<NotifyConfig, 'smsSegmentsPlan' | 'smsSegmentsTrial'> & Partial<Pick<NotifyConfig, 'billingProvider'>>,
   now: Date = new Date(),
 ): Promise<ShopCtx> {
   const [shop] = await tx.$queryRaw<ShopRow[]>`
@@ -149,7 +149,7 @@ export async function loadShopCtx(
   }
   const accounts = await tx.messagingAccount.findMany({ where: { status: { not: 'DISABLED' } }, orderBy: { createdAt: 'desc' } });
   const access = billingAccess(billingRow, now, {
-    provider: config.billingAssumePaid ? 'none' : (config.billingProvider ?? 'fake'),
+    provider: config.billingProvider ?? 'fake',
     smsSegmentsPlan: config.smsSegmentsPlan,
     smsSegmentsTrial: config.smsSegmentsTrial,
     smsOverride: settings.smsMonthlyAllowance,
@@ -169,7 +169,7 @@ export async function loadShopCtx(
     hours: shop.hours,
     settings,
     // Sprint 6 (F30): from the billing row — trial 50, plan 300 (subscribed / complimentary), 0 when read-only; a shop
-    // override wins while the shop has full access. BILLING_PROVIDER=none (or the old BILLING_ASSUME_PAID=1) = plan.
+    // override wins while the shop has full access. BILLING_PROVIDER=none = plan.
     smsAllowance: access.smsAllowance,
     accessMode: access.mode,
     smsAccount: accounts.find((a) => a.channel === 'SMS') ?? null,

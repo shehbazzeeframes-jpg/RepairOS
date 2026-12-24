@@ -64,7 +64,7 @@ export class MeService {
       role,
       permissions: permissionsFor(role),
       accessRemoved: await this.accessRemoved(auth, activeShop !== null),
-      deployment: { staging: this.config.staging, billingProvider: this.config.notify.billingAssumePaid ? 'none' : this.config.billing.provider },
+      deployment: { staging: this.config.staging, billingProvider: this.config.billing.provider },
       ...(billing ? { billing } : {}),
       // Sprint 6 (B8, F28): whether "Create a new shop" will succeed, and why not.
       shopCreation: await this.shops.creationState(userId).then(({ owned: _owned, ...c }) => c),

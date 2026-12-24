@@ -26,11 +26,8 @@ export interface NotifyConfig {
    * allowance itself comes from the shop's billing row (contracts `billingAccess`, F30).
    */
   billingProvider: BillingProviderName;
-  /**
-   * Deprecated: BILLING_ASSUME_PAID=1 is read as BILLING_PROVIDER=none (kept so tests and demos that set it keep
-   * working). `true` here forces `none`.
-   */
-  billingAssumePaid: boolean;
+  // (Review fix 1: no `billingAssumePaid` here. parseBillingEnv maps the removed BILLING_ASSUME_PAID itself; the API
+  // overwrites `billingProvider` with its strict `config.billing.provider`, so there is one source of truth.)
   /** AES-256-GCM keys for public-link tokens and subaccount auth tokens (FIELD_ENCRYPTION_KEY). */
   keyring: FieldKeyring;
   /** Svix secret of the Resend webhook (`whsec_…`); null = Resend webhooks are refused (403). */
@@ -87,7 +84,6 @@ export function loadNotifyConfig(env: NodeJS.ProcessEnv = process.env): NotifyCo
     smsSegmentsTrial: positiveInt(env.SMS_SEGMENTS_TRIAL, DEFAULT_SMS_SEGMENTS_TRIAL),
     // The worker never calls Stripe, so production without BILLING_PROVIDER means `stripe` here; the API is strict.
     billingProvider: parseBillingEnv(env, { requireExplicitInProduction: false }).provider,
-    billingAssumePaid: env.BILLING_ASSUME_PAID?.trim() === '1',
     keyring,
     resendWebhookSecret,
     graceSeconds: parseGraceSeconds(env.NOTIFICATION_GRACE_SECONDS, dev),

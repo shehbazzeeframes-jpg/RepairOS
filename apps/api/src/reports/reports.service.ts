@@ -36,7 +36,7 @@ import { ReportTimeoutError, reportTx } from '@repairos/db';
 import type { Response } from 'express';
 import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
-import { apiError, forbidden, validationFailed } from '../common/errors';
+import { apiError, ApiException, forbidden, validationFailed } from '../common/errors';
 import { RateLimitStore, tooMany } from '../common/rate-limit-store';
 import { PrismaService } from '../prisma/prisma.service';
 import { loadReportShop, type ReportDb, reportDb, type ReportShop } from './report-db';
@@ -201,6 +201,8 @@ export class ReportsService {
       if (file) await this.audit(actor, key, detail, file, written);
       res.end();
     } catch (err) {
+      // Review fix 9: an export refused as too large produced no file, so it doesn't count against the hourly limit.
+      if (err instanceof ApiException && err.code === 'EXPORT_TOO_LARGE') await this.limits.refund(EXPORT_RATE_LIMIT_NAME, actor.userId);
       if (!res.headersSent) throw err;
       // G4: headers are gone, so the status can't change: end the file with the marker line the web checks for.
       this.logger.warn(`ALERT report-export-aborted key=${key} rows=${written} (${err instanceof Error ? err.message : String(err)})`);

@@ -129,12 +129,14 @@ export class BillingJobsService {
     const db = this.prisma.forShop({ shopId, userId: null });
     const row = await db.client.shopBilling.findFirst({
       where: { shopId },
-      select: { stripeSubscriptionId: true, stripeSyncedAt: true },
+      select: { stripeSubscriptionId: true, stripeStatus: true, stripeSyncedAt: true },
     });
     const stale =
       !row?.stripeSyncedAt ||
       row.stripeSyncedAt.getTime() < now.getTime() - BILLING_RESYNC_AFTER_HOURS * 3_600_000;
-    if (row?.stripeSubscriptionId && stale && this.core.provider.name !== 'none') {
+    // Review fix 2: a final (canceled / incomplete_expired) subscription is not re-synced (same rule as app_billing_due_shops).
+    const final = row?.stripeStatus === 'canceled' || row?.stripeStatus === 'incomplete_expired';
+    if (row?.stripeSubscriptionId && !final && stale && this.core.provider.name !== 'none') {
       await this.core.syncShop(shopId, { actorUserId: null, now });
       synced = true;
     }

@@ -295,6 +295,7 @@ const SPRINT6_BILLING_ACTIONS = [
   'billing.complimentary_set',
   'billing.trial_extended',
   'billing.sms_credits_adjusted',
+  'billing.fake_ids_cleared',
 ] as const;
 const WRITTEN_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
@@ -325,9 +326,10 @@ describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an
     // their own tests (test/inventory-io.test.ts). Sprint 5 actions (19) are declared by the foundation; the sales
     // module moves each into WRITTEN_ACTIONS as its endpoint lands.
     expect(SPRINT5_AUDIT_ACTIONS).toHaveLength(19);
-    // Sprint 6 actions (15: billing, report export, tax review, getting started) are declared by the foundation; the
-    // billing / reports / dashboard modules write them and move them into WRITTEN_ACTIONS.
-    expect(SPRINT6_AUDIT_ACTIONS).toHaveLength(15);
+    // Sprint 6 actions (16: billing incl. the review-fix billing:clear-fake, report export, tax review, getting
+    // started) are declared by the foundation; the billing / reports / dashboard modules write them and move them into
+    // WRITTEN_ACTIONS.
+    expect(SPRINT6_AUDIT_ACTIONS).toHaveLength(16);
     const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS, ...SPRINT5_AUDIT_ACTIONS, ...SPRINT6_AUDIT_ACTIONS].filter(
       (x) =>
         !(SPRINT4_WRITTEN as readonly string[]).includes(x) &&

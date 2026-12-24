@@ -128,9 +128,7 @@ async function main() {
     const db = prisma;
     const notifyCfg = loadNotifyConfig();
     const appUrl = notifyCfg.appUrl;
-    const billingProvider = notifyCfg.billingAssumePaid
-      ? ('none' as const)
-      : notifyCfg.billingProvider;
+    const billingProvider = notifyCfg.billingProvider;
     const emails = new Queue<SendEmailJobData>(EMAIL_QUEUE, { connection });
     digestEmailQueue = emails;
     inventoryQueue = new Queue(INVENTORY_QUEUE, { connection });

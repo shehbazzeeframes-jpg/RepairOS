@@ -222,9 +222,22 @@ describe('environment (F23, B9.2)', () => {
     expect(r.provider).toBe('none');
     expect(r.warnings[0]).toMatch(/BILLING_PROVIDER=none/);
   });
+  it('review fix 1: BILLING_PROVIDER set → BILLING_ASSUME_PAID ignored with a warning; production refuses it', () => {
+    const r = parseBillingEnv({ NODE_ENV: 'production', REPAIROS_ENV: 'staging', BILLING_PROVIDER: 'stripe', BILLING_ASSUME_PAID: '1' });
+    expect(r.provider).toBe('stripe');
+    expect(r.warnings[0]).toMatch(/ignored/);
+    expect(parseBillingEnv({ NODE_ENV: 'test', BILLING_PROVIDER: 'fake', BILLING_ASSUME_PAID: '1' }).provider).toBe('fake');
+    expect(() => parseBillingEnv({ NODE_ENV: 'production', BILLING_PROVIDER: 'stripe', BILLING_ASSUME_PAID: '1' })).toThrow(/not allowed in production/);
+    expect(() =>
+      parseBillingEnv({ NODE_ENV: 'production', BILLING_PROVIDER: 'stripe', BILLING_ASSUME_PAID: '1' }, { requireExplicitInProduction: false }),
+    ).toThrow(/not allowed in production/);
+  });
   it('stripe keys: both required, staging refuses live keys', () => {
     expect(() => assertStripeEnv({ STRIPE_SECRET_KEY: 'sk_test_x' })).toThrow(/STRIPE_WEBHOOK_SECRET/);
     expect(() => assertStripeEnv({ STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', REPAIROS_ENV: 'staging' })).toThrow(/test-mode/);
+    // Review fix 6: restricted live keys too.
+    expect(() => assertStripeEnv({ STRIPE_SECRET_KEY: 'rk_live_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', REPAIROS_ENV: 'staging' })).toThrow(/test-mode/);
+    expect(assertStripeEnv({ STRIPE_SECRET_KEY: 'rk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x', REPAIROS_ENV: 'staging' }).secretKey).toBe('rk_test_x');
     expect(assertStripeEnv({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' }).secretKey).toBe('sk_test_x');
   });
 });

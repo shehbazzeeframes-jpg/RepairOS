@@ -5,6 +5,7 @@
  *   pnpm billing:extend-trial --shop <id> --days 7 --note "…"
  *   pnpm billing:sms-credits --shop <id> --adjust -1000 --note "Bundle refunded"
  *   pnpm billing:sync --shop <id>
+ *   pnpm billing:clear-fake [--shop <id>] --note "staging now on Stripe test mode"   (after BILLING_PROVIDER fake → stripe)
  *   pnpm billing:stripe-setup            (creates Products, Prices by lookup key and the portal configuration)
  *
  * Uses the API's configuration (.env / the environment): APP_DATABASE_URL as repairos_app (RLS applies) and, for sync
@@ -17,6 +18,7 @@ import { createStripeClient } from '../src/billing/stripe.provider';
 import { runStripeSetup } from '../src/billing/stripe-setup';
 import {
   adjustSmsCredits,
+  clearFakeBillingIds,
   extendTrial,
   setComplimentary,
   SupportActionError,
@@ -51,9 +53,19 @@ async function main(): Promise<void> {
         'stripe-setup needs BILLING_PROVIDER=stripe and STRIPE_SECRET_KEY',
       );
     log(
-      `Stripe account mode: ${config.billing.stripe.secretKey.startsWith('sk_live_') ? 'LIVE' : 'test'}`,
+      `Stripe account mode: ${/^(sk|rk)_live_/.test(config.billing.stripe.secretKey) ? 'LIVE' : 'test'}`,
     );
     await runStripeSetup(createStripeClient(config.billing.stripe.secretKey) as never, log);
+    return;
+  }
+
+  if (command === 'clear-fake') {
+    const prisma = createPrismaClient(config.databaseUrl);
+    try {
+      log(await clearFakeBillingIds(prisma, { shopId: a.shop, note: a.note, provider: config.billing.provider }));
+    } finally {
+      await prisma.$disconnect();
+    }
     return;
   }
 
@@ -89,7 +101,7 @@ async function main(): Promise<void> {
       }
       default:
         throw new SupportActionError(
-          `Unknown command ${command ?? ''}: comp | extend-trial | sms-credits | sync | stripe-setup`,
+          `Unknown command ${command ?? ''}: comp | extend-trial | sms-credits | sync | clear-fake | stripe-setup`,
         );
     }
   } finally {

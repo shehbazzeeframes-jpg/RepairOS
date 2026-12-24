@@ -129,13 +129,15 @@ computed per request from `shop_billing`, one indexed read; no job flips it):
 
 The per-shop override (`shop_messaging_settings.smsMonthlyAllowance`) wins while the shop has FULL access. Beyond
 the month's allowance a send spends **SMS credits** (bundles of 1,000 segments; `sms_credit_grants` ledger and
-`shop_sms_credits` balance, lock level 7, see `packages/db/README.md`). Owners still get the 80 % / 100 % emails
+`shop_sms_credits` balance, lock level 11, see `packages/db/README.md`). Owners still get the 80 % / 100 % emails
 (once per month per threshold, `sms_usage_months.warnedAt` / `usedUpAt`).
 
 `BILLING_PROVIDER` (`stripe` | `fake` | `none`) chooses the billing provider: `fake` is the default in
 development/test and on staging, `none` turns billing off (every shop complimentary, FULL access, plan allowance)
-and is only accepted in development/test/staging. The old `BILLING_ASSUME_PAID=1` still works and means
-`BILLING_PROVIDER=none` (a warning is logged); remove it.
+and is only accepted in development/test/staging. The provider `parseBillingEnv` resolves is the only source of
+truth (API, worker and notification engine all read it). The old `BILLING_ASSUME_PAID=1` means `BILLING_PROVIDER=none`
+only when `BILLING_PROVIDER` is unset in development/test/staging (a warning is logged); with `BILLING_PROVIDER` set it
+is ignored (warning); production refuses to start while it is set. Remove it.
 
 ## Read-only mode (Sprint 6, F20)
 `ReadOnlyGuard` (global, after `AuthGuard` and `PermissionGuard`, `apps/api/src/billing/read-only.guard.ts`) answers

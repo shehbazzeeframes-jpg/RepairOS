@@ -24,6 +24,7 @@
     "billing:extend-trial": "pnpm --filter @repairos/api billing:extend-trial",
     "billing:sms-credits": "pnpm --filter @repairos/api billing:sms-credits",
     "billing:sync": "pnpm --filter @repairos/api billing:sync",
+    "billing:clear-fake": "pnpm --filter @repairos/api billing:clear-fake",
     "billing:stripe-setup": "pnpm --filter @repairos/api billing:stripe-setup"
   },
   "devDependencies": {

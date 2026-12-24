@@ -414,13 +414,28 @@ export async function seedCustomersAndTickets(prisma: PrismaClient, shop: SeedTi
         if (status.id !== received.id) {
           const from = closed ? (cancelled ? received : byName.get('Ready for pickup')!) : received;
           if (closed && !cancelled) {
+            // Sprint 6: a realistic history for the turnaround report (check-in → first Ready): In repair after an
+            // hour, Ready somewhere between 30% and 90% of the time to collection (deterministic per ticket).
+            const inRepair = byName.get('In repair');
+            const span = closedAt!.getTime() - createdAt.getTime();
+            const readyAt = new Date(createdAt.getTime() + Math.max(2 * 3600 * 1000, Math.round(span * (0.3 + (k % 7) * 0.1))));
+            if (inRepair) {
+              events.push({
+                shopId: shop.id,
+                ticketId,
+                actorUserId: assignee ?? creator,
+                type: 'status_changed',
+                data: { fromStatusId: received.id, toStatusId: inRepair.id, notifyPending: inRepair.notifyCustomer },
+                createdAt: new Date(createdAt.getTime() + 3600 * 1000),
+              });
+            }
             events.push({
               shopId: shop.id,
               ticketId,
               actorUserId: assignee ?? creator,
               type: 'status_changed',
-              data: { fromStatusId: received.id, toStatusId: from.id, notifyPending: from.notifyCustomer },
-              createdAt: new Date(createdAt.getTime() + 3600 * 1000),
+              data: { fromStatusId: inRepair?.id ?? received.id, toStatusId: from.id, notifyPending: from.notifyCustomer },
+              createdAt: readyAt,
             });
           }
           events.push(

@@ -281,6 +281,8 @@ export interface BillingAccess {
   seatLimit: number;
   /** Shop-local days left of a trial without a subscription; null otherwise. */
   trialDaysLeft: number | null;
+  /** End of a trial without a subscription (also once ended); null otherwise. */
+  trialEndsAt: Date | null;
   /** FULL access paid for (ACTIVE, PAST_DUE in grace, TRIALING with a subscription, COMPLIMENTARY): B8 shop-creation rule. */
   paid: boolean;
   /** End of the PAST_DUE grace period (shop-local end of day), when PAST_DUE. */
@@ -329,6 +331,7 @@ export function billingAccess(b: BillingSnapshot, now: Date, opts: BillingAccess
     smsAllowance: override ?? plan,
     seatLimit: seatsWithExtras,
     trialDaysLeft: null,
+    trialEndsAt: null,
     paid: true,
     graceEndsAt: null,
     allowedWhenReadOnly: READ_ONLY_ALLOWED_ACTIONS,
@@ -342,6 +345,7 @@ export function billingAccess(b: BillingSnapshot, now: Date, opts: BillingAccess
     smsAllowance: 0,
     seatLimit: INCLUDED_SEATS,
     trialDaysLeft: null,
+    trialEndsAt: null,
     paid: false,
     graceEndsAt: null,
     allowedWhenReadOnly: READ_ONLY_ALLOWED_ACTIONS,
@@ -365,7 +369,7 @@ export function billingAccess(b: BillingSnapshot, now: Date, opts: BillingAccess
       if (b.hasSubscription) return full('TRIALING');
       const endDate = localDateInZone(b.trialEndsAt, tz);
       if (now.getTime() > b.trialEndsAt.getTime()) {
-        return readOnly('TRIAL_ENDED', 'TRIAL_ENDED', banner('TRIAL_ENDED', 'warning', { date: endDate, daysLeft: 0 }), { trialDaysLeft: 0 });
+        return readOnly('TRIAL_ENDED', 'TRIAL_ENDED', banner('TRIAL_ENDED', 'warning', { date: endDate, daysLeft: 0 }), { trialDaysLeft: 0, trialEndsAt: b.trialEndsAt });
       }
       const left = Math.max(0, trialDaysLeft(b.trialEndsAt, now, tz));
       let trialBanner: BillingBanner | null = null;
@@ -376,6 +380,7 @@ export function billingAccess(b: BillingSnapshot, now: Date, opts: BillingAccess
         smsAllowance: override ?? trialSms,
         seatLimit: INCLUDED_SEATS,
         trialDaysLeft: left,
+        trialEndsAt: b.trialEndsAt,
         paid: false,
       });
     }
@@ -605,7 +610,16 @@ export interface BillingEnvResult {
  *   tests and demos) and adds a warning naming the replacement.
  * Stripe keys are checked by the API (the worker never calls Stripe): `assertStripeEnv`.
  */
-export function parseBillingEnv(env: Record<string, string | undefined>): BillingEnvResult {
+export function parseBillingEnv(
+  env: Record<string, string | undefined>,
+  opts: {
+    /**
+     * Production without BILLING_PROVIDER: throw (true, F23 — the API once the Stripe provider ships) or default to
+     * `stripe` (false: the worker, which never calls Stripe, and the API until the billing module lands).
+     */
+    requireExplicitInProduction?: boolean;
+  } = {},
+): BillingEnvResult {
   const nodeEnv = env.NODE_ENV?.trim() ?? '';
   const dev = nodeEnv === 'development' || nodeEnv === 'test';
   const staging = env.REPAIROS_ENV?.trim().toLowerCase() === 'staging';
@@ -624,6 +638,8 @@ export function parseBillingEnv(env: Record<string, string | undefined>): Billin
     provider = 'none';
   } else if (dev || staging) {
     provider = 'fake';
+  } else if (opts.requireExplicitInProduction === false) {
+    provider = 'stripe';
   } else {
     throw new Error('BILLING_PROVIDER=stripe is required in production (fake and none are for development, test and staging)');
   }

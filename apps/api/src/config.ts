@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { type FieldKeyring, FieldKeyError, isFieldKeyUnset, parseFieldKeyring, resolveAppDatabaseUrl } from '@repairos/db';
-import { UPLOAD_RATE_LIMIT } from '@repairos/contracts';
+import { type BillingProviderName, parseBillingEnv, UPLOAD_RATE_LIMIT } from '@repairos/contracts';
 import { type EmailConfig, isDevNodeEnv, isStagingEnv, loadEmailConfig, requireNodeEnv } from '@repairos/email';
 import { loadMessagingConfig, type MessagingConfig } from '@repairos/messaging';
 import { loadNotifyConfig, type NotifyConfig } from '@repairos/notifications';
@@ -55,6 +55,13 @@ export interface AppConfig {
   fieldEncryption: FieldKeyring | null;
   /** Sprint 3 B: customer notifications (links, webhooks, SMS allowances; @repairos/notifications). */
   notify: NotifyConfig;
+  /**
+   * Sprint 6 BILLING_PROVIDER (F23, B9.2): `stripe` | `fake` (default in development/test and on staging) | `none`
+   * (billing off: every shop complimentary; also what the removed BILLING_ASSUME_PAID=1 means). STRIPE_AUTOMATIC_TAX=1
+   * turns on Stripe Tax (off, R3). Until the billing module lands, production without BILLING_PROVIDER reads as
+   * `stripe` (the billing module makes it required together with the STRIPE_* keys).
+   */
+  billing: { provider: BillingProviderName; automaticTax: boolean; warnings: string[] };
   /** SMS / WhatsApp providers (MESSAGING_SMS_PROVIDER / MESSAGING_WHATSAPP_PROVIDER; outbox in dev/test). */
   messaging: MessagingConfig;
   /**
@@ -213,6 +220,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     devOutbox: env.DEV_OUTBOX?.trim() === '1',
     fieldEncryption: loadFieldEncryption(env.FIELD_ENCRYPTION_KEY, nodeEnv),
     notify: loadNotifyConfig({ ...env, NODE_ENV: nodeEnv }),
+    billing: parseBillingEnv({ ...env, NODE_ENV: nodeEnv }, { requireExplicitInProduction: false }),
     messaging: loadMessagingConfig({ ...env, NODE_ENV: nodeEnv }),
     messageDispatch: parseMessageDispatch(env.MESSAGE_DISPATCH, nodeEnv),
     rateLimitPrefix: env.RATE_LIMIT_PREFIX?.trim() || 'rl',

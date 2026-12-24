@@ -118,10 +118,34 @@ throw-away key (review L6). If Redis is unreachable at request time the limit **
 the API logs a warn-level line starting `ALERT rate-limit-fail-open name=<limit>`: alert on it in the log platform.
 
 ## SMS allowance until billing exists
-There is no billing yet, so every shop is treated as a **trial** shop: its monthly SMS allowance is `SMS_SEGMENTS_TRIAL`
-(default 50). For demos, `BILLING_ASSUME_PAID=1` treats every shop as paid (`SMS_SEGMENTS_PLAN`, default 300). A
-per-shop override (`shop_messaging_settings.smsMonthlyAllowance`) always wins. Owners get an email when the month's
-allowance reaches 80 % and 100 % (once per month per threshold, `sms_usage_months.warnedAt` / `usedUpAt`).
+Superseded in Sprint 6: the allowance now follows the shop's **billing access state** (contracts `billingAccess`,
+computed per request from `shop_billing`, one indexed read; no job flips it):
+
+| Access | Monthly SMS allowance |
+|---|---|
+| TRIALING (trial not ended) | `SMS_SEGMENTS_TRIAL` (default 50) |
+| paid (ACTIVE, PAST_DUE in grace, COMPLIMENTARY) | `SMS_SEGMENTS_PLAN` (default 300) |
+| READ_ONLY (trial ended, payment failed, canceled, complimentary ended) | 0, even with an override; credits are not spent |
+
+The per-shop override (`shop_messaging_settings.smsMonthlyAllowance`) wins while the shop has FULL access. Beyond
+the month's allowance a send spends **SMS credits** (bundles of 1,000 segments; `sms_credit_grants` ledger and
+`shop_sms_credits` balance, lock level 7, see `packages/db/README.md`). Owners still get the 80 % / 100 % emails
+(once per month per threshold, `sms_usage_months.warnedAt` / `usedUpAt`).
+
+`BILLING_PROVIDER` (`stripe` | `fake` | `none`) chooses the billing provider: `fake` is the default in
+development/test and on staging, `none` turns billing off (every shop complimentary, FULL access, plan allowance)
+and is only accepted in development/test/staging. The old `BILLING_ASSUME_PAID=1` still works and means
+`BILLING_PROVIDER=none` (a warning is logged); remove it.
+
+## Read-only mode (Sprint 6, F20)
+`ReadOnlyGuard` (global, after `AuthGuard` and `PermissionGuard`, `apps/api/src/billing/read-only.guard.ts`) answers
+`402 SHOP_READ_ONLY { details: { reason } }` to every **shop-scoped non-GET** route of a READ_ONLY shop, except routes
+marked `@AllowedWhenReadOnly(action)` (contracts `READ_ONLY_ALLOWED_ACTIONS`: print logs and print data, previews,
+passcode reveal, customer erase, register close, clock-out, staff deactivation; `/api/billing/*` will be marked
+`billing`). Public routes (status page, quote approval, unsubscribe, webhooks) and signed-in-only routes (`/api/me`,
+create a shop, accept an invite) are never blocked. `apps/api/test/sprint6-foundation.test.ts` pins the allow-list.
+GET `/api/me` carries `billing` (mode, reason, banner as data, status, trial) for the web's `useCanWrite()` and the
+banner, and `deployment.billingProvider`.
 
 ## Runtime mode
 The API and worker refuse to start without an explicit `NODE_ENV`. Any value other than `development` or `test` is

@@ -42,7 +42,11 @@ describe('model classification', () => {
       'ShopSalesSettings',
     ];
     expect(SPRINT5.every((m) => TENANT_MODELS.includes(m))).toBe(true);
-    const listed = [...SPRINT3A, ...SPRINT4, ...SPRINT5];
+    // Sprint 6: BillingWebhookEvent is a platform table with a nullable shopId (like ProviderWebhookEvent): tenant-
+    // classified, RLS on, the app role only SELECTs; writes go through SECURITY DEFINER functions.
+    const SPRINT6 = ['BillingWebhookEvent', 'ShopBilling', 'ShopSmsCredits', 'SmsCreditGrant'];
+    expect(SPRINT6.every((m) => TENANT_MODELS.includes(m))).toBe(true);
+    const listed = [...SPRINT3A, ...SPRINT4, ...SPRINT5, ...SPRINT6];
     expect([...TENANT_MODELS].filter((m) => !listed.includes(m)).sort()).toEqual([
       'AuditLog',
       'BusinessHours',

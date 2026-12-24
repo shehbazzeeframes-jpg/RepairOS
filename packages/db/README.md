@@ -465,6 +465,65 @@ tender card + other method, a balance due, a full refund with CN-00001 and resto
 with a note) and an open session #2 with a deposit on an open ticket. Re-running deletes the shop's sales rows (the
 owner may; the app role never can) and recreates the settings row, so numbers restart at 1.
 
+### Sprint 6: billing, SMS credits, reports (lock order, grants)
+
+Migration `20261229090000_sprint6_billing_reports`; helpers in `src/billing.ts` and `src/reports.ts` (exported from
+`@repairos/db`); the pure rules (access state, banners, trial end, SMS allowance, seats, prices) are in contracts
+`billing.ts` and are the single source of truth.
+
+Tables (all with `shopId`, RLS `<table>_tenant`):
+
+| Table | What | App role |
+|---|---|---|
+| `shop_billing` | one row per shop: plan, stored status (TRIALING / ACTIVE / PAST_DUE / UNPAID / CANCELED / COMPLIMENTARY; TRIAL_ENDED and COMPLIMENTARY_ENDED are derived), `trialEndsAt`, Stripe ids/status, `pastDueSince`, `extraSeats` (0–20), pending checkout session, `complimentaryUntil`, `version` | SELECT, INSERT, UPDATE (no DELETE) |
+| `sms_credit_grants` | append-only ledger of SMS bundle purchases (`BUNDLE`, unique `stripeCheckoutSessionId`, so a bundle is granted once) and support grants/corrections (`SUPPORT`) | SELECT, INSERT |
+| `shop_sms_credits` | cached balance (`balance >= 0` CHECK), primary key `shopId` | SELECT, INSERT, UPDATE of `balance`, `updatedAt` |
+| `billing_webhook_events` | platform-level Stripe event log (unique `eventId`, nullable `shopId`, no FK so an unknown shop is still recorded). RLS like `provider_webhook_events`: rows are readable only in their shop's context; writes only through DEFINER functions | SELECT |
+
+Also: `shops.taxReviewedAt` (G16, set when the tax settings are saved), `shops.gettingStartedDismissedAt`,
+`sms_usage_months.creditSegments`, `messages.creditCharged`, `tickets.firstReadyAt` + `firstReadyAssigneeUserId`
+(set once by trigger `tickets_first_ready` on the first move into a READY-category status; never changed after; a
+later re-categorisation of a status does not count). Indexes for the reports (story §8.2): `tickets_first_ready_idx`,
+`tickets_first_ready_assignee_idx`, `invoices_staff_date_idx`, `refunds_business_date_idx`, partial
+`invoice_lines_technician_idx` and `register_sessions_closed_idx`.
+
+**Lock order additions** (a path may skip levels, never go back up):
+
+| # | Rows | Mode | Taken by |
+|---|---|---|---|
+| 1a | `shop_billing` | `FOR UPDATE` (`loadBillingSnapshot(tx, shopId, 'update')`) when applying a subscription, seats or support changes; `FOR SHARE` (`'share'`) for seat checks on invite / reactivate; plain read on every request | webhook apply, billing actions, seat checks |
+| 7 | `shop_sms_credits` | `FOR UPDATE` (`lockSmsCredits`), LAST, after the SMS usage month row | SMS send that spills over the monthly allowance, bundle grant, returns on failed sends |
+
+Consumption order (B7): the monthly allowance first (`sms_usage_months.segments`), then credits
+(`consumeSmsCredits` takes at most the balance and returns what it took; `creditSegments` / `messages.creditCharged`
+record it so a failed send returns the same credits with `returnSmsCredits`). Read-only shops have allowance 0 and
+never spend credits.
+
+Functions:
+
+| Function | Security | Use |
+|---|---|---|
+| `app_trial_ends_at(start, timezone, days = 14)` | invoker, IMMUTABLE | End of the 14th shop-local day (23:59:59.999 local); mirror of contracts `trialEndsAtFor` (`apps/api/test/sprint6-foundation.test.ts` keeps them equal) |
+| `app_ensure_billing_defaults(shopId)` | invoker | TRIALING row ending 14 shop-local days from now + the credits row (balance 0), if missing (shop creation, migration backfill, seed) |
+| `app_backfill_first_ready(shopId \| null)` | invoker, not granted to the app role | Sets `firstReadyAt` / assignee from the status history (migration and seed) |
+| `app_record_billing_webhook_event(eventId, type, shopId)` → boolean | DEFINER | Inserts the event once (false on a duplicate); call inside the processing transaction, so a rollback releases it for Stripe's retry |
+| `app_mark_billing_webhook_event_processed(eventId, shopId)` | DEFINER | |
+| `app_purge_billing_webhook_events(before)` → int | DEFINER | Daily cleanup |
+| `app_billing_shop_by_stripe_ids(customer, subscription)` → shopId | DEFINER | Webhook → shop lookup (no shop context yet) |
+| `app_billing_due_shops(now)` → shopIds | DEFINER | Daily job: trials ending / ended, past-due grace ending, complimentary ending |
+
+Backfill: every existing shop gets a 14-day trial **from the migration** (not from its creation date, so no live shop
+turns read-only on deploy); `seed_shop_%` shops become COMPLIMENTARY. The seed sets the demo shops COMPLIMENTARY on
+every run and backfills first-Ready times from the seeded history (closed tickets: Received → In repair → Ready →
+Collected).
+
+TypeScript: `ensureBillingDefaults`, `loadBillingSnapshot` (one statement; a shop without a row reads as TRIALING
+from its `createdAt`), `grantSmsCredits`, `lockSmsCredits`, `consumeSmsCredits`, `returnSmsCredits`,
+`recordBillingWebhookEvent`, `markBillingWebhookEventProcessed`, `billingShopByStripeIds`, `billingDueShops`,
+`purgeBillingWebhookEvents`, `backfillFirstReady`; `reportTx(db, fn, { statementTimeoutMs })` runs a report in one
+REPEATABLE READ, READ ONLY transaction with a local `statement_timeout` (10 s; CSV exports 30 s) and turns a
+timeout (57014) into `ReportTimeoutError` (API: 503 REPORT_TIMEOUT).
+
 ### Rules built into the schema
 
 - **Same-shop references.** Child rows reference parents through composite FKs `(shopId, parentId)` →

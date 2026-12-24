@@ -118,7 +118,9 @@ export class ShopSettingsService {
           after: { pricesIncludeTax: input.pricesIncludeTax },
         });
       }
-      return { pricesIncludeTax: input.pricesIncludeTax };
+      // Sprint 6 (G16): saving the tax settings counts as checking them (Getting started "Tax rates checked").
+      const reviewed = await tx.shop.update({ where: { id: shop.id }, data: { taxReviewedAt: new Date() }, select: { taxReviewedAt: true } });
+      return { pricesIncludeTax: input.pricesIncludeTax, taxReviewedAt: reviewed.taxReviewedAt?.toISOString() ?? null };
     });
   }
 

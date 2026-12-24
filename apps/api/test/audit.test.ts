@@ -14,6 +14,7 @@ import {
   SPRINT4_AUDIT_ACTIONS,
   SPRINT4_SYSTEM_AUDIT_ACTIONS,
   SPRINT5_AUDIT_ACTIONS,
+  SPRINT6_AUDIT_ACTIONS,
   AuditEventDetail,
   AuditEventListResponse,
   type StaffListItem,
@@ -286,7 +287,10 @@ describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an
     // their own tests (test/inventory-io.test.ts). Sprint 5 actions (19) are declared by the foundation; the sales
     // module moves each into WRITTEN_ACTIONS as its endpoint lands.
     expect(SPRINT5_AUDIT_ACTIONS).toHaveLength(19);
-    const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS, ...SPRINT5_AUDIT_ACTIONS].filter(
+    // Sprint 6 actions (15: billing, report export, tax review, getting started) are declared by the foundation; the
+    // billing / reports / dashboard modules write them and move them into WRITTEN_ACTIONS.
+    expect(SPRINT6_AUDIT_ACTIONS).toHaveLength(15);
+    const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS, ...SPRINT5_AUDIT_ACTIONS, ...SPRINT6_AUDIT_ACTIONS].filter(
       (x) =>
         !(SPRINT4_WRITTEN as readonly string[]).includes(x) &&
         !(SPRINT5_REGISTER_ACTIONS as readonly string[]).includes(x) &&

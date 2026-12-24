@@ -15,6 +15,7 @@ import { ZodBody } from '../common/zod';
 import { requireFile, UploadInterceptor, type UploadRequest } from '../files/upload';
 import { LabelsService } from './labels.service';
 import { ProductCsvService } from './product-csv.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 const csvHeaders = (res: Response, filename: string) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -37,6 +38,7 @@ export class ProductIoController {
   @RequirePermission('inventory.view')
   @Post('labels/print-data')
   @HttpCode(200)
+  @AllowedWhenReadOnly('read')
   labelsPrintData(@CurrentActor() actor: Actor, @ZodBody(ProductLabelsInput) input: ProductLabelsInput): Promise<ProductLabelsData> {
     return this.labels.productLabels(actor, input);
   }
@@ -91,6 +93,7 @@ export class ReceiptLabelsController {
   @ShopScoped()
   @Post(':id/receipts/:receiptId/labels/print-data')
   @HttpCode(200)
+  @AllowedWhenReadOnly('read')
   receiptLabels(
     @CurrentActor() actor: Actor,
     @Param('id') id: string,

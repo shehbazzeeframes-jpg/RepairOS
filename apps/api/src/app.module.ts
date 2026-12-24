@@ -1,5 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { BillingAccessService } from './billing/billing-access.service';
+import { ReadOnlyGuard } from './billing/read-only.guard';
 import { LoggerModule } from 'nestjs-pino';
 import type { Logger as PinoLogger } from 'pino';
 import { AuditController } from './audit/audit.controller';
@@ -175,11 +177,14 @@ export class AppModule {
         ...SALES_PROVIDERS,
         // Sprint 5: printing and receipt emails
         ...SALES_PRINT_PROVIDERS,
-        // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
+        // Sprint 6: billing access state (F20).
+        BillingAccessService,
+        // Order matters: AuthGuard populates req.auth, PermissionGuard reads it, ReadOnlyGuard needs the active shop.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },
+        { provide: APP_GUARD, useClass: ReadOnlyGuard },
       ],
-      exports: [CONFIG, PrismaService, AUTH],
+      exports: [CONFIG, PrismaService, AUTH, BillingAccessService],
     };
   }
 }

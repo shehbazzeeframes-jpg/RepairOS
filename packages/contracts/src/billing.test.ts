@@ -212,6 +212,7 @@ describe('environment (F23, B9.2)', () => {
     expect(parseBillingEnv({ NODE_ENV: 'test' }).provider).toBe('fake');
     expect(parseBillingEnv({ NODE_ENV: 'production', REPAIROS_ENV: 'staging' }).provider).toBe('fake');
     expect(() => parseBillingEnv({ NODE_ENV: 'production' })).toThrow(/BILLING_PROVIDER=stripe/);
+    expect(parseBillingEnv({ NODE_ENV: 'production' }, { requireExplicitInProduction: false }).provider).toBe('stripe');
     expect(() => parseBillingEnv({ NODE_ENV: 'production', BILLING_PROVIDER: 'fake' })).toThrow();
     expect(parseBillingEnv({ NODE_ENV: 'production', BILLING_PROVIDER: 'stripe' }).provider).toBe('stripe');
     expect(() => parseBillingEnv({ NODE_ENV: 'test', BILLING_PROVIDER: 'paypal' })).toThrow();

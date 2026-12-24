@@ -25,6 +25,7 @@ import { ZodBody, ZodQuery } from '../common/zod';
 import { TicketConfigService } from '../ticket-config/ticket-config.service';
 import { TicketQueryService } from './ticket-query.service';
 import { TicketsService, type UpdateTicketData } from './tickets.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 /**
  * Tickets (story §5). Fine-grained rules (customers.manage for nested creates and device/customer changes, the
@@ -149,6 +150,7 @@ export class TicketsController {
   @RequirePermission('tickets.view_passcode')
   @Post(':id/passcode/reveal')
   @HttpCode(200)
+  @AllowedWhenReadOnly('read')
   async reveal(@CurrentActor() actor: Actor, @Param('id') id: string, @Res({ passthrough: true }) res: Response): Promise<PasscodeReveal> {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');

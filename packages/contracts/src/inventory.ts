@@ -219,7 +219,7 @@ export const InventoryProductListQuery = z.object({
   archived: ArchivedFilter.default('active'),
   sort: ProductSort.default('name'),
   deviceId: IdParam.optional(),
-  /** Sprint 6 (screen spec §4.4): `missing` = tracked parts/accessories without an average or last cost. */
+  /** Sprint 6 (screen spec §4.4): `missing` = parts and accessories without a cost (`costMinor` null). */
   cost: z.enum(['missing']).optional(),
   cursor: CursorQuery,
   limit: z.coerce.number().int().min(1).max(100).default(25),

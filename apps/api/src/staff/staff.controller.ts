@@ -10,6 +10,7 @@ import {
 import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-context';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { StaffService } from './staff.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 /** Staff management and invites (story §2). Writes also check `canManageRole` in the service. */
 @Controller('staff')
@@ -63,6 +64,7 @@ export class StaffController {
   @RequirePermission('staff.manage')
   @Post(':membershipId/deactivate')
   @HttpCode(200)
+  @AllowedWhenReadOnly('staff_deactivate')
   deactivate(@CurrentActor() actor: Actor, @Param('membershipId') membershipId: string): Promise<StaffListItem> {
     return this.staff.deactivate(actor, membershipId);
   }

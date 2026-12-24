@@ -46,6 +46,7 @@ export function createLogger(config: AppConfig, destination?: DestinationStream)
  */
 export async function createApp(config: AppConfig, options: CreateAppOptions = {}): Promise<NestExpressApplication> {
   const logger = createLogger(config, options.logDestination);
+  for (const warning of config.billing.warnings) logger.warn(`[config] ${warning}`);
   const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, logger, options.overrides), {
     bodyParser: false, // Better Auth reads the raw request; JSON parsing is added after it.
     bufferLogs: true,

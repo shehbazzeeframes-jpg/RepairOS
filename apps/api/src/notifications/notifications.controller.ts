@@ -39,6 +39,7 @@ import { ZodBody, ZodQuery, ZodValidationPipe } from '../common/zod';
 import { MessagingSettingsService } from './messaging-settings.service';
 import { QuoteSendPreviewService } from './phase-a-bridge';
 import { TicketMessagingService } from './ticket-messaging.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 function parseKeyChannel(key: string, channel: string): { key: string; channel: MessageChannel } {
   const k = TemplateKey.safeParse(key);
@@ -94,6 +95,7 @@ export class NotificationSettingsController {
   @ShopScoped()
   @Post('notification-templates/preview')
   @HttpCode(200)
+  @AllowedWhenReadOnly('read')
   preview(@CurrentActor() actor: Actor, @ZodBody(TemplatePreviewInput) input: TemplatePreviewInput): Promise<TemplatePreview> {
     if (!hasPermission(actor.role, 'notifications.manage') && !hasPermission(actor.role, 'tickets.edit')) throw forbidden();
     return this.svc.preview(actor, input);

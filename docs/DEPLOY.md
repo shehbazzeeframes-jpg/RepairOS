@@ -133,7 +133,7 @@ deployments of the API to start; they never change the database, see "Previews" 
 | `DEMO_SEED` | first deploy only | `1` | type it to load the demo shops; **delete it after the first successful deploy** (otherwise every deploy resets the demo shops) |
 | `DEMO_PASSWORD` | with `DEMO_SEED` | 12+ characters | **demo password**. Every demo account signs in with it |
 | `LOG_LEVEL` | no | `info` | `debug` for more detail in the logs |
-| `BILLING_ASSUME_PAID` | no | `1` | gives every shop the paid SMS allowance (only matters once SMS is on) |
+| `BILLING_PROVIDER` | no | `fake` | `fake` (default on staging: Subscribe works without Stripe) or `none` (billing off: every shop complimentary). Production requires `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (test-mode keys only on staging). Replaces `BILLING_ASSUME_PAID` (delete it if set) |
 
 Do **not** set `RESEND_API_KEY`, `TWILIO_*`, `S3_*`, `R2_*`, `QUEUE_TRANSPORT` (it is automatic on Vercel) or `PORT`.
 

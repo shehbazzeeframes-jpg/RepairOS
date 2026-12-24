@@ -15,6 +15,7 @@ import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-contex
 import { ZodBody, ZodQuery } from '../common/zod';
 import { requireFile, UploadInterceptor, type UploadRequest } from '../files/upload';
 import { PrintService } from './print.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 /** Print data and the print log (story §4, PR1–PR3). */
 @Controller('tickets/:id')
@@ -36,6 +37,7 @@ export class TicketPrintController {
   @RequirePermission('tickets.view')
   @Post('print-log')
   @HttpCode(201)
+  @AllowedWhenReadOnly('print_log')
   log(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(PrintLogInput) input: ReturnType<typeof PrintLogInput.parse>): Promise<PrintLogResponse> {
     return this.print.log(actor, id, input);
   }

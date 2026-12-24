@@ -45,6 +45,7 @@ interface KeyRow {
   createdAt: Date;
   updatedAt: Date;
   closedFlag: boolean;
+  firstReadyAt: Date | null;
 }
 
 /** Same predicate as the counts query and contracts `ticketInView` (deactivated assignee counts as unassigned). */
@@ -201,6 +202,20 @@ export class TicketQueryService {
         keyOf = (r) => [r.number];
         break;
       }
+      case 'ready_asc': {
+        // Sprint 6 (dashboard "Waiting for pickup" → View all): first ready oldest first, never-ready last
+        // (tickets_first_ready_idx serves the Ready view).
+        order = Prisma.sql`t."firstReadyAt" ASC NULLS LAST, t."id"`;
+        const c = decodeKeyset(q.cursor, ['date?', 'string']);
+        if (c) {
+          const [at, id] = c as [Date | null, string];
+          after = at
+            ? Prisma.sql`AND (t."firstReadyAt" > ${at} OR (t."firstReadyAt" = ${at} AND t."id" > ${id}) OR t."firstReadyAt" IS NULL)`
+            : Prisma.sql`AND t."firstReadyAt" IS NULL AND t."id" > ${id}`;
+        }
+        keyOf = (r) => [r.firstReadyAt?.toISOString() ?? null, r.id];
+        break;
+      }
       case 'open_first': {
         order = Prisma.sql`(t."statusCategory" = 'CLOSED'), t."createdAt" DESC, t."id" DESC`;
         const c = decodeKeyset(q.cursor, ['boolean', 'date', 'string']);
@@ -215,7 +230,7 @@ export class TicketQueryService {
 
     const rows = await tx.$queryRaw<KeyRow[]>`
       SELECT t."id", t."number", t."priority"::text AS "priority", t."dueAt", t."closedAt", t."createdAt", t."updatedAt",
-             (t."statusCategory" = 'CLOSED') AS "closedFlag"
+             (t."statusCategory" = 'CLOSED') AS "closedFlag", t."firstReadyAt"
       FROM "tickets" t ${join}
       WHERE ${filter} ${after}
       ORDER BY ${order}

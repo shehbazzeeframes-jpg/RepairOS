@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type MeResponse, permissionsFor } from '@repairos/contracts';
+import { bannerFor, hasPermission, type MeResponse, permissionsFor } from '@repairos/contracts';
 import type { AuthContext } from '../auth/auth-context';
 import { forbidden } from '../common/errors';
+import { BillingAccessService } from '../billing/billing-access.service';
 import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
 import { toShopDto } from '../shops/shops.service';
@@ -11,6 +12,7 @@ export class MeService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(BillingAccessService) private readonly billing: BillingAccessService,
   ) {}
 
   async getMe(auth: AuthContext): Promise<MeResponse> {
@@ -30,6 +32,22 @@ export class MeService {
       activeShop = row ? toShopDto(row) : null;
     }
     const role = activeShop ? (auth.activeShop?.role ?? null) : null;
+    let billing: MeResponse['billing'];
+    if (activeShop && role) {
+      // Sprint 6 (B6.4): the access state for `useCanWrite()` and the frame banner, for this viewer.
+      const access = await this.billing.forShop(activeShop.id, userId);
+      const isOwnerBilling = hasPermission(role, 'billing.manage');
+      billing = {
+        mode: access.mode,
+        reason: access.reason,
+        banner: bannerFor(access, isOwnerBilling),
+        status: access.effectiveStatus,
+        trialEndsAt: access.trialEndsAt?.toISOString() ?? null,
+        trialDaysLeft: access.trialDaysLeft,
+        isOwnerBilling,
+        allowedWhenReadOnly: [...access.allowedWhenReadOnly],
+      };
+    }
 
     return {
       user: auth.user,
@@ -45,7 +63,8 @@ export class MeService {
       role,
       permissions: permissionsFor(role),
       accessRemoved: await this.accessRemoved(auth, activeShop !== null),
-      deployment: { staging: this.config.staging },
+      deployment: { staging: this.config.staging, billingProvider: this.config.notify.billingAssumePaid ? 'none' : this.config.billing.provider },
+      ...(billing ? { billing } : {}),
     };
   }
 

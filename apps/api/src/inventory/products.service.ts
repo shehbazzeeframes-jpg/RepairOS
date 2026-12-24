@@ -113,6 +113,9 @@ export class ProductsService {
       else if (q.categoryId) where.push(Prisma.sql`p."categoryId" = ${q.categoryId}`);
       if (q.supplierId && hasPermission(actor.role, 'purchasing.manage')) where.push(Prisma.sql`p."preferredSupplierId" = ${q.supplierId}`);
       where.push(...wordsFilter(Prisma.sql`p."searchText"`, q.q));
+      // Sprint 6 (screen spec §4.4 "Cost unknown" link): parts and accessories without a cost. Cost is not shown
+      // without inventory.view_cost, but filtering by its absence reveals no amount.
+      if (q.cost === 'missing') where.push(Prisma.sql`p."costMinor" IS NULL AND p."kind"::text IN ('PART', 'ACCESSORY')`);
       const onHand = Prisma.sql`COALESCE(sl."onHand", 0)`;
       switch (q.stock) {
         case 'untracked':

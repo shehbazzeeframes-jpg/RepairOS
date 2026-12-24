@@ -35,6 +35,7 @@ import { requireSalesKey } from './idempotency';
 import { RegistersService } from './registers.service';
 import { parseSalesSettingsPatch, SalesSettingsService } from './sales-settings.service';
 import { type CashMovementData, RegisterSessionsService } from './sessions.service';
+import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 
 /** Story §1 ST1: Settings → Sales & registers. Read with `pos.sell` (the POS needs methods, rounding, print defaults). */
 @Controller('shop/sales-settings')
@@ -168,6 +169,7 @@ export class RegisterSessionsController {
   @RequirePermission('register.operate')
   @Post(':id/close/check')
   @HttpCode(200)
+  @AllowedWhenReadOnly('register_close')
   closeCheck(
     @CurrentActor() actor: Actor,
     @Param('id') id: string,
@@ -179,6 +181,7 @@ export class RegisterSessionsController {
   @RequirePermission('register.operate')
   @Post(':id/close')
   @HttpCode(200)
+  @AllowedWhenReadOnly('register_close')
   close(
     @CurrentActor() actor: Actor,
     @Param('id') id: string,

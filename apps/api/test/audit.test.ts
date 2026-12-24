@@ -2,6 +2,7 @@
  * Story §6 (+ Sprint 2 §5.8, A12): every audit action writes its audit event in the same transaction as the change (one test per
  * action), and the read-only viewer API (list with filters + cursor, detail).
  */
+import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   AUDIT_ACTION_META,
@@ -162,6 +163,20 @@ beforeAll(async () => {
   const invSettings = (await a.get('/api/shop/inventory-settings').expect(200)).body;
   await a.patch('/api/shop/inventory-settings').send({ version: invSettings.version, preventNegativeStock: true }).expect(200); // shop.inventory_settings_updated
   await a.post('/api/shop/tax-mode-notice/dismiss').expect(204); // shop.tax_mode_notice_dismissed (tax mode flipped above)
+
+  // Sprint 5 registers (apps/api/src/registers): sales settings, a register, a session with pay in/out, close and a note.
+  const salesSettings = (await a.get('/api/shop/sales-settings').expect(200)).body;
+  await a.patch('/api/shop/sales-settings').send({ version: salesSettings.version, defaultOpeningFloatMinor: 5000 }).expect(200); // shop.sales_settings_updated
+  const till = (await a.post('/api/registers').send({ name: 'Audit till' }).expect(201)).body; // register.created
+  await a.patch(`/api/registers/${till.id}`).send({ name: 'Audit till 2' }).expect(200); // register.updated
+  await a.post(`/api/registers/${till.id}/archive`).expect(200); // register.archived
+  await a.post(`/api/registers/${till.id}/restore`).expect(200); // register.restored
+  const till2 = (await a.post(`/api/registers/${till.id}/sessions`).set('Idempotency-Key', randomUUID()).send({ openingFloatMinor: 5000 }).expect(201)).body; // register_session.opened
+  const cash = (body: object) => a.post(`/api/register-sessions/${till2.id}/cash-movements`).set('Idempotency-Key', randomUUID()).send(body).expect(201);
+  await cash({ kind: 'PAY_IN', amountMinor: 1000, reason: 'FLOAT_TOP_UP' }); // cash.paid_in
+  await cash({ kind: 'PAY_OUT', amountMinor: 500, reason: 'SHOP_EXPENSE', note: 'Audit milk' }); // cash.paid_out
+  await a.post(`/api/register-sessions/${till2.id}/close`).set('Idempotency-Key', randomUUID()).send({ countedCashMinor: 5500, leftInDrawerMinor: 5000 }).expect(200); // register_session.closed
+  await a.post(`/api/register-sessions/${till2.id}/notes`).send({ body: 'Audit note' }).expect(201); // register_session.note_added
 });
 const sprint2 = {} as { ticket: TicketDetail; statusId: string };
 afterAll(async () => {
@@ -198,20 +213,40 @@ const SPRINT4_INVENTORY_ACTIONS = [
   'shop.tax_mode_notice_dismissed',
 ] as const;
 const SPRINT4_WRITTEN = [...SPRINT4_PURCHASING_ACTIONS, ...SPRINT4_INVENTORY_ACTIONS];
-const WRITTEN_ACTIONS = [...SPRINT1_AUDIT_ACTIONS, ...SPRINT2_AUDIT_ACTIONS, ...SPRINT3A_AUDIT_ACTIONS, ...SPRINT3_B_ACTIONS, ...SPRINT4_WRITTEN];
+/** Sprint 5 actions written by the registers module (settings, registers, sessions, cash movements). */
+const SPRINT5_REGISTER_ACTIONS = [
+  'shop.sales_settings_updated',
+  'register.created',
+  'register.updated',
+  'register.archived',
+  'register.restored',
+  'register_session.opened',
+  'register_session.closed',
+  'register_session.note_added',
+  'cash.paid_in',
+  'cash.paid_out',
+] as const;
+const WRITTEN_ACTIONS = [
+  ...SPRINT1_AUDIT_ACTIONS,
+  ...SPRINT2_AUDIT_ACTIONS,
+  ...SPRINT3A_AUDIT_ACTIONS,
+  ...SPRINT3_B_ACTIONS,
+  ...SPRINT4_WRITTEN,
+  ...SPRINT5_REGISTER_ACTIONS,
+];
 
 describe('every audit action (22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3) writes an audit event', () => {
   it('covers all 54 actions', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT3A_AUDIT_ACTIONS).toHaveLength(17);
-    expect(WRITTEN_ACTIONS).toHaveLength(54 + SPRINT4_WRITTEN.length);
+    expect(WRITTEN_ACTIONS).toHaveLength(54 + SPRINT4_WRITTEN.length + SPRINT5_REGISTER_ACTIONS.length);
     // Sprint 4 actions are declared in contracts (foundation); each moves into SPRINT4_WRITTEN when its service is
     // exercised here. Others (e.g. products.imported) and the system action `stock.integrity_mismatch` are covered by
     // their own tests (test/inventory-io.test.ts). Sprint 5 actions (19) are declared by the foundation; the sales
     // module moves each into WRITTEN_ACTIONS as its endpoint lands.
     expect(SPRINT5_AUDIT_ACTIONS).toHaveLength(19);
     const notYet = [...SPRINT4_AUDIT_ACTIONS, ...SPRINT4_SYSTEM_AUDIT_ACTIONS, ...SPRINT5_AUDIT_ACTIONS].filter(
-      (x) => !(SPRINT4_WRITTEN as readonly string[]).includes(x),
+      (x) => !(SPRINT4_WRITTEN as readonly string[]).includes(x) && !(SPRINT5_REGISTER_ACTIONS as readonly string[]).includes(x),
     ) as readonly string[];
     expect(new Set(WRITTEN_ACTIONS)).toEqual(new Set(AUDIT_ACTIONS.filter((x) => !notYet.includes(x))));
     expect(AUDIT_ACTIONS.slice(0, 34)).toEqual(WRITTEN_ACTIONS.slice(0, 34));

@@ -32,6 +32,7 @@ import { notFound, validationFailed } from '../common/errors';
 import { localRange } from '../common/time';
 import { messageDtos } from '../notifications/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { dashboardSales } from '../registers/dashboard-sales';
 import { loadShopInfo, type ShopInfo, statusMap, statusRefOf, ticketLink, ticketListItems, userRefs } from '../repair/read';
 
 interface KeyRow {
@@ -266,7 +267,9 @@ export class TicketQueryService {
         mine.items.length === 0
           ? (await this.listPage(tx, shop, actor, { ...base, view: 'unassigned', limit: DASHBOARD_UNASSIGNED_SIZE }, now, false)).items
           : [];
-      return { counts, myQueue: mine.items, myQueueTotal: counts.mine, unassigned };
+      // Sprint 5 §10.1: the `sales` block (pos.sell; salesToday with reports.view).
+      const sales = await dashboardSales(tx, actor, shop.timezone, now);
+      return { counts, myQueue: mine.items, myQueueTotal: counts.mine, unassigned, ...(sales ? { sales } : {}) };
     });
   }
 

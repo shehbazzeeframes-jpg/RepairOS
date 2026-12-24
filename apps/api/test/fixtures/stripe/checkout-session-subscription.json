@@ -1,0 +1,16 @@
+{
+  "id": "cs_test_fixtureSub",
+  "object": "checkout.session",
+  "amount_total": 0,
+  "client_reference_id": "REPLACED_BY_TEST",
+  "currency": "usd",
+  "customer": "cus_Rfixture01",
+  "expires_at": 1796949000,
+  "livemode": false,
+  "metadata": { "shopId": "REPLACED_BY_TEST", "kind": "subscription" },
+  "mode": "subscription",
+  "payment_status": "no_payment_required",
+  "status": "complete",
+  "subscription": "sub_1QfixtureA",
+  "url": null
+}

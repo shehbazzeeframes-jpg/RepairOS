@@ -4,16 +4,18 @@ Known follow-ups that are deliberately not in the current sprint. Each item says
 
 ## Security / platform
 
-### Billing ties extra shops to subscriptions (Sprint 6)
-*Source: Sprint 0 API review, finding 15 (cap and rate limit done in Sprint 1).*
-`POST /api/shops` is capped at 3 owned shops (`SHOP_OWNED_LIMIT`) and 5 creations per hour
-(`SHOP_CREATE_PER_HOUR`, in-memory). Sprint 6 billing replaces the flat cap with subscription-based limits.
-
 ### Shared store for rate limits
 *Source: Sprint 0 API.*
 Auth rate limits use express-rate-limit's in-memory store, so each API instance counts separately
 and counts reset on restart. Move to a Redis store (`rate-limit-redis`) when the API runs more than
 one instance (before the beta).
+
+## Done in Sprint 6 (kept for context)
+
+- Billing ties extra shops to subscriptions (Sprint 0 API review, finding 15): `POST /api/shops` is allowed when the
+  user owns no shop or every owned shop is paid for (FULL access with a subscription, or complimentary; F28), else
+  `403 SHOP_LIMIT_REACHED { reason: 'UNPAID_SHOP', blockingShop }`. `SHOP_OWNED_LIMIT` stays as a safety cap, raised to
+  10, with the 5-per-hour limit. `GET /api/me` reports `shopCreation`. Tests: `apps/api/test/billing.test.ts`.
 
 ## Done in Sprint 1 (kept for context)
 

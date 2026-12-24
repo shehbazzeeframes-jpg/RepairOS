@@ -5,6 +5,7 @@ import { EMAIL_JOB_OPTIONS, type EmailProvider, type SendEmailJobData } from '@r
 import { runLowStockDigests, runSchedulerTick, runStockIntegrityCheck, type SendMessageJob } from '@repairos/notifications';
 import { runStorageCleanup } from '@repairos/storage';
 import { waitUntil } from '@vercel/functions';
+import { BillingJobsService } from '../billing/billing-jobs.service';
 import { CONFIG, type AppConfig } from '../config';
 import { EMAIL_PROVIDER, EmailService } from '../email/email.service';
 import { FileStorageService } from '../files/storage.service';
@@ -35,6 +36,7 @@ export class JobsService implements OnModuleDestroy {
     @Inject(EMAIL_PROVIDER) private readonly email: EmailProvider,
     @Inject(EmailService) private readonly emails: EmailService,
     @Inject(FileStorageService) private readonly storage: FileStorageService,
+    @Inject(BillingJobsService) private readonly billingJobs: BillingJobsService,
   ) {}
 
   /**
@@ -149,7 +151,16 @@ export class JobsService implements OnModuleDestroy {
     // Sprint 4 (story §9 LS3, C31/R2): staging has only this daily cron, so it sends the low-stock digest to shops whose
     // last one is ≥ 20 h old (once per shop-local date; the hourly worker job does the same at 08:00 shop time).
     await step('lowStockDigest', async () => (await this.runLowStockDigest(now, 'catchup')).sent);
-    await step('stockIntegrityCheck', async () => (await runStockIntegrityCheck({ prisma: db, logger: jobsLogger(this.logger) })).mismatches);
+    await step(
+      'stockIntegrityCheck',
+      async () =>
+        (await runStockIntegrityCheck({ prisma: db, logger: jobsLogger(this.logger) })).mismatches,
+    );
+    // Sprint 6: trial emails, derived read-only transitions, provider reconciliation, webhook event purge.
+    await step('billing', async () => {
+      const r = await this.billingJobs.runDaily(now);
+      return r.trialReminders + r.trialEnded + r.readOnlyTransitions + r.synced;
+    });
     await step('notifyTick', async () => (await this.runNotifyTick(now)).dispatched);
     this.logger.log(`daily jobs: ${JSON.stringify(out)}`);
     return out;
@@ -158,7 +169,15 @@ export class JobsService implements OnModuleDestroy {
   /** Sprint 4 LS3: the low-stock digest over every candidate shop (`catchup` from the daily cron). */
   runLowStockDigest(now: Date, mode: 'hourly' | 'catchup') {
     return runLowStockDigests(
-      { prisma: this.prisma.base, appUrl: this.config.appUrl, enqueue: digestEnqueue(this.config, this.transport, this.email), logger: jobsLogger(this.logger) },
+      {
+        prisma: this.prisma.base,
+        appUrl: this.config.appUrl,
+        enqueue: digestEnqueue(this.config, this.transport, this.email),
+        logger: jobsLogger(this.logger),
+        billingProvider: this.config.notify.billingAssumePaid
+          ? 'none'
+          : this.config.billing.provider,
+      },
       { now, mode },
     );
   }

@@ -415,6 +415,10 @@ describe('FIELD_ENCRYPTION_KEY startup check', () => {
     MESSAGING_WHATSAPP_PROVIDER: 'none',
     // Review H1: the web app's SSR secret (production requirement, not under test here).
     INTERNAL_SSR_SECRET: 'p'.repeat(40),
+    // Sprint 6 (F23): production bills through Stripe (test-mode placeholders; nothing calls Stripe here).
+    BILLING_PROVIDER: 'stripe',
+    STRIPE_SECRET_KEY: 'sk_test_placeholder',
+    STRIPE_WEBHOOK_SECRET: 'whsec_placeholder',
   };
   const key = randomBytes(32).toString('base64');
 

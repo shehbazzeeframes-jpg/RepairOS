@@ -5,7 +5,7 @@ import { forbidden } from '../common/errors';
 import { BillingAccessService } from '../billing/billing-access.service';
 import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
-import { toShopDto } from '../shops/shops.service';
+import { ShopsService, toShopDto } from '../shops/shops.service';
 
 @Injectable()
 export class MeService {
@@ -13,6 +13,7 @@ export class MeService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(BillingAccessService) private readonly billing: BillingAccessService,
+    @Inject(ShopsService) private readonly shops: ShopsService,
   ) {}
 
   async getMe(auth: AuthContext): Promise<MeResponse> {
@@ -65,6 +66,8 @@ export class MeService {
       accessRemoved: await this.accessRemoved(auth, activeShop !== null),
       deployment: { staging: this.config.staging, billingProvider: this.config.notify.billingAssumePaid ? 'none' : this.config.billing.provider },
       ...(billing ? { billing } : {}),
+      // Sprint 6 (B8, F28): whether "Create a new shop" will succeed, and why not.
+      shopCreation: await this.shops.creationState(userId).then(({ owned: _owned, ...c }) => c),
     };
   }
 

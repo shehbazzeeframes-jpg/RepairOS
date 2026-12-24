@@ -578,7 +578,16 @@ describe('low-stock digest (§9 LS3)', () => {
   });
 
   it('DST (America/New_York): hourly runs across both 2027 transitions send once per local date, at 08:xx local', async () => {
-    const shop = await ownerWithShop(app, { country: 'US', shopName: 'DST', timezone: 'America/New_York' });
+    const shop = await ownerWithShop(app, {
+      country: 'US',
+      shopName: 'DST',
+      timezone: 'America/New_York',
+    });
+    // Sprint 6: read-only shops get no digest; keep this one paid for across the simulated 2027 dates.
+    await adminDb.shopBilling.update({
+      where: { shopId: shop.shopId },
+      data: { status: 'COMPLIMENTARY', complimentaryUntil: null },
+    });
     const p = await product(shop, { name: 'Low', reorderPoint: 5 });
     await move(shop, [{ productId: p.id, kind: 'MANUAL_RECEIVE', quantity: 1, unitCostMinor: 100 }]);
     for (const [from, to] of [

@@ -176,6 +176,17 @@ describe('read-only guard', () => {
     }
     expect(allowed.sort()).toEqual(
       [
+        // Sprint 6 billing: everything under /api/billing (the owner can always pay).
+        ...[
+          'bundleCheckout',
+          'changePlan',
+          'checkout',
+          'portal',
+          'resume',
+          'setSeats',
+          'sync',
+          'testAction',
+        ].map((k) => `BillingController.${k}:billing`),
         'CustomersController.erase:customer_privacy',
         'InvoicePrintController.log:print_log',
         'NotificationSettingsController.preview:read',

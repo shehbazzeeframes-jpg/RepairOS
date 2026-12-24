@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SignatureCaptureInput } from './attachments';
 import { CursorQuery, EmailAddress, IdParam, IsoDateTime, LocalDate, PageSizeQuery, RecordVersion, SearchText, UserRef } from './common';
 import { CountryCode, CurrencyCode } from './markets';
 import { MessageStatus } from './messaging';
@@ -777,7 +778,15 @@ export const CheckoutInput = z
     tenders: z.array(TenderInput).max(20).default([]),
     depositReturn: z.array(GiveBackTenderInput).max(5).optional(),
     leaveBalance: UnpaidInput.optional(),
-    collect: z.object({ ticketIds: z.array(IdParam).max(MAX_TICKETS_PER_SALE), signatureAttachmentId: IdParam.nullish() }).strict().optional(),
+    /**
+     * Mark as collected (PU1.3). `pickupSignature` is captured in the payment dialog before Complete, exactly as
+     * Collect on the status route (`ChangeTicketStatusInput.pickupSignature`): a staged upload (purpose SIGNATURE)
+     * claimed by this transaction and stored with context PICKUP on every collected ticket (one customer signs once
+     * for the tickets handed back; the rows share the stored file). Required when the shop's pickup signature is
+     * REQUIRED (400 SIGNATURE_REQUIRED); refused without tickets to collect (400). Claim errors: 404 (staged id of
+     * another user, terms version), 410 UPLOAD_EXPIRED.
+     */
+    collect: z.object({ ticketIds: z.array(IdParam).max(MAX_TICKETS_PER_SALE), pickupSignature: SignatureCaptureInput.optional() }).strict().optional(),
     /** Typed address for a walk-in or a customer without email (not saved, E31); omitted = the customer's email when ticked. */
     email: z.object({ send: z.boolean(), to: EmailAddress.nullish() }).strict().optional(),
   })

@@ -105,7 +105,7 @@ export async function paymentDtos(tx: ScopedTx, rows: readonly Payment[], voided
 
 /** DEPOSIT payments → summaries (tender fields null without `pos.sell`, story §0). */
 export async function depositSummaries(tx: ScopedTx, rows: readonly Payment[], canSell: boolean): Promise<DepositSummary[]> {
-  const deposits = rows.filter((p) => p.kind === 'DEPOSIT').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const deposits = rows.filter((p) => p.kind === 'DEPOSIT').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const names = await firstNames(tx, deposits.map((d) => d.createdByUserId));
   return deposits.map((d) => ({
     paymentId: d.id,
@@ -183,7 +183,7 @@ export function billToOf(r: Pick<Invoice, 'billToName' | 'billToAddress' | 'bill
 
 /** Lines refunded so far (refund lines by invoice line). */
 export async function refundedByLine(tx: ScopedTx, lineIds: string[]) {
-  const rows = lineIds.length ? await tx.refundLine.findMany({ where: { invoiceLineId: { in: lineIds } } }) : [];
+  const rows = lineIds.length ? await tx.refundLine.findMany({ where: { invoiceLineId: { in: lineIds } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : [];
   const out = new Map<string, { quantity: number; netMinor: number; taxMinor: number; totalMinor: number }[]>();
   for (const r of rows) out.set(r.invoiceLineId, [...(out.get(r.invoiceLineId) ?? []), { quantity: r.quantity, netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor }]);
   return out;
@@ -264,7 +264,7 @@ export async function invoiceDetail(
   const inv = await loadInvoice(tx, id);
   const [lines, payments, refunds, movements, messages, customer] = await Promise.all([
     tx.invoiceLine.findMany({ where: { invoiceId: id }, orderBy: { position: 'asc' } }),
-    tx.payment.findMany({ where: { invoiceId: id } }),
+    tx.payment.findMany({ where: { invoiceId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
     tx.refund.findMany({ where: { invoiceId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
     tx.stockMovement.findMany({ where: { invoiceId: id }, orderBy: { seq: 'asc' } }),
     tx.message.findMany({ where: { invoiceId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, to: true, status: true, createdAt: true } }),
@@ -297,7 +297,7 @@ export async function invoiceDetail(
   const until = voided ? null : voidAvailableUntil(inv.issuedAt, { canRefund, isCreator });
   const lineDtos = invoiceLineDtos(lines, refunded, { today, voided, canViewCost: hasPermission(viewer.role, 'inventory.view_cost') });
   const totals = computeTicketTotals(lines.map((l) => ({ ...l, taxClass: l.taxClass as TaxClass })));
-  const depositRows = ticketIds.length ? await tx.payment.findMany({ where: { ticketId: { in: ticketIds }, kind: 'DEPOSIT', createdAt: { lte: inv.issuedAt } } }) : [];
+  const depositRows = ticketIds.length ? await tx.payment.findMany({ where: { ticketId: { in: ticketIds }, kind: 'DEPOSIT', createdAt: { lte: inv.issuedAt } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }) : [];
   const creditable = lineDtos.reduce((s, l) => s + Math.max(0, l.totalMinor - l.refundedMinor), 0);
   const restockable = lineDtos.some((l) => l.productId && l.refundedQuantity < l.quantity);
   return {
@@ -371,7 +371,7 @@ export async function refundDetail(tx: ScopedTx, id: string, shop: { prefix: str
   if (!r) throw notFound();
   const [lines, payments, invoice, ticket, customer, sessions, names] = await Promise.all([
     tx.refundLine.findMany({ where: { refundId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
-    tx.payment.findMany({ where: { refundId: id, kind: { in: ['REFUND', 'DEPOSIT_RETURN'] } } }),
+    tx.payment.findMany({ where: { refundId: id, kind: { in: ['REFUND', 'DEPOSIT_RETURN'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
     r.invoiceId ? tx.invoice.findFirst({ where: { id: r.invoiceId }, select: { id: true, numberDisplay: true, issuedAt: true, currency: true } }) : null,
     r.ticketId ? tx.ticket.findFirst({ where: { id: r.ticketId }, select: { id: true, number: true, currency: true } }) : null,
     r.customerId ? tx.customer.findFirst({ where: { id: r.customerId }, select: { erasedAt: true } }) : null,
@@ -434,7 +434,7 @@ export async function refundDetail(tx: ScopedTx, id: string, shop: { prefix: str
 
 export async function ticketPaymentSummary(tx: ScopedTx, t: Ticket, canSell: boolean): Promise<TicketPaymentSummary> {
   const [payments, invoice, refunds] = await Promise.all([
-    tx.payment.findMany({ where: { ticketId: t.id, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] } } }),
+    tx.payment.findMany({ where: { ticketId: t.id, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
     t.invoiceId ? tx.invoice.findFirst({ where: { id: t.invoiceId } }) : null,
     tx.$queryRaw<{ id: string; numberDisplay: string | null; totalMinor: number; paidOutMinor: number; kind: string }[]>`
       SELECT r."id", r."numberDisplay", r."totalMinor", r."paidOutMinor", r."kind" FROM "refunds" r

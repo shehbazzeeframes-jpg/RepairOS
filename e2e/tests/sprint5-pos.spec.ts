@@ -137,7 +137,7 @@ test('a ready ticket checks out with its deposit and is marked collected', async
   expect(api.tickets.find((t) => t.id === 'tkt_1041')?.status.category).toBe('CLOSED');
 });
 
-test('checkout of a ticket that needs a pickup signature: hand it back with the signature after the sale', async ({ page }) => {
+test('checkout of a ticket that needs a pickup signature: the customer signs in the payment dialog, the sale collects it', async ({ page }) => {
   const api = await mockSprint5(page, { me: ME_WITH_SHOP });
   api.s3.quoteSettings = { ...api.s3.quoteSettings, pickupSignature: 'REQUIRED' };
   seedTicketLines(api, 'tkt_1041', [{ description: 'Screen replacement', unitPriceMinor: 8900 }]);
@@ -145,20 +145,46 @@ test('checkout of a ticket that needs a pickup signature: hand it back with the 
   await expect(page.getByText('Screen replacement')).toBeVisible();
   await page.getByRole('button', { name: 'Take payment' }).click();
   const pay = page.getByRole('dialog', { name: 'Take payment' });
-  await expect(pay.getByRole('checkbox', { name: /T-1041 .* collected now/ })).toBeDisabled();
+  const box = pay.getByRole('checkbox', { name: /T-1041 .* collected now/ });
+  await expect(box).toBeEnabled();
+  await expect(box).toBeChecked();
+  await expect(pay.getByText('The customer signs for it when you complete the sale.')).toBeVisible();
+  await pay.getByRole('radio', { name: 'Card' }).click();
+  await pay.getByRole('button', { name: /Add card payment/ }).click();
+  await pay.getByRole('button', { name: 'Complete sale' }).click();
+  // The collect step: Sprint 3's signature pad; nothing is sent before the customer signs.
+  const sign = page.getByRole('dialog', { name: 'Hand the device back' });
+  await expect(sign.getByText('Hand back T-1041')).toBeVisible();
+  await expect(sign.getByRole('button', { name: 'Sign and complete' })).toBeDisabled();
+  expect(checkouts(api)).toHaveLength(0);
+  await signPad(page, sign);
+  await sign.getByRole('button', { name: 'Sign and complete' }).click();
+  await expect(page.getByRole('heading', { name: 'Sale complete' })).toBeVisible();
+  await expect(page.getByText('T-1041 marked as collected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Hand back/ })).toHaveCount(0);
+  const body = CheckoutInput.parse(checkouts(api)[0]!.body);
+  expect(body.collect).toMatchObject({ ticketIds: ['tkt_1041'], pickupSignature: { stagedId: expect.any(String), termsVersionId: expect.any(String), signerName: expect.any(String) } });
+  expect(api.state.calls.some((c) => c.method === 'POST' && c.path === '/api/tickets/tkt_1041/status')).toBe(false);
+  expect(api.tickets.find((t) => t.id === 'tkt_1041')?.status.category).toBe('CLOSED');
+});
+
+test('pickup signature REQUIRED, ticket unticked: no signature step, the ticket stays Ready (Paid)', async ({ page }) => {
+  const api = await mockSprint5(page, { me: ME_WITH_SHOP });
+  api.s3.quoteSettings = { ...api.s3.quoteSettings, pickupSignature: 'REQUIRED' };
+  seedTicketLines(api, 'tkt_1041', [{ description: 'Screen replacement', unitPriceMinor: 8900 }]);
+  await page.goto('/sales?ticket=tkt_1041');
+  await expect(page.getByText('Screen replacement')).toBeVisible();
+  await page.getByRole('button', { name: 'Take payment' }).click();
+  const pay = page.getByRole('dialog', { name: 'Take payment' });
+  await pay.getByRole('checkbox', { name: /T-1041 .* collected now/ }).uncheck();
   await pay.getByRole('radio', { name: 'Card' }).click();
   await pay.getByRole('button', { name: /Add card payment/ }).click();
   await pay.getByRole('button', { name: 'Complete sale' }).click();
   await expect(page.getByRole('heading', { name: 'Sale complete' })).toBeVisible();
-  expect(CheckoutInput.parse(checkouts(api)[0]!.body).collect?.ticketIds).toEqual([]);
-  await page.getByRole('button', { name: 'Hand back T-1041' }).click();
-  const sign = page.getByRole('dialog', { name: 'Hand the device back' });
-  await signPad(page, sign);
-  await sign.getByRole('button', { name: 'Mark collected' }).click();
-  await expect(page.getByText('T-1041 marked as collected', { exact: true }).first()).toBeVisible();
-  const post = api.state.calls.find((c) => c.method === 'POST' && c.path === '/api/tickets/tkt_1041/status');
-  expect(post?.body).toMatchObject({ pickupSignature: { stagedId: expect.any(String) } });
-  expect(api.tickets.find((t) => t.id === 'tkt_1041')?.status.category).toBe('CLOSED');
+  await expect(page.getByRole('dialog', { name: 'Hand the device back' })).toHaveCount(0);
+  const body = CheckoutInput.parse(checkouts(api)[0]!.body);
+  expect(body.collect).toEqual({ ticketIds: [] });
+  expect(api.tickets.find((t) => t.id === 'tkt_1041')?.status.category).not.toBe('CLOSED');
 });
 
 test('no open register: the payment dialog asks to open it first', async ({ page }) => {

@@ -5,6 +5,7 @@ import { owedOnCollect } from '@/components/tickets/status-change';
 import { resolveScanAnywhere } from '@/lib/scan';
 import { timelineSentence } from '@/lib/timeline-text';
 import { depositGiveBack } from './CancelDeposit';
+import { pickupModeOf } from './PaymentDialog';
 import { ticketOwedMinor, ticketSalesActions } from './TicketSales';
 
 const UK = { timezone: 'Europe/London', locale: 'en-GB' };
@@ -104,5 +105,14 @@ describe('payment timeline sentences (§8.8)', () => {
     expect(timelineSentence(item({ ...base, action: 'refund', amountMinor: 2000, creditNote: { id: 'r', numberDisplay: 'CN-00007' } }), UK)).toBe('Refunded £20.00 · CN-00007');
     expect(timelineSentence(item({ ...base, action: 'void', invoice: { id: 'i', numberDisplay: 'INV-00042' }, collectionUndone: true }), UK)).toBe('Sale INV-00042 voided · collection undone');
     expect(timelineSentence(item({ ...base, action: 'checkout', methods: [], invoice: { id: 'i', numberDisplay: 'INV-1' } }), UK)).toBe('Paid £50.00 · INV-1');
+  });
+});
+
+describe('checkout collect step: pickup signature mode (fix/s5-api-gaps)', () => {
+  it('is the strictest mode of the tickets handed back; OFF with none', () => {
+    expect(pickupModeOf([])).toBe('OFF');
+    expect(pickupModeOf(['OFF', 'OFF'])).toBe('OFF');
+    expect(pickupModeOf(['OFF', 'OPTIONAL'])).toBe('OPTIONAL');
+    expect(pickupModeOf(['OPTIONAL', 'REQUIRED'])).toBe('REQUIRED');
   });
 });

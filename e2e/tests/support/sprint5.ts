@@ -542,6 +542,11 @@ export async function mockSprint5(page: Page, options: Sprint5Options): Promise<
     const paid = tenders.reduce((n, t) => n + t.amountMinor, 0);
     if (paid < p.totals.amountToPayMinor && !body.leaveBalance)
       return { status: 409, body: apiError(409, 'BALANCE_DUE_NOT_ALLOWED', `£${((p.totals.amountToPayMinor - paid) / 100).toFixed(2)} still to pay. Take the rest or ask a manager.`) };
+    // fix/s5-api-gaps: Mark as collected takes the pickup signature inline (REQUIRED → 400 without one).
+    const collecting = body.collect?.ticketIds ?? [];
+    if (body.collect?.pickupSignature && !collecting.length) return { status: 400, body: apiError(400, 'VALIDATION_FAILED', 'A pickup signature is captured when collecting') };
+    if (collecting.length && api!.s3.quoteSettings.pickupSignature === 'REQUIRED' && !body.collect?.pickupSignature)
+      return { status: 400, body: apiError(400, 'SIGNATURE_REQUIRED', 'The customer must sign first.') };
     const id = `inv_${++w.seq}`;
     const number = w.settings.nextInvoiceNumber;
     w.settings = { ...w.settings, nextInvoiceNumber: number + 1 };
@@ -739,6 +744,9 @@ export async function mockSprint5(page: Page, options: Sprint5Options): Promise<
     },
     'GET /api/register-sessions/:id/print-data': (route, req) => {
       const s = session(idAt(req))!;
+      // fix/s5-api-gaps: an open session has only the live X-report (?live=1).
+      if (s.status === 'OPEN' && new URL(req.url()).searchParams.get('live') !== '1')
+        return json(route, 409, apiError(409, 'REGISTER_SESSION_OPEN', 'This session is still open: print its X-report, or close it to print the Z-report.'));
       return json(
         route,
         200,

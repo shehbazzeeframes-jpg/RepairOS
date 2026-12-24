@@ -96,7 +96,7 @@ interface DepositTender {
  * deposits applied (newest first) for what the sale tenders can't cover.
  */
 async function originalTenders(tx: ScopedTx, invoiceId: string, ticketIds: string[], depositEffectiveMinor: number, refunded: number): Promise<DepositTender[]> {
-  const payments = await tx.payment.findMany({ where: { invoiceId, kind: { in: ['SALE', 'REFUND'] } } });
+  const payments = await tx.payment.findMany({ where: { invoiceId, kind: { in: ['SALE', 'REFUND'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
   const sale = refundableTenders(payments as unknown as PaymentForRefund[]);
   const saleTotal = payments.filter((p) => p.kind === 'SALE').reduce((s, p) => s + p.amountMinor, 0);
   const at = new Map(payments.map((p) => [p.id, p.createdAt.toISOString()]));
@@ -328,7 +328,7 @@ export class InvoicesService {
           throw new TxRetryError('ticket changed before its lock');
         }
       }
-      const [refunds, payments] = await Promise.all([tx.refund.count({ where: { invoiceId: id } }), tx.payment.findMany({ where: { invoiceId: id } })]);
+      const [refunds, payments] = await Promise.all([tx.refund.count({ where: { invoiceId: id } }), tx.payment.findMany({ where: { invoiceId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })]);
       const check = voidCheck({
         voided: inv.voidedAt !== null,
         sessionOpen: session?.status === 'OPEN',
@@ -438,7 +438,7 @@ export class InvoicesService {
       const customerEmail = inv.customerId ? await tx.customer.findFirst({ where: { id: inv.customerId, erasedAt: null }, select: { email: true } }) : null;
       const emailTo = receiptAddress(data.email, inv.billToEmail ?? customerEmail?.email);
 
-      const lines = await tx.invoiceLine.findMany({ where: { invoiceId } });
+      const lines = await tx.invoiceLine.findMany({ where: { invoiceId }, orderBy: { position: 'asc' } });
       const lineBy = new Map(lines.map((l) => [l.id, l]));
       const earlier = await refundedByLine(tx, lines.map((l) => l.id));
       const products = await tx.product.findMany({ where: { id: { in: lines.map((l) => l.productId).filter((x): x is string => !!x) } }, select: { id: true, name: true } });

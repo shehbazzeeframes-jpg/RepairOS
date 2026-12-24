@@ -128,7 +128,7 @@ export class RegisterSessionPrintController {
   @Get('print-data')
   printData(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodQuery(SalesPrintQuery) q: SalesPrintQuery, @Res({ passthrough: true }) res: Response): Promise<SalesPrintData> {
     res.setHeader('Cache-Control', 'no-store');
-    return this.print.printData(actor, 'register_session', id, q.paper);
+    return this.print.printData(actor, 'register_session', id, q.paper, { live: q.live === '1' });
   }
 
   @RequirePermission('register.operate')

@@ -194,16 +194,6 @@ export const collectUnpaid = (
   key: string,
 ) => apiFetch(apiPath(SALES_PATHS.ticketStatus, { id: ticketId }), TicketDetail, { method: 'POST', json: input, headers: idem(key) });
 
-/**
- * Plain Collect with the pickup signature (Sprint 3 SG2) after a sale: checkout's `collect.signatureAttachmentId`
- * needs an existing SIGNATURE attachment, and the only way to capture a PICKUP signature is this status change.
- */
-export const collectWithSignature = (ticketId: string, statusId: string, pickupSignature?: SignatureCaptureInput) =>
-  apiFetch(apiPath(SALES_PATHS.ticketStatus, { id: ticketId }), TicketDetail, {
-    method: 'POST',
-    json: { statusId, ...(pickupSignature ? { pickupSignature } : {}) },
-  });
-
 // ---------- Emails ----------
 
 export type EmailDocument = 'invoice' | 'refund' | 'payment';

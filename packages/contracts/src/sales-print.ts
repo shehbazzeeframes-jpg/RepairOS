@@ -195,7 +195,8 @@ export type SalesPrintData = z.infer<typeof SalesPrintData>;
 /**
  * `paper` picks the title (E14) and defaults to the shop's "After checkout, print" setting (thermal when NONE). `live=1`
  * (register sessions only) returns the X-report of an OPEN session (G29, `reports.view`); a closed session always
- * returns its stored Z-report.
+ * returns its stored Z-report (with or without `live`). An OPEN session without `live=1` has no Z-report yet:
+ * 409 REGISTER_SESSION_OPEN.
  */
 export const SalesPrintQuery = z.object({ paper: DocumentPaper.optional(), live: z.enum(['1', '0']).optional() });
 export type SalesPrintQuery = z.infer<typeof SalesPrintQuery>;

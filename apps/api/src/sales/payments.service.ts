@@ -48,7 +48,7 @@ type InvoicePaymentData = ReturnType<typeof import('@repairos/contracts').TakeIn
 type DepositRefundData = ReturnType<typeof import('@repairos/contracts').DepositRefundInput.parse>;
 
 async function netDepositOf(tx: ScopedTx, ticketId: string) {
-  const rows = await tx.payment.findMany({ where: { ticketId, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] } } });
+  const rows = await tx.payment.findMany({ where: { ticketId, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
   return { rows, net: rows.reduce((s, p) => s + p.amountMinor, 0) };
 }
 
@@ -327,7 +327,7 @@ export class PaymentsService {
       }
       // One receipt per payment request (the first tender row; the receipt shows the invoice's payments).
       if (emailTo) await this.receipts.queueInTx(tx, actor, { paymentId: rows[0]!.id }, { to: emailTo }, now);
-      const payments = await tx.payment.findMany({ where: { id: { in: rows.map((x) => x.id) } } });
+      const payments = await tx.payment.findMany({ where: { id: { in: rows.map((x) => x.id) } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
       const facts = { paymentIds: rows.map((x) => x.id), changeMinor: r.changeMinor, emailQueued: emailTo !== null };
       return {
         status: 201,
@@ -339,7 +339,7 @@ export class PaymentsService {
       // Older keys stored the whole body: their payment ids are in `payments[].id`.
       const legacy = Array.isArray(stored.payments) ? (stored.payments as { id: string }[]).map((p) => p.id) : [firstPaymentId];
       const ids = storedValue<string[]>(stored, 'paymentIds', legacy);
-      const payments = await tx.payment.findMany({ where: { id: { in: ids } } });
+      const payments = await tx.payment.findMany({ where: { id: { in: ids } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
       return {
         payments: await paymentDtos(tx, payments),
         changeMinor: storedValue(stored, 'changeMinor', 0),

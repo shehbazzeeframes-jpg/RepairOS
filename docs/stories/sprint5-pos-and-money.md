@@ -295,7 +295,7 @@ Errors: `TICKET_NOT_READY`, `TICKET_NO_LINES`, `TICKET_ALREADY_INVOICED`, `TICKE
 ### API (suggested)
 | Method + path | Purpose | Permission |
 |---|---|---|
-| `POST /api/sales/checkout` `{ sessionId, ticketIds[], lines[], orderDiscount?, customerId?, buyerTaxId?, note?, expectedTotalMinor, ticketItemsVersions{}, tenders[], leaveBalance?: { reason }, collect?: { ticketIds[], signatureAttachmentId? }, emailTo? }` (Idempotency-Key) | Complete a sale | `pos.sell` (+ others as needed) |
+| `POST /api/sales/checkout` `{ sessionId, ticketIds[], lines[], orderDiscount?, customerId?, buyerTaxId?, note?, expectedTotalMinor, ticketItemsVersions{}, tenders[], leaveBalance?: { reason }, collect?: { ticketIds[], pickupSignature?: { stagedId, termsVersionId, signerName } }, emailTo? }` (Idempotency-Key) | Complete a sale | `pos.sell` (+ others as needed) |
 | `POST /api/tickets/:id/deposits` `{ sessionId, tender }` (Idempotency-Key) | Take deposit | `pos.sell` |
 | `POST /api/invoices/:id/payments` `{ sessionId, tenders[] }` (Idempotency-Key) | Pay a balance | `pos.sell` |
 

@@ -8,7 +8,7 @@ import {
 } from '@repairos/contracts';
 import type { ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
-import { forbidden, notFound } from '../common/errors';
+import { apiError, forbidden, notFound } from '../common/errors';
 import { FileStorageService } from '../files/storage.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PUBLIC_LINKS, type PublicLinkProvider } from '../quotes/public-links';
@@ -53,11 +53,11 @@ export class SalesPrintService {
    * Register sessions: `reports.view`, or `register.operate` for a session the caller closed (its Z-report). The live
    * X-report shows expected cash, so it needs `reports.view` (G29).
    */
-  private async checkSession(tx: ScopedTx, actor: Actor, sessionId: string): Promise<void> {
+  private async checkSession(tx: ScopedTx, actor: Actor, sessionId: string): Promise<string> {
     const s = await tx.registerSession.findFirst({ where: { id: sessionId }, select: { status: true, closedByUserId: true } });
     if (!s) throw notFound();
-    if (hasPermission(actor.role, 'reports.view')) return;
-    if (s.status === 'CLOSED' && s.closedByUserId === actor.userId) return;
+    if (hasPermission(actor.role, 'reports.view')) return s.status;
+    if (s.status === 'CLOSED' && s.closedByUserId === actor.userId) return s.status;
     throw forbidden(s.status === 'CLOSED' ? 'Only managers can print Z-reports of sessions closed by someone else' : 'Only managers can print the X-report of an open session');
   }
 
@@ -70,9 +70,18 @@ export class SalesPrintService {
     return p.kind === 'DEPOSIT' ? 'deposit_receipt' : 'payment_receipt';
   }
 
-  async printData(actor: Actor, target: SalesPrintTarget, id: string, paper: DocumentPaper | undefined, now = new Date()): Promise<SalesPrintData> {
+  /**
+   * `opts.live` (register sessions, `?live=1`): the X-report of an OPEN session. Without it an open session has no
+   * Z-report yet (409 REGISTER_SESSION_OPEN); a CLOSED session always returns its stored Z-report (SalesPrintQuery).
+   */
+  async printData(actor: Actor, target: SalesPrintTarget, id: string, paper: DocumentPaper | undefined, opts: { live?: boolean } = {}, now = new Date()): Promise<SalesPrintData> {
     return this.db(actor).tx(async (tx) => {
-      if (target === 'register_session') await this.checkSession(tx, actor, id);
+      if (target === 'register_session') {
+        const status = await this.checkSession(tx, actor, id);
+        if (status !== 'CLOSED' && !opts.live) {
+          throw apiError('REGISTER_SESSION_OPEN', undefined, 'This session is still open: print its X-report, or close it to print the Z-report.');
+        }
+      }
       const ctx = await loadPrintCtx(tx, actor.shopId, this.deps());
       const p = paper ?? ctx.defaultPaper;
       const document = await this.storedDocument(tx, target, id);

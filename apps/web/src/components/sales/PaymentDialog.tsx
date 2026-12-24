@@ -4,6 +4,11 @@
  * Payment dialog + sale complete (spec sprint5 §6, §7). Shows only server preview numbers. One Idempotency-Key per
  * open; network failures retry the same request with the same key (1 s, 3 s, 6 s) before the "Don't take the money
  * again" banner.
+ *
+ * Mark as collected (story §5 step 2, PU1.3): when the shop asks for a pickup signature (OPTIONAL or REQUIRED) and
+ * tickets are ticked, Complete first opens the Sprint 3 Collect dialog's signature step; its staged upload goes in
+ * the checkout as `collect.pickupSignature` and the API stores it with the sale. The capture is kept for "Try again"
+ * (same key, same body) and dropped when the server refuses the request.
  */
 
 import { Banner } from '@astryxdesign/core/Banner';
@@ -22,7 +27,6 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
-import { useToast } from '@astryxdesign/core/Toast';
 import { useHotkeys } from '@astryxdesign/core/hooks';
 import { CheckCircleIcon } from '@heroicons/react/24/outline';
 import {
@@ -33,6 +37,7 @@ import {
   type Register,
   type SalesSettings,
   type SignatureCaptureInput,
+  type SignatureMode,
   type UnpaidReason,
 } from '@repairos/contracts';
 import { useMutation } from '@tanstack/react-query';
@@ -46,10 +51,9 @@ import type { CartState } from '@/lib/cart';
 import { errorDetails, errorMessage, hasErrorCode } from '@/lib/errors';
 import { useClaimKey } from '@/lib/hotkey-claims';
 import { isNetworkError, useMoneyAttempt, withNetworkRetry } from '@/lib/money-attempt';
-import { checkoutSale, collectWithSignature } from '@/lib/sales-api';
+import { checkoutSale } from '@/lib/sales-api';
 import { maskEmail } from '@/lib/sales-display';
 import { useInvalidateMoney } from '@/lib/sales-queries';
-import { useTicketStatuses } from '@/lib/sprint2-queries';
 import { changeOf, giveBackText, paidOf, roundingOf, signedMoney, toGiveBackInput, toTenderInput, type TenderDraft } from '@/lib/tenders';
 import { ChangeDue } from './Badges';
 import { EmailReceiptDialog, SalesPrintFrame } from './SalesPrint';
@@ -83,8 +87,11 @@ export function PaymentDialog({
   const [preview, setPreview] = useState(initialPreview);
   const [tenders, setTenders] = useState<TenderDraft[]>([]);
   const [giveBack, setGiveBack] = useState<TenderDraft[]>([]);
-  const signable = preview.tickets.filter((t) => t.pickupSignatureMode !== 'REQUIRED');
-  const [collect, setCollect] = useState<string[]>(signable.map((t) => t.id));
+  const [collect, setCollect] = useState<string[]>(preview.tickets.map((t) => t.id));
+  // The pickup signature step: null = not captured yet; { sig: undefined } = skipped (OPTIONAL).
+  const [pickup, setPickup] = useState<{ sig?: SignatureCaptureInput } | null>(null);
+  const [signing, setSigning] = useState(false);
+  const signMode = pickupModeOf(preview.tickets.filter((tk) => collect.includes(tk.id)).map((tk) => tk.pickupSignatureMode));
   const customerEmail = preview.customer?.email ?? null;
   const [emailOn, setEmailOn] = useState(!!customerEmail && !!settings?.emailReceiptByDefault);
   const [emailTo, setEmailTo] = useState('');
@@ -129,7 +136,7 @@ export function PaymentDialog({
             : undefined;
 
   const complete = useMutation({
-    mutationFn: () => {
+    mutationFn: (sig: SignatureCaptureInput | undefined) => {
       const body: CheckoutInput = {
         sessionId: sessionId!,
         ticketIds: cart.ticketIds,
@@ -143,7 +150,7 @@ export function PaymentDialog({
         tenders: tenders.map(toTenderInput),
         ...(returnDue > 0 ? { depositReturn: giveBack.map(toGiveBackInput) } : {}),
         ...(leave && remaining > 0 && unpaidReason ? { leaveBalance: { reason: unpaidReason, note: unpaidNote.trim() || null } } : {}),
-        ...(cart.ticketIds.length ? { collect: { ticketIds: collect, signatureAttachmentId: null } } : {}),
+        ...(cart.ticketIds.length ? { collect: { ticketIds: collect, ...(sig && collect.length ? { pickupSignature: sig } : {}) } } : {}),
         email: { send: emailOn, to: emailOn && !customerEmail ? emailTo.trim() : null },
       };
       return withNetworkRetry(() => checkoutSale(body, attempt.key), undefined, undefined, () => setRetrying(true));
@@ -159,8 +166,11 @@ export function PaymentDialog({
       onDone(r);
     },
     onError: (e) => {
-      if (isNetworkError(e)) return; // same key on Try again
+      if (isNetworkError(e)) return; // same key (and the same signature) on Try again
       attempt.markFailed();
+      // A refused request never claimed the staged signature, but SIGNATURE_REQUIRED / an expired or foreign upload
+      // need a new one: capture again on the next Complete.
+      if (hasErrorCode(e, 'SIGNATURE_REQUIRED', 'UPLOAD_EXPIRED', 'NOT_FOUND')) setPickup(null);
       if (hasErrorCode(e, 'TOTALS_CHANGED')) {
         const d = errorDetails(e, TotalsChangedDetails);
         if (d) {
@@ -183,7 +193,12 @@ export function PaymentDialog({
   }, [blocked, busy, tenders.length]);
 
   const submit = () => {
-    if (!blocked && !busy && !done) complete.mutate();
+    if (blocked || busy || done) return;
+    if (collect.length && signMode !== 'OFF' && !pickup) {
+      setSigning(true);
+      return;
+    }
+    complete.mutate(pickup?.sig);
   };
   useHotkeys([{ keys: 'mod+enter', onPress: submit, isDisabled: !!done, allowInInputs: true }]);
 
@@ -198,15 +213,8 @@ export function PaymentDialog({
     onClose();
   };
 
-  if (done)
-    return (
-      <SaleComplete
-        r={done}
-        onNewSale={onClose}
-        handBack={preview.tickets.filter((tk) => tk.pickupSignatureMode === 'REQUIRED' && !done.collectedTicketIds.includes(tk.id))}
-        signer={preview.customer?.displayName ?? ''}
-      />
-    );
+  if (done) return <SaleComplete r={done} onNewSale={onClose} />;
+  const handedBack = preview.tickets.filter((tk) => collect.includes(tk.id));
 
   const completeLabel = busy
     ? 'Completing…'
@@ -303,16 +311,15 @@ export function PaymentDialog({
 
         <VStack gap={3}>
           {preview.tickets.length ? (
-            <CheckboxList label="Hand back" value={collect} onChange={(v) => change_(() => setCollect(v))}>
+            <CheckboxList label="Hand back" value={collect} onChange={(v) => change_(() => (setCollect(v), setPickup(null)))}>
               {preview.tickets.map((tk) => (
                 <CheckboxListItem
                   key={tk.id}
                   value={tk.id}
                   label={`${tk.numberLabel} · ${tk.deviceLabel} · collected now`}
-                  isDisabled={tk.pickupSignatureMode === 'REQUIRED'}
                   description={
-                    tk.pickupSignatureMode === 'REQUIRED'
-                      ? 'Needs the customer’s signature: hand it back after the sale.'
+                    collect.includes(tk.id) && tk.pickupSignatureMode === 'REQUIRED'
+                      ? 'The customer signs for it when you complete the sale.'
                       : tk.accessoriesSummary
                         ? `Returned with: ${tk.accessoriesSummary}`
                         : collect.includes(tk.id)
@@ -377,69 +384,43 @@ export function PaymentDialog({
           />
         </DialogFooter>
       </VStack>
+      {signing ? (
+        <CollectDialog
+          isOpen
+          mode={signMode}
+          defaultSigner={preview.customer?.displayName ?? ''}
+          description={handBackText(handedBack)}
+          actionLabel="Sign and complete"
+          isSaving={busy}
+          error={null}
+          onClose={() => setSigning(false)}
+          onCollect={(sig) => {
+            setSigning(false);
+            setPickup({ sig });
+            complete.mutate(sig);
+          }}
+        />
+      ) : null}
     </Dialog>
   );
 }
 
-// ---------- Sale complete (§7) ----------
-
-/**
- * Tickets whose shop requires a pickup signature can't be collected by checkout (no PICKUP signature attachment exists
- * yet), so Sale complete offers "Hand back" for each: the Sprint 3 Collect dialog captures the signature and the
- * ticket moves to Collected with it (POST /api/tickets/:id/status, balance now paid).
- */
-function HandBack({ ticket, signer }: { ticket: SalesPreviewResponse['tickets'][number]; signer: string }) {
-  const toast = useToast();
-  const invalidate = useInvalidateMoney();
-  const statuses = useTicketStatuses();
-  const [open, setOpen] = useState(false);
-  const [done, setDone] = useState(false);
-  const collected = statuses.data?.items.find((s) => s.systemRole === 'COLLECTED');
-  const save = useMutation({
-    mutationFn: (sig?: SignatureCaptureInput) => collectWithSignature(ticket.id, collected!.id, sig),
-    onSuccess: () => {
-      void invalidate();
-      setOpen(false);
-      setDone(true);
-      toast({ body: `${ticket.numberLabel} marked as collected` });
-    },
-  });
-  if (done) return <Text>{`${ticket.numberLabel} marked as collected`}</Text>;
-  return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <Text>{`${ticket.numberLabel} needs the customer’s signature to be collected.`}</Text>
-      <Button label={`Hand back ${ticket.numberLabel}`} variant="secondary" size="sm" isDisabled={!collected} onClick={() => setOpen(true)} />
-      {open ? (
-        <CollectDialog
-          isOpen
-          mode="REQUIRED"
-          defaultSigner={signer}
-          description={
-            ticket.accessoriesSummary
-              ? `Hand the device and these accessories back: ${ticket.accessoriesSummary}.`
-              : 'Hand the device and any accessories left with it back to the customer.'
-          }
-          isSaving={save.isPending}
-          error={save.isError ? save.error : null}
-          onClose={() => !save.isPending && setOpen(false)}
-          onCollect={(sig) => save.mutate(sig)}
-        />
-      ) : null}
-    </HStack>
-  );
+/** The strictest pickup-signature mode of the tickets being handed back (the shop's mode; OFF with none). */
+export function pickupModeOf(modes: readonly SignatureMode[]): SignatureMode {
+  return modes.includes('REQUIRED') ? 'REQUIRED' : modes.includes('OPTIONAL') ? 'OPTIONAL' : 'OFF';
 }
 
-function SaleComplete({
-  r,
-  onNewSale,
-  handBack,
-  signer,
-}: {
-  r: CheckoutResponse;
-  onNewSale: () => void;
-  handBack: SalesPreviewResponse['tickets'];
-  signer: string;
-}) {
+function handBackText(tickets: SalesPreviewResponse['tickets']): string {
+  const names = tickets.map((tk) => tk.numberLabel).join(', ');
+  const accessories = tickets.map((tk) => tk.accessoriesSummary).filter(Boolean).join('; ');
+  return accessories
+    ? `Hand back ${names} with these accessories: ${accessories}.`
+    : `Hand back ${names} and any accessories left with ${tickets.length > 1 ? 'them' : 'it'}.`;
+}
+
+// ---------- Sale complete (§7) ----------
+
+function SaleComplete({ r, onNewSale }: { r: CheckoutResponse; onNewSale: () => void }) {
   const money = useMoney();
   const inv = r.invoice;
   const [printing, setPrinting] = useState<'THERMAL_80' | 'FULL_PAGE' | null>(r.print === 'NONE' ? null : r.print);
@@ -470,9 +451,6 @@ function SaleComplete({
         ))}
         {r.collectedTicketIds.map((id) => (
           <Text key={id}>{`${inv.tickets.find((x) => x.id === id)?.numberLabel ?? 'Ticket'} marked as collected`}</Text>
-        ))}
-        {handBack.map((tk) => (
-          <HandBack key={tk.id} ticket={tk} signer={signer} />
         ))}
         {r.emailQueued ? (
           <Text type="supporting" color="secondary">

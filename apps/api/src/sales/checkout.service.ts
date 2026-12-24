@@ -12,11 +12,13 @@ import {
   hasPermission,
   type SalesPreviewInput,
   type SalesPreviewResponse,
+  signatureMissing,
   type StatusCategory,
 } from '@repairos/contracts';
 import { type ScopedTx, type Ticket, TxRetryError } from '@repairos/db';
+import { AttachmentsService } from '../attachments/attachments.service';
 import type { Actor } from '../auth/auth-context';
-import { apiError, forbidden, validationFailed } from '../common/errors';
+import { apiError, forbidden, notFound, validationFailed } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReceiptEmailService } from '../sales-print/sales-print.module';
 import { lockCustomers, lockCustomersKeyShare, lockStatuses, lockTickets } from '../repair/locks';
@@ -68,6 +70,7 @@ export class CheckoutService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ReceiptEmailService) private readonly receipts: ReceiptEmailService,
+    @Inject(AttachmentsService) private readonly attachments: AttachmentsService,
   ) {}
 
   /** Writes nothing; problems come back as data (CO2). */
@@ -155,12 +158,19 @@ export class CheckoutService {
           if (!r.ok) throw r.code === 'FORBIDDEN' ? forbidden() : apiError(r.code, undefined, r.message);
           toCollect.push(t);
         }
-        const sig = data.collect?.signatureAttachmentId ?? null;
-        if (sig) {
-          const a = await tx.attachment.findFirst({ where: { id: sig, kind: 'SIGNATURE', ticketId: { in: collectIds }, deletedAt: null }, select: { id: true } });
-          if (!a) throw validationFailed([{ path: ['collect', 'signatureAttachmentId'], message: 'Capture the pickup signature on this ticket' }]);
-        } else if (shop.signatureModes.pickup === 'REQUIRED') {
-          throw apiError('SIGNATURE_REQUIRED');
+      }
+      // The pickup signature (PU1.3, SG2), as on the status route's Collect: a staged upload claimed here (level 4b,
+      // after the tickets) and stored with context PICKUP on each collected ticket when the invoice is issued.
+      const sigIn = data.collect?.pickupSignature;
+      if (sigIn && !toCollect.length) throw validationFailed([{ path: ['collect', 'pickupSignature'], message: 'A pickup signature is captured when collecting' }]);
+      let pickup: { staged: Awaited<ReturnType<AttachmentsService['claimStaged']>>[number]; terms: { id: string; number: number } } | null = null;
+      if (toCollect.length) {
+        if (signatureMissing(shop.signatureModes.pickup, !!sigIn)) throw apiError('SIGNATURE_REQUIRED');
+        if (sigIn) {
+          const terms = await tx.termsVersion.findFirst({ where: { id: sigIn.termsVersionId }, select: { id: true, number: true } });
+          if (!terms) throw notFound('Terms version not found');
+          const [staged] = await this.attachments.claimStaged(tx, actor, [sigIn.stagedId], 'SIGNATURE', now);
+          pickup = { staged: staged!, terms };
         }
       }
 
@@ -175,7 +185,20 @@ export class CheckoutService {
         note: data.note ?? null,
         billToEmail: email,
         beforeNumber: async () => {
-          for (const t of toCollect) await collectTicketInTx(tx, actor, shop, t, collected!, now);
+          for (const t of toCollect) {
+            await collectTicketInTx(tx, actor, shop, t, collected!, now);
+            if (pickup && sigIn) {
+              // One customer signs once for the tickets handed back: each ticket gets its PICKUP row (same file).
+              await this.attachments.insertSignature(
+                tx,
+                actor,
+                t.id,
+                AttachmentsService.stagedFile(pickup.staged),
+                { context: 'PICKUP', termsVersionId: pickup.terms.id, termsNumber: pickup.terms.number, signerName: sigIn.signerName },
+                now,
+              );
+            }
+          }
           if (toCollect.length && customerId) await refreshCustomerCounters(tx, [customerId]);
         },
       });

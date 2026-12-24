@@ -316,7 +316,7 @@ export async function paymentPrintData(
     const [labels, customer, prior, items] = await Promise.all([
       ticketLabels(tx, ctx.shop, [ticket.id]),
       tx.customer.findFirst({ where: { id: ticket.customerId }, select: { displayName: true, erasedAt: true } }),
-      tx.payment.findMany({ where: { ticketId: ticket.id, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] }, invoiceId: null, createdAt: { lte: p.createdAt } }, select: { id: true, amountMinor: true, createdAt: true } }),
+      tx.payment.findMany({ where: { ticketId: ticket.id, kind: { in: ['DEPOSIT', 'DEPOSIT_RETURN'] }, invoiceId: null, createdAt: { lte: p.createdAt } }, select: { id: true, amountMinor: true, createdAt: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
       ticketItems(tx, ticket.id),
     ]);
     const t = labels.get(ticket.id)!;

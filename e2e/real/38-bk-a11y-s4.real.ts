@@ -139,7 +139,11 @@ test('A11Y-S4 axe WCAG 2.1 AA on Sprint 4 pages and dialogs (manager)', async ({
     try {
       await page.goto(t.url());
       await t.ready(page);
-      if (t.open) await t.open(page);
+      if (t.open) {
+        await t.open(page);
+        // Let the dialog's open animation finish: axe measures contrast on half-faded text otherwise (flaky).
+        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+      }
     } catch (e) {
       failures.push(`${t.name}: could not open (${(e as Error).message.split('\n')[0]})`);
       continue;

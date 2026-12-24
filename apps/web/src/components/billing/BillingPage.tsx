@@ -94,7 +94,33 @@ function Section({ id, title, children }: { id: string; title: string; children:
 
 function InlineError({ error }: { error: unknown }) {
   if (!error) return null;
+  // A declined charge-now change (annual switch, more users) changed nothing: say so and link to the card.
+  if (errorCode(error) === 'BILLING_PAYMENT_FAILED')
+    return <Banner status="error" title={billingErrorCopy(error)} endContent={<PortalButton label="Manage billing" />} />;
   return <Banner status="error" title={billingErrorCopy(error)} />;
+}
+
+/** Opens the Stripe portal; its own errors go to a toast (it sits inside a banner). */
+function PortalButton({ label }: { label: string }) {
+  const showToast = useToast();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      label={busy ? 'Opening Stripe…' : label}
+      variant="secondary"
+      size="sm"
+      isLoading={busy}
+      onClick={() => {
+        setBusy(true);
+        openPortal()
+          .then((r) => goTo(r.url))
+          .catch((e: unknown) => {
+            setBusy(false);
+            showToast({ body: billingErrorCopy(e), type: 'error' });
+          });
+      }}
+    />
+  );
 }
 
 function useAction<T>(fn: () => Promise<T>, onDone?: (r: T) => void | Promise<void>) {
@@ -190,11 +216,19 @@ function SwitchToAnnualDialog({ d, onClose }: { d: BillingDetails; onClose: () =
   const chargeText = p
     ? `You'll be charged ${m(p.amountDueNowMinor)} today${p.creditMinor ? ` (${m(p.nextAmountMinor)} minus a ${m(p.creditMinor)} credit for the unused part of this month)` : ''}.`
     : `You'll be charged ${m(yearTotal)} today, minus a credit for the unused part of this month.`;
-  const a = useAction(switchToAnnual, async () => {
-    await refresh();
-    showToast({ body: 'Switched to annual billing.' });
-    onClose();
-  });
+  const a = useAction(
+    () =>
+      switchToAnnual().catch((err: unknown) => {
+        // Declined: nothing changed; refresh so the page shows the plan as it still is.
+        if (errorCode(err) === 'BILLING_PAYMENT_FAILED') void refresh();
+        throw err;
+      }),
+    async () => {
+      await refresh();
+      showToast({ body: 'Switched to annual billing.' });
+      onClose();
+    },
+  );
   return (
     <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="form" width={480}>
       <DialogHeader title="Switch to annual billing?" />
@@ -401,6 +435,12 @@ function UsersSection({ status, d }: { status: BillingStatusResponse; d: Billing
         // STALE_RECORD: another tab changed the seats; show the server value and say so.
         if (errorCode(err) === 'STALE_RECORD') {
           setStale(true);
+          setExtra(seats.extra);
+          setConfirm(false);
+          void refresh();
+        }
+        // Declined charge for more users: nothing changed, so go back to the current number.
+        if (errorCode(err) === 'BILLING_PAYMENT_FAILED') {
           setExtra(seats.extra);
           setConfirm(false);
           void refresh();

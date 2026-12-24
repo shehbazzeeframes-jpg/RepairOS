@@ -74,6 +74,30 @@ test('extra users: add with confirmation; removing below use shows SEATS_IN_USE'
   await expect(page.getByText(/Deactivate 1 before removing a seat/).first()).toBeVisible();
 });
 
+test('a declined charge-now change (annual, more users) changes nothing and links to Manage billing', async ({ page }) => {
+  const api = await mockSprint6(page, { billing: { state: 'active', extraSeats: 2, seatsUsed: 7, declineChargeNow: true } });
+  await page.goto('/settings/billing');
+  await page.getByRole('button', { name: 'Switch to annual' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Switch to annual billing?' });
+  await dialog.getByRole('button', { name: 'Switch to annual' }).click();
+  await expect(dialog.getByText("The payment didn't go through, so nothing changed. Update your card in Manage billing, then try again.")).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Manage billing' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Active · Monthly').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Switch to annual' })).toBeVisible();
+
+  const field = page.getByRole('spinbutton', { name: 'Extra users' }).or(page.getByRole('textbox', { name: 'Extra users' }));
+  await field.fill('4');
+  await field.press('Tab');
+  await page.getByRole('button', { name: 'Update users' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Add 2 users' }).click();
+  const banner = page.getByRole('region', { name: 'Users' }).getByText(/The payment didn't go through/);
+  await expect(banner).toBeVisible();
+  await expect(field).toHaveValue('2');
+  await expect(page.getByText(/Your plan: 7 users/)).toBeVisible();
+  expect(api.calls('PUT', '/api/billing/seats')[0]!.body).toEqual({ extraSeats: 4, version: 1 });
+});
+
 test('trial: subscribe goes through the fake checkout and returns subscribed', async ({ page }) => {
   const api = await mockSprint6(page, { billing: { state: 'trial', provider: 'fake' } });
   await page.goto('/settings/billing');

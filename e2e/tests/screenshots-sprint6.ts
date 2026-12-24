@@ -159,6 +159,16 @@ export function sprint6Screenshots() {
         await shot(page, 'billing-checkout-subscribed', false);
       });
 
+      test('switch to annual declined', async ({ page }) => {
+        await mockSprint6(page, { billing: { state: 'active', declineChargeNow: true } });
+        await page.goto('/settings/billing');
+        await page.getByRole('button', { name: 'Switch to annual' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Switch to annual billing?' });
+        await dialog.getByRole('button', { name: 'Switch to annual' }).click();
+        await expect(dialog.getByText(/The payment didn't go through/)).toBeVisible();
+        await shot(page, 'billing-annual-declined', false);
+      });
+
       test('billing test controls', async ({ page }) => {
         await mockSprint6(page, { billing: { state: 'trial', provider: 'fake' } });
         await page.goto('/settings/billing');

@@ -439,6 +439,8 @@ export interface BillingWorld {
   checkoutInterval?: 'month' | 'year';
   /** The fake checkout session the GET answers as expired (older than 30 minutes or replaced). */
   checkoutExpired?: boolean;
+  /** The card is declined on charge-now changes (annual switch, more users): 409 BILLING_PAYMENT_FAILED, nothing changes. */
+  declineChargeNow?: boolean;
 }
 
 /** Fake checkout session ids the mocked API hands out: one per kind, like the API's signed ids. */
@@ -636,11 +638,13 @@ export async function mockSprint6(page: Page, opts: Sprint6Options = {}): Promis
       return json(r, {});
     },
     'POST /api/billing/plan': (r) => {
+      if (billing.declineChargeNow) return json(r, apiError(409, 'BILLING_PAYMENT_FAILED', "The payment didn't go through, so nothing changed. Update your card in Manage billing, then try again."), 409);
       billing.interval = 'year';
       return json(r, {});
     },
     'PUT /api/billing/seats': async (r) => {
       const body = r.request().postDataJSON() as { extraSeats: number };
+      if (billing.declineChargeNow && body.extraSeats > billing.extraSeats) return json(r, apiError(409, 'BILLING_PAYMENT_FAILED', "The payment didn't go through, so nothing changed. Update your card in Manage billing, then try again."), 409);
       if (5 + body.extraSeats < billing.seatsUsed) return json(r, apiError(409, 'SEATS_IN_USE', `You have ${billing.seatsUsed} users. Deactivate 1 before removing a seat.`), 409);
       billing.extraSeats = body.extraSeats;
       billing.version += 1;

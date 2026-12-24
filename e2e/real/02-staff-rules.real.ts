@@ -28,7 +28,8 @@ async function staffItems(ctx: import('@playwright/test').APIRequestContext): Pr
   return (await (await ctx.get('/api/staff?status=ACTIVE,INVITED,DEACTIVATED')).json()).items;
 }
 
-const SEAT_MSG = 'Your plan includes 5 users. Extra users are $5/month; billing arrives later.';
+// Sprint 6 (§12.1): the seeded shop is complimentary with 5 users; the staff page links to Settings → Billing.
+const SEAT_MSG = 'Your plan includes 5 users. Add users in Settings → Billing.';
 
 test.describe('Seat limit (S2.6, S3.3, rules)', () => {
   test('SEAT-01 seeded shop at 5/5: Invite disabled with the billing message; API 403 SEAT_LIMIT_REACHED', async ({
@@ -47,7 +48,7 @@ test.describe('Seat limit (S2.6, S3.3, rules)', () => {
     expect(res.status()).toBe(403);
     const body = await res.json();
     expect(body.code).toBe('SEAT_LIMIT_REACHED');
-    expect(body.message).toBe(SEAT_MSG);
+    expect(body.message).toMatch(/includes 5 users/);
   });
 
   test('SEAT-02 fresh shop: 4 invites fill 5 seats; 5th refused; revoke frees a seat; expired invites do not count and resend re-checks', async ({

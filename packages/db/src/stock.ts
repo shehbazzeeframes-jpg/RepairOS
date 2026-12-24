@@ -63,6 +63,14 @@ export interface StockMove {
   receiptId?: string | null;
   stockCountId?: string | null;
   importBatchId?: string | null;
+  /**
+   * Sprint 5 SALE / SALE_RETURN (both required for those kinds by `stock_movements_sale_check`). The invoice/credit note
+   * FKs are DEFERRABLE INITIALLY DEFERRED: the checkout writes stock (4f/4g) before it takes the number (6c) and inserts
+   * the invoice, using pre-generated ids.
+   */
+  invoiceId?: string | null;
+  invoiceLineId?: string | null;
+  refundId?: string | null;
 }
 
 export interface ApplyStockOptions {
@@ -149,6 +157,9 @@ function validate(moves: readonly StockMove[]): void {
     }
     if (IN_KINDS.has(m.kind) && m.quantity < 0) throw new InvalidStockMoveError(`${m.kind} must be positive`);
     if (OUT_KINDS.has(m.kind) && m.quantity > 0) throw new InvalidStockMoveError(`${m.kind} must be negative`);
+    if ((m.kind === 'SALE' || m.kind === 'SALE_RETURN') && (!m.invoiceId || !m.invoiceLineId)) {
+      throw new InvalidStockMoveError(`${m.kind} needs invoiceId and invoiceLineId`);
+    }
     const cost = m.unitCostMinor;
     if (cost !== undefined && cost !== null && (!Number.isInteger(cost) || cost < 0 || cost > 100_000_000)) {
       throw new InvalidStockMoveError(`Invalid unit cost ${cost}`);
@@ -247,10 +258,12 @@ export async function applyStockMovements(tx: RawSqlTx, opts: ApplyStockOptions,
   await tx.$executeRaw`
     INSERT INTO "stock_movements" ("id", "shopId", "locationId", "productId", "kind", "quantity", "onHandAfter",
       "unitCostMinor", "avgCostAfterMinor", "reason", "note", "ticketId", "ticketItemId", "purchaseOrderId",
-      "purchaseOrderLineId", "receiptId", "stockCountId", "importBatchId", "createdByUserId", "createdAt")
+      "purchaseOrderLineId", "receiptId", "stockCountId", "importBatchId", "invoiceId", "invoiceLineId", "refundId",
+      "createdByUserId", "createdAt")
     SELECT v.id, ${shopId}, ${locationId}, v."productId", v.kind, v.quantity, v."onHandAfter", v."unitCostMinor",
            v."avgCostAfterMinor", v.reason, v.note, v."ticketId", v."ticketItemId", v."purchaseOrderId",
-           v."purchaseOrderLineId", v."receiptId", v."stockCountId", v."importBatchId", ${opts.userId}, ${createdAt.toISOString()}::timestamp
+           v."purchaseOrderLineId", v."receiptId", v."stockCountId", v."importBatchId", v."invoiceId", v."invoiceLineId",
+           v."refundId", ${opts.userId}, ${createdAt.toISOString()}::timestamp
       FROM unnest(
         ${applied.map((a) => a.movementId)}::text[], ${applied.map((a) => a.productId)}::text[],
         ${applied.map((a) => a.kind)}::text[], ${applied.map((a) => a.quantity)}::int[],
@@ -259,10 +272,11 @@ export async function applyStockMovements(tx: RawSqlTx, opts: ApplyStockOptions,
         ${col((m) => str(m.note))}::text[], ${col((m) => str(m.ticketId))}::text[], ${col((m) => str(m.ticketItemId))}::text[],
         ${col((m) => str(m.purchaseOrderId))}::text[], ${col((m) => str(m.purchaseOrderLineId))}::text[],
         ${col((m) => str(m.receiptId))}::text[], ${col((m) => str(m.stockCountId))}::text[],
-        ${col((m) => str(m.importBatchId))}::text[]
+        ${col((m) => str(m.importBatchId))}::text[], ${col((m) => str(m.invoiceId))}::text[],
+        ${col((m) => str(m.invoiceLineId))}::text[], ${col((m) => str(m.refundId))}::text[]
       ) WITH ORDINALITY AS v(id, "productId", kind, quantity, "onHandAfter", "unitCostMinor", "avgCostAfterMinor", reason,
                               note, "ticketId", "ticketItemId", "purchaseOrderId", "purchaseOrderLineId", "receiptId",
-                              "stockCountId", "importBatchId", ord)
+                              "stockCountId", "importBatchId", "invoiceId", "invoiceLineId", "refundId", ord)
      ORDER BY v.ord`;
 
   await tx.$executeRaw`

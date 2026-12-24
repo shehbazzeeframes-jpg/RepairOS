@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createId } from '@paralleldrive/cuid2';
 import { type CreateShopInput, DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS, type Shop } from '@repairos/contracts';
-import { ensureInventoryDefaults, ensureQuoteDefaults, ensureTicketDefaults, type ScopedTx, type Shop as ShopRow } from '@repairos/db';
+import { ensureInventoryDefaults, ensureQuoteDefaults, ensureSalesDefaults, ensureTicketDefaults, type ScopedTx, type Shop as ShopRow } from '@repairos/db';
 import { ensureMessagingDefaults } from '@repairos/notifications';
 import { ensurePrintDefaults } from '../print/print-defaults';
 import type { AuthContext } from '../auth/auth-context';
@@ -179,6 +179,9 @@ export class ShopsService {
     // Sprint 4: Settings → Inventory row (SKU/PO counters, digest markers).
     await ensureInventoryDefaults(tx, shopId);
     await ensurePrintDefaults(tx, { id: shopId, country: created.country, name: created.name });
+    // Sprint 5: Settings → Sales row (market payment methods, INV-/CN- counters) and "Main register" at the primary
+    // location (after print settings: "After checkout, print" starts as the receipt format).
+    await ensureSalesDefaults(tx, shopId);
     // Sprint 3 B: messaging settings (per country) and default templates for every notifying status.
     await ensureMessagingDefaults(tx, shopId, created.country);
     await writeAudit(tx, { shopId, actorUserId: userId, action: 'shop.created', entityId: shopId, after: toShopDto(created) });

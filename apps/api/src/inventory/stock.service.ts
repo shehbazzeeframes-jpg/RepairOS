@@ -50,14 +50,19 @@ const NO_MOVEMENT = 'none:';
 export async function movementDtos(tx: ScopedTx, rows: readonly StockMovement[], canViewCost: boolean, prefix: string): Promise<StockMovementDto[]> {
   if (rows.length === 0) return [];
   const uniq = (f: (r: StockMovement) => string | null) => [...new Set(rows.map(f).filter((x): x is string => !!x))];
-  const [products, tickets, pos, receipts, counts, users] = await Promise.all([
+  const [products, tickets, pos, receipts, counts, users, invoices, refunds] = await Promise.all([
     tx.product.findMany({ where: { id: { in: uniq((r) => r.productId) } }, select: { id: true, name: true, sku: true } }),
     uniq((r) => r.ticketId).length ? tx.ticket.findMany({ where: { id: { in: uniq((r) => r.ticketId) } }, select: { id: true, number: true } }) : [],
     uniq((r) => r.purchaseOrderId).length ? tx.purchaseOrder.findMany({ where: { id: { in: uniq((r) => r.purchaseOrderId) } }, select: { id: true, number: true } }) : [],
     uniq((r) => r.receiptId).length ? tx.purchaseOrderReceipt.findMany({ where: { id: { in: uniq((r) => r.receiptId) } }, select: { id: true, number: true } }) : [],
     uniq((r) => r.stockCountId).length ? tx.stockCount.findMany({ where: { id: { in: uniq((r) => r.stockCountId) } }, select: { id: true, number: true, name: true } }) : [],
     userRefs(tx, rows.map((r) => r.createdByUserId)),
+    // Sprint 5: SALE / SALE_RETURN references.
+    uniq((r) => r.invoiceId).length ? tx.invoice.findMany({ where: { id: { in: uniq((r) => r.invoiceId) } }, select: { id: true, numberDisplay: true } }) : [],
+    uniq((r) => r.refundId).length ? tx.refund.findMany({ where: { id: { in: uniq((r) => r.refundId) } }, select: { id: true, numberDisplay: true } }) : [],
   ]);
+  const invoiceBy = new Map(invoices.map((i) => [i.id, i]));
+  const refundBy = new Map(refunds.map((r) => [r.id, r]));
   const productBy = new Map(products.map((p) => [p.id, p]));
   const ticketBy = new Map(tickets.map((t) => [t.id, t]));
   const poBy = new Map(pos.map((p) => [p.id, p]));
@@ -72,8 +77,28 @@ export async function movementDtos(tx: ScopedTx, rows: readonly StockMovement[],
     const ticketRef = t ? { id: t.id, numberLabel: formatTicketNumber(prefix, t.number) } : null;
     const poRef = po ? { id: po.id, numberLabel: formatPoNumber(po.number) } : null;
     const countRef = count ? { id: count.id, label: stockCountLabel(count) } : null;
-    const type = ticketRef ? 'ticket' : poRef ? 'purchase_order' : countRef ? 'stock_count' : m.importBatchId ? 'import' : 'none';
-    const label = ticketRef
+    const inv = m.invoiceId ? invoiceBy.get(m.invoiceId) : undefined;
+    const cn = m.refundId ? refundBy.get(m.refundId) : undefined;
+    const invoiceRef = inv ? { id: inv.id, numberDisplay: inv.numberDisplay } : null;
+    const creditNoteRef = cn ? { id: cn.id, numberDisplay: cn.numberDisplay ?? '' } : null;
+    const type = ticketRef
+      ? 'ticket'
+      : poRef
+        ? 'purchase_order'
+        : countRef
+          ? 'stock_count'
+          : m.importBatchId
+            ? 'import'
+            : creditNoteRef
+              ? 'credit_note'
+              : invoiceRef
+                ? 'invoice'
+                : 'none';
+    const label = creditNoteRef && type === 'credit_note'
+      ? creditNoteRef.numberDisplay
+      : invoiceRef && type === 'invoice'
+        ? invoiceRef.numberDisplay
+        : ticketRef
       ? ticketRef.numberLabel
       : poRef
         ? `${poRef.numberLabel}${receipt ? ` · Receipt ${receipt.number}` : ''}`
@@ -101,6 +126,7 @@ export async function movementDtos(tx: ScopedTx, rows: readonly StockMovement[],
         receiptNumber: receipt?.number ?? null,
         stockCount: countRef,
         importBatchId: m.importBatchId,
+        ...(invoiceRef || creditNoteRef ? { invoice: invoiceRef, invoiceLineId: m.invoiceLineId, creditNote: creditNoteRef } : {}),
       },
       createdBy: user,
       createdAt: m.createdAt.toISOString(),

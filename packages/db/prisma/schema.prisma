@@ -482,6 +482,8 @@ enum TicketEventType {
   message_received
   public_link_shared
   public_link_revoked
+  // Sprint 5 (§10.7). Added by migration 20261226090000_sprint5_pos_money.
+  invoice_emailed
 }
 
 /// A shop's customer (person or business). Never hard-deleted: archived (`archivedAt`) or erased (`erasedAt`;
@@ -763,6 +765,15 @@ model Ticket {
   quoteTotalMinor     Int?
   /// "Quote declined" badge/filter; cleared by a newer revision or an approval.
   quoteDeclinedAt     DateTime?
+  // Sprint 5 (§5.4.6): denormalised payment state, written only by app_recompute_ticket_payment (no version bump).
+  /// NONE | DEPOSIT | PAID | BALANCE_DUE | REFUNDED (text + CHECK)
+  paymentState        String         @default("NONE")
+  /// Net deposits (DEPOSIT − DEPOSIT_RETURN) on the ticket.
+  depositMinor        Int            @default(0)
+  /// The active invoice's balance due; null without an active invoice.
+  balanceDueMinor     Int?
+  /// The active (non-void) invoice; composite FK → invoices, cleared on void.
+  invoiceId           String?
 
   issues            TicketIssue[]
   checklistItems    TicketChecklistItem[]
@@ -1048,6 +1059,8 @@ model Product {
   preferredSupplierId String?
   supplierSku         String?
   notes               String?
+  /// Sprint 5 (WA1.1): 0–730; null = ShopSalesSettings.defaultProductWarrantyDays.
+  warrantyDays        Int?
   archivedAt          DateTime?
   version             Int         @default(1)
   createdByUserId     String?
@@ -1063,44 +1076,48 @@ model Product {
 /// A ticket line (a QUOTE line, not an invoice line). Amounts are the stored `computeLine` result.
 /// Written only while holding the ticket row lock (lock order level 4b).
 model TicketItem {
-  id                  String          @id @default(cuid())
-  shopId              String
-  ticketId            String
-  position            Int
-  kind                TicketItemKind
-  serviceId           String?
-  productId           String?
+  id                      String          @id @default(cuid())
+  shopId                  String
+  ticketId                String
+  position                Int
+  kind                    TicketItemKind
+  serviceId               String?
+  productId               String?
   /// Included/separate part → its service line (FK ON DELETE SET NULL ("parentItemId")).
-  parentItemId        String?
-  chargeMode          PartChargeMode?
-  description         String
-  quantity            Int
-  listUnitPriceMinor  Int?
-  unitPriceMinor      Int
+  parentItemId            String?
+  chargeMode              PartChargeMode?
+  description             String
+  quantity                Int
+  listUnitPriceMinor      Int?
+  unitPriceMinor          Int
   /// contracts PriceChangeReason code + optional note (≤ 100)
-  priceOverrideReason String?
-  priceOverrideNote   String?
-  discountMinor       Int             @default(0)
-  discountPercentBp   Int?
-  discountReason      String?
-  discountNote        String?
-  taxClass            TaxClass
-  taxRateId           String?
-  taxRateName         String?
-  rateMilliPct        Int
-  grossMinor          Int
-  netMinor            Int
-  taxMinor            Int
-  totalMinor          Int
-  warrantyDays        Int?
-  stockState          StockState      @default(NOT_TRACKED)
+  priceOverrideReason     String?
+  priceOverrideNote       String?
+  discountMinor           Int             @default(0)
+  discountPercentBp       Int?
+  discountReason          String?
+  discountNote            String?
+  taxClass                TaxClass
+  taxRateId               String?
+  taxRateName             String?
+  rateMilliPct            Int
+  grossMinor              Int
+  netMinor                Int
+  taxMinor                Int
+  totalMinor              Int
+  warrantyDays            Int?
+  stockState              StockState      @default(NOT_TRACKED)
   /// Sprint 4: units this line currently holds out of stock (TP2.4); 0 unless CONSUMED.
-  stockedQuantity     Int             @default(0)
+  stockedQuantity         Int             @default(0)
   /// Sprint 4 TP4: average cost snapshot when the part was added (never shown without inventory.view_cost).
-  unitCostMinor       Int?
-  createdByUserId     String?
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @updatedAt
+  unitCostMinor           Int?
+  /// Sprint 5 (WA3.2): a zero-price warranty copy of an original line (reason WARRANTY). Plain ids, no FK.
+  warrantyClaim           Boolean         @default(false)
+  warrantyOfInvoiceLineId String?
+  warrantyOfTicketItemId  String?
+  createdByUserId         String?
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
 
   @@unique([shopId, id])
   @@index([shopId, ticketId, position])
@@ -1421,8 +1438,13 @@ model Message {
   direction           String
   /// SMS | WHATSAPP | EMAIL (CHECK)
   channel             String
-  /// STATUS | QUOTE | MANUAL | KEYWORD_REPLY (CHECK); null for inbound.
+  /// STATUS | QUOTE | MANUAL | KEYWORD_REPLY | INVOICE | CREDIT_NOTE | DEPOSIT_RECEIPT | PAYMENT_RECEIPT (CHECK); null for
+  /// inbound.
   trigger             String?
+  /// Sprint 5 receipts (R2): the document the email is for (composite FKs in SQL; ticketId/customerId optional).
+  invoiceId           String?
+  refundId            String?
+  paymentId           String?
   /// AUTOMATIC | MANUAL (click-to-chat / SMS-app task).
   delivery            String    @default("AUTOMATIC")
   templateKey         String?
@@ -1695,6 +1717,11 @@ model StockMovement {
   receiptId           String?
   stockCountId        String?
   importBatchId       String?
+  /// Sprint 5 (SA1): SALE / SALE_RETURN refs. invoiceId and refundId have DEFERRABLE composite FKs (the checkout writes
+  /// stock before it takes the invoice number, lock order); invoiceLineId is a plain id.
+  invoiceId           String?
+  invoiceLineId       String?
+  refundId            String?
   /// null = system
   createdByUserId     String?
   createdAt           DateTime @default(now())
@@ -1852,4 +1879,339 @@ model StockIdempotencyKey {
   @@unique([shopId, userId, scope, key])
   @@index([createdAt])
   @@map("stock_idempotency_keys")
+}
+
+// =====================================================================================================================
+// Sprint 5: POS & money (docs/stories/sprint5-pos-and-money.md). No Prisma relations (Sprint 3A+ convention): every
+// composite FK (shopId, x) → (shopId, id) lives in migration 20261226090000_sprint5_pos_money. Money records are
+// immutable (README "Sprint 5: money records"): column grants + BEFORE UPDATE triggers.
+// =====================================================================================================================
+
+/// ST1: one row per shop (migration backfill + app_ensure_sales_defaults on shop creation). Lock level 6c.
+model ShopSalesSettings {
+  id                             String   @id @default(cuid())
+  shopId                         String   @unique
+  invoicePrefix                  String   @default("INV-")
+  /// Gapless (E1): taken last in the checkout (`nextInvoiceNumber`), only raised in settings.
+  nextInvoiceNumber              Int      @default(1)
+  creditNotePrefix               String   @default("CN-")
+  nextCreditNoteNumber           Int      @default(1)
+  /// [{ id, label, active }] max 8, ids stable (CHECK: jsonb array).
+  otherPaymentMethods            Json     @default("[]")
+  /// null = no cash rounding (E7); 5 (USD/GBP) or 500/1000 (PKR).
+  cashRoundingUnitMinor          Int?
+  defaultOpeningFloatMinor       Int      @default(0)
+  cashVarianceNoteThresholdMinor Int      @default(500)
+  emailReceiptByDefault          Boolean  @default(true)
+  /// NONE | THERMAL_80 | FULL_PAGE
+  afterCheckoutPrint             String   @default("THERMAL_80")
+  refundPolicyText               String?
+  defaultProductWarrantyDays     Int      @default(90)
+  version                        Int      @default(1)
+  createdAt                      DateTime @default(now())
+  updatedAt                      DateTime @updatedAt
+
+  @@map("shop_sales_settings")
+}
+
+/// ST2: named cash drawers (max 3 active, partial unique active name). Archived, never deleted. Lock level 1c.
+model Register {
+  id         String    @id @default(cuid())
+  shopId     String
+  locationId String
+  name       String
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([shopId, id])
+  @@map("registers")
+}
+
+/// RG1–RG4. One OPEN session per register (partial unique). Opening columns immutable; close columns set once
+/// (OPEN → CLOSED, trigger `app_register_sessions_guard`). Lock level 1d.
+model RegisterSession {
+  id                     String    @id @default(cuid())
+  shopId                 String
+  registerId             String
+  /// 1..n per register.
+  number                 Int
+  /// OPEN | CLOSED
+  status                 String    @default("OPEN")
+  openedByUserId         String
+  openedAt               DateTime  @default(now())
+  openingFloatMinor      Int
+  openingDenominations   Json?
+  openingVarianceMinor   Int?
+  businessDateOpened     DateTime  @db.Date
+  closedByUserId         String?
+  closedAt               DateTime?
+  expectedCashMinor      Int?
+  countedCashMinor       Int?
+  closingDenominations   Json?
+  overShortMinor         Int?
+  cardTerminalTotalMinor Int?
+  leftInDrawerMinor      Int?
+  closeNote              String?
+  /// [{ countedMinor, at, userId }] max 20 (E12).
+  countAttempts          Json      @default("[]")
+  /// ZReportSummary (contracts), stored at close (E13).
+  zReport                Json?
+  version                Int       @default(1)
+
+  @@unique([shopId, id])
+  @@unique([shopId, registerId, number])
+  @@index([shopId, openedAt(sort: Desc)])
+  @@map("register_sessions")
+}
+
+/// RG5 manager note on a session (append-only).
+model RegisterSessionNote {
+  id              String   @id @default(cuid())
+  shopId          String
+  sessionId       String
+  body            String
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+  @@unique([shopId, id])
+  @@index([shopId, sessionId])
+  @@map("register_session_notes")
+}
+
+/// RG2 pay in / pay out (append-only).
+model CashMovement {
+  id              String   @id @default(cuid())
+  shopId          String
+  sessionId       String
+  /// PAY_IN | PAY_OUT
+  kind            String
+  amountMinor     Int
+  /// contracts CashMovementReason
+  reason          String
+  note            String?
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  businessDate    DateTime @db.Date
+
+  @@unique([shopId, id])
+  @@index([shopId, sessionId])
+  @@map("cash_movements")
+}
+
+/// §5. Immutable except the cached balance columns (recomputed by the trigger) and the set-once void columns.
+model Invoice {
+  id                     String       @id @default(cuid())
+  shopId                 String
+  number                 Int
+  numberDisplay          String
+  customerId             String?
+  /// R4 bill-to snapshot (kept on erase).
+  billToName             String?
+  billToAddress          String?
+  billToEmail            String?
+  buyerTaxId             String?
+  note                   String?
+  currency               CurrencyCode
+  pricesIncludeTax       Boolean
+  grossSubtotalMinor     Int
+  lineDiscountMinor      Int
+  orderDiscountMinor     Int          @default(0)
+  orderDiscountPercentBp Int?
+  orderDiscountReason    String?
+  orderDiscountNote      String?
+  subtotalMinor          Int
+  taxTotalMinor          Int
+  exemptNetMinor         Int          @default(0)
+  totalMinor             Int
+  depositsAppliedMinor   Int          @default(0)
+  sessionId              String
+  registerId             String
+  businessDate           DateTime     @db.Date
+  issuedAt               DateTime     @default(now())
+  createdByUserId        String
+  termsVersionId         String?
+  unpaidReason           String?
+  unpaidNote             String?
+  // Cached (E21): set by the BEFORE UPDATE trigger from payments/refunds (app_invoice_cached), never by hand.
+  paidMinor              Int          @default(0)
+  creditedMinor          Int          @default(0)
+  refundedMinor          Int          @default(0)
+  balanceDueMinor        Int          @default(0)
+  /// PAID | PARTIALLY_PAID | UNPAID | PARTIALLY_REFUNDED | REFUNDED | VOID
+  status                 String       @default("PAID")
+  // Set once (void, §6.1).
+  voidedAt               DateTime?
+  voidedByUserId         String?
+  voidReason             String?
+  voidNote               String?
+
+  @@unique([shopId, id])
+  @@unique([shopId, number])
+  @@index([shopId, issuedAt(sort: Desc)])
+  @@index([shopId, customerId, issuedAt(sort: Desc)])
+  @@index([shopId, businessDate])
+  @@index([shopId, sessionId])
+  @@map("invoices")
+}
+
+/// §5 invoice lines (append-only). Order-discount share lives here only (R8/G6).
+model InvoiceLine {
+  id                      String          @id @default(cuid())
+  shopId                  String
+  invoiceId               String
+  position                Int
+  /// SERVICE | PART | ACCESSORY | CUSTOM
+  kind                    String
+  ticketId                String?
+  /// Plain id (ticket lines may be removed later? never once invoiced; kept plain like Sprint 4).
+  ticketItemId            String?
+  productId               String?
+  serviceId               String?
+  parentLineId            String?
+  chargeMode              PartChargeMode?
+  description             String
+  sku                     String?
+  quantity                Int
+  listUnitPriceMinor      Int?
+  unitPriceMinor          Int
+  priceOverrideReason     String?
+  lineDiscountMinor       Int             @default(0)
+  lineDiscountPercentBp   Int?
+  lineDiscountReason      String?
+  orderDiscountShareMinor Int             @default(0)
+  discountMinor           Int             @default(0)
+  taxClass                TaxClass
+  taxRateId               String?
+  taxRateName             String?
+  rateMilliPct            Int
+  grossMinor              Int
+  netMinor                Int
+  taxMinor                Int
+  totalMinor              Int
+  unitCostMinor           Int?
+  warrantyDays            Int?
+  warrantyEndsOn          DateTime?       @db.Date
+  warrantyClaim           Boolean         @default(false)
+  warrantyOfInvoiceLineId String?
+  technicianUserId        String?
+  categoryId              String?
+  createdAt               DateTime        @default(now())
+
+  @@unique([shopId, id])
+  @@unique([invoiceId, position])
+  @@index([shopId, invoiceId, position])
+  @@map("invoice_lines")
+}
+
+/// §4 tenders (append-only; customerId unlinked only by erase). amountMinor signed (+ in, − out).
+model Payment {
+  id              String   @id @default(cuid())
+  shopId          String
+  /// SALE | DEPOSIT | DEPOSIT_RETURN | REFUND
+  kind            String
+  invoiceId       String?
+  ticketId        String?
+  refundId        String?
+  customerId      String?
+  /// CASH | CARD | OTHER
+  method          String
+  otherMethodId   String?
+  methodLabel     String
+  amountMinor     Int
+  tenderedMinor   Int?
+  changeMinor     Int?
+  roundingMinor   Int      @default(0)
+  cardLast4       String?
+  reference       String?
+  sessionId       String
+  registerId      String
+  businessDate    DateTime @db.Date
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+  @@unique([shopId, id])
+  @@index([shopId, invoiceId])
+  @@index([shopId, ticketId])
+  @@index([shopId, sessionId])
+  @@index([shopId, businessDate, method])
+  @@map("payments")
+}
+
+/// §6.2 credit notes (kind INVOICE, numbered) and deposit refunds (kind DEPOSIT, no number). Append-only.
+model Refund {
+  id                  String   @id @default(cuid())
+  shopId              String
+  /// INVOICE | DEPOSIT
+  kind                String
+  number              Int?
+  numberDisplay       String?
+  invoiceId           String?
+  ticketId            String?
+  customerId          String?
+  billToName          String?
+  billToAddress       String?
+  billToEmail         String?
+  buyerTaxId          String?
+  /// contracts RefundReason
+  reason              String
+  note                String?
+  netMinor            Int
+  taxMinor            Int
+  totalMinor          Int
+  paidOutMinor        Int
+  balanceReducedMinor Int      @default(0)
+  sessionId           String
+  registerId          String
+  businessDate        DateTime @db.Date
+  createdByUserId     String
+  createdAt           DateTime @default(now())
+
+  @@unique([shopId, id])
+  @@unique([shopId, number])
+  @@index([shopId, invoiceId])
+  @@index([shopId, ticketId])
+  @@index([shopId, sessionId])
+  @@map("refunds")
+}
+
+/// §6.2 credit-note lines (append-only).
+model RefundLine {
+  id                String   @id @default(cuid())
+  shopId            String
+  refundId          String
+  invoiceLineId     String
+  quantity          Int
+  netMinor          Int
+  taxMinor          Int
+  totalMinor        Int
+  taxRateName       String?
+  rateMilliPct      Int
+  restockedQuantity Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  @@unique([shopId, id])
+  @@index([shopId, invoiceLineId])
+  @@index([shopId, refundId])
+  @@map("refund_lines")
+}
+
+/// R1 (E29): idempotency of every money write, per (shop, scope, key); purged after 7 days. Lock level 0.
+model SalesIdempotencyKey {
+  id           String   @id @default(cuid())
+  shopId       String
+  userId       String
+  /// contracts SalesIdempotencyScope
+  scope        String
+  key          String
+  /// sha256 of the canonical request (salesRequestHash).
+  requestHash  String
+  /// The first response (status + body), replayed on a repeat; null while the first request is in flight.
+  responseJson Json?
+  resultId     String?
+  createdAt    DateTime @default(now())
+
+  @@unique([shopId, scope, key])
+  @@index([createdAt])
+  @@map("sales_idempotency_keys")
 }

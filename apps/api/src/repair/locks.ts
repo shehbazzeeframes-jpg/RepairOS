@@ -130,3 +130,63 @@ export async function lockProducts(tx: ScopedTx, productIds: Iterable<string | n
     SELECT "id" FROM "products" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id()
     ORDER BY "id" COLLATE "C" FOR NO KEY UPDATE`;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Sprint 5 (POS & money). Levels in packages/db/README.md "Sprint 5 lock order": 0c sales_idempotency_keys (claimed
+// first, `claimSalesIdempotencyKey`), 1c registers, 1d register_sessions, 3 customers (KEY SHARE for money rows),
+// 4b-1 invoices, 4b-2 lines/payments/refunds (inserts only), 6c shop_sales_settings (document number, last).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Level 1c. Register edits/archive and session open (the session number is max + 1 under this lock). */
+export async function lockRegisters(tx: ScopedTx, registerIds: Iterable<string | null | undefined>): Promise<void> {
+  const ids = sortedIds(registerIds);
+  if (ids.length === 0) return;
+  await tx.$queryRaw`
+    SELECT "id" FROM "registers" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id()
+    ORDER BY "id" COLLATE "C" FOR UPDATE`;
+}
+
+/**
+ * Level 1d. `share`: money is recorded in the session (checkout, deposit, payment, refund, void, cash movement) — many
+ * at once, but none while it closes; `update`: close, count attempts, manager note. Returns the session's status
+ * (null = not found in this shop) so the caller can refuse with REGISTER_SESSION_CLOSED under the lock.
+ */
+export async function lockRegisterSession(tx: ScopedTx, sessionId: string, mode: 'share' | 'update'): Promise<{ status: string; registerId: string } | null> {
+  const rows =
+    mode === 'update'
+      ? await tx.$queryRaw<{ status: string; registerId: string }[]>`
+          SELECT "status", "registerId" FROM "register_sessions" WHERE "id" = ${sessionId} AND "shopId" = app_current_shop_id() FOR UPDATE`
+      : await tx.$queryRaw<{ status: string; registerId: string }[]>`
+          SELECT "status", "registerId" FROM "register_sessions" WHERE "id" = ${sessionId} AND "shopId" = app_current_shop_id() FOR SHARE`;
+  return rows[0] ?? null;
+}
+
+/**
+ * Level 3 for money writes: KEY SHARE on the customer an invoice / payment / credit note will reference. The FK would
+ * take the same lock at insert time (after tickets, out of order); taking it here first keeps the order and makes a
+ * concurrent erase (customer FOR UPDATE) wait for the sale, or the sale wait for the erase.
+ */
+export async function lockCustomersKeyShare(tx: ScopedTx, customerIds: Iterable<string | null | undefined>): Promise<void> {
+  const ids = sortedIds(customerIds);
+  if (ids.length === 0) return;
+  await tx.$queryRaw`
+    SELECT "id" FROM "customers" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id()
+    ORDER BY "id" COLLATE "C" FOR KEY SHARE`;
+}
+
+/**
+ * Level 4b-1 (after tickets 4 and ticket items 4b, before products 4f): FOR NO KEY UPDATE on the invoices a payment,
+ * refund or void changes. Inserting payments/refunds takes KEY SHARE through the FK, which this does not block.
+ */
+export async function lockInvoices(tx: ScopedTx, invoiceIds: Iterable<string | null | undefined>): Promise<void> {
+  const ids = sortedIds(invoiceIds);
+  if (ids.length === 0) return;
+  await tx.$queryRaw`
+    SELECT "id" FROM "invoices" WHERE "id" = ANY(${ids}::text[]) AND "shopId" = app_current_shop_id()
+    ORDER BY "id" COLLATE "C" FOR NO KEY UPDATE`;
+}
+
+/** Level 6c: the sales settings row (settings edits; document numbers use nextInvoiceNumber / nextCreditNoteNumber). */
+export async function lockSalesSettings(tx: ScopedTx): Promise<void> {
+  await tx.$queryRaw`SELECT "id" FROM "shop_sales_settings" WHERE "shopId" = app_current_shop_id() FOR UPDATE`;
+}

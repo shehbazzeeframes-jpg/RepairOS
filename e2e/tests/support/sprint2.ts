@@ -383,7 +383,8 @@ export function defaultTickets(): TicketDetail[] {
       statusId: ST.inRepair,
       assignee: { userId: USER.id, name: USER.name, active: true },
       priority: 'URGENT',
-      dueAt: isoIn(0, 23),
+      // Due later today, but never already past (the run may start after 23:00 UTC).
+      dueAt: new Date(Math.max(Date.parse(isoIn(0, 23)), Date.now() + 3600_000)).toISOString(),
       checklist: { POWERS_ON: 'PASS', SCREEN: 'FAIL' },
     }),
     ticket({

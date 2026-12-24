@@ -52,7 +52,7 @@ interface PlannedFile {
 export interface ExportPlan {
   json: CustomerExportJson;
   files: PlannedFile[];
-  counts: { photos: number; signatures: number; messages: number; quoteDecisions: number };
+  counts: { photos: number; signatures: number; messages: number; quoteDecisions: number; invoices: number; payments: number; creditNotes: number };
 }
 
 /** Customer export ZIP and erase of files/decision data (story PH6, B17). */
@@ -86,6 +86,7 @@ export class CustomerFilesService {
       return { path: customerExportFilePath(ticketNumber, a.id, contentType), attachmentId: a.id, ticketNumber, kind: a.kind as 'PHOTO' | 'SIGNATURE', contentType, storageKey: a.storageKey, createdAt: a.createdAt };
     });
     const messages = await this.messaging.exportMessages(tx, customerId, numberBy);
+    const sales = await this.exportSales(tx, customerId, numberBy);
     const json: CustomerExportJson = {
       ...base,
       formatVersion: CUSTOMER_EXPORT_FORMAT_VERSION,
@@ -127,6 +128,7 @@ export class CustomerFilesService {
         };
       }),
       messages,
+      ...sales,
     };
     return {
       json,
@@ -136,7 +138,74 @@ export class CustomerFilesService {
         signatures: files.filter((f) => f.kind === 'SIGNATURE').length,
         messages: messages.length,
         quoteDecisions: decisions.length,
+        invoices: sales.invoices.length,
+        payments: sales.payments.length,
+        creditNotes: sales.creditNotes.length,
       },
+    };
+  }
+
+  /**
+   * Sprint 5 (§10.6, R4): the customer's invoices (bill-to snapshot + lines), payments (method, amount, last 4) and
+   * credit notes. Ticket numbers of tickets of another customer on the same invoice are not shown (only this
+   * customer's tickets are in `numberBy`).
+   */
+  private async exportSales(
+    tx: ScopedTx,
+    customerId: string,
+    numberBy: Map<string, string>,
+  ): Promise<Required<Pick<CustomerExportJson, 'invoices' | 'payments' | 'creditNotes'>>> {
+    const [invoices, payments, refunds] = await Promise.all([
+      tx.invoice.findMany({ where: { customerId }, orderBy: [{ issuedAt: 'asc' }, { number: 'asc' }] }),
+      tx.payment.findMany({ where: { customerId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+      tx.refund.findMany({ where: { customerId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+    ]);
+    const invoiceIds = [...new Set([...invoices.map((i) => i.id), ...payments.map((p) => p.invoiceId), ...refunds.map((r) => r.invoiceId)].filter((x): x is string => !!x))];
+    const [lines, otherInvoices] = await Promise.all([
+      tx.invoiceLine.findMany({ where: { invoiceId: { in: invoices.map((i) => i.id) } }, orderBy: [{ invoiceId: 'asc' }, { position: 'asc' }] }),
+      tx.invoice.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, numberDisplay: true } }),
+    ]);
+    const invoiceNumber = new Map(otherInvoices.map((i) => [i.id, i.numberDisplay]));
+    const linesBy = new Map<string, typeof lines>();
+    for (const l of lines) linesBy.set(l.invoiceId, [...(linesBy.get(l.invoiceId) ?? []), l]);
+    const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    return {
+      invoices: invoices.map((i) => {
+        const ls = linesBy.get(i.id) ?? [];
+        return {
+          numberDisplay: i.numberDisplay,
+          issuedAt: i.issuedAt.toISOString(),
+          status: i.status as NonNullable<CustomerExportJson['invoices']>[number]['status'],
+          currency: i.currency,
+          billToName: i.billToName,
+          billToAddress: i.billToAddress,
+          billToEmail: i.billToEmail,
+          buyerTaxId: i.buyerTaxId,
+          ticketNumbers: [...new Set(ls.map((l) => (l.ticketId ? numberBy.get(l.ticketId) : undefined)).filter((x): x is string => !!x))],
+          lines: ls.map((l) => ({ description: l.description, quantity: l.quantity, totalMinor: l.totalMinor, taxMinor: l.taxMinor, warrantyEndsOn: dateOnly(l.warrantyEndsOn) })),
+          totalMinor: i.totalMinor,
+          paidMinor: i.paidMinor,
+          balanceDueMinor: i.balanceDueMinor,
+        };
+      }),
+      payments: payments.map((p) => ({
+        kind: p.kind as NonNullable<CustomerExportJson['payments']>[number]['kind'],
+        method: p.method as NonNullable<CustomerExportJson['payments']>[number]['method'],
+        methodLabel: p.methodLabel,
+        amountMinor: p.amountMinor,
+        cardLast4: p.cardLast4,
+        invoiceNumber: p.invoiceId ? (invoiceNumber.get(p.invoiceId) ?? null) : null,
+        ticketNumber: p.ticketId ? (numberBy.get(p.ticketId) ?? null) : null,
+        createdAt: p.createdAt.toISOString(),
+      })),
+      creditNotes: refunds.map((r) => ({
+        numberDisplay: r.numberDisplay,
+        kind: r.kind as 'INVOICE' | 'DEPOSIT',
+        invoiceNumber: r.invoiceId ? (invoiceNumber.get(r.invoiceId) ?? null) : null,
+        totalMinor: r.totalMinor,
+        reason: r.reason,
+        createdAt: r.createdAt.toISOString(),
+      })),
     };
   }
 
@@ -172,6 +241,9 @@ export class CustomerFilesService {
         signatures: entries.filter((e) => e.kind === 'SIGNATURE').length,
         messages: plan.counts.messages,
         quoteDecisions: plan.counts.quoteDecisions,
+        invoices: plan.counts.invoices,
+        payments: plan.counts.payments,
+        creditNotes: plan.counts.creditNotes,
       },
       files: entries,
     };

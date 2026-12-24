@@ -161,7 +161,9 @@ test('EX-01 export ZIP has customer.json, photos, signatures, messages; erase de
 
   // Erase needs the ticket closed.
   await setStatus(s.owner.ctx, t.id, s.statuses['Ready for pickup'].id);
-  await setStatus(s.owner.ctx, t.id, s.statuses['Collected'].id);
+  // Sprint 5: collecting a priced ticket needs a checkout (collect guard); cancelling closes it just as well here.
+  const cancelled = await call(s.owner.ctx, 'POST', `/api/tickets/${t.id}/cancel`, { reason: 'CREATED_BY_MISTAKE', returnedConfirmed: true });
+  expect(cancelled.status, JSON.stringify(cancelled.body)).toBeLessThan(300);
   const er = await call(s.owner.ctx, 'POST', `/api/customers/${t.customer.id}/erase`, { confirm: 'ERASE' });
   expect(er.status, JSON.stringify(er.body)).toBeLessThan(300);
   const left = sql(`SELECT kind || ':' || (CASE WHEN "deletedAt" IS NULL THEN 'live' ELSE 'deleted' END) FROM attachments WHERE "ticketId"='${t.id}' ORDER BY kind, "createdAt"`).split('\n');

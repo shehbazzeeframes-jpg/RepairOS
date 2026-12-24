@@ -186,6 +186,7 @@ test('A11Y-S2 axe on every Sprint 2 page and dialog (owner, seed US shop, 1440)'
 test('LAYOUT-S2-badges status names and assignee names (incl. "(deactivated)") are not cut off in the ticket list at 1440', async ({
   page,
 }) => {
+  // Sprint 5 QA BUG-05 (fixed on fix/s5-qa): the Payment column fits "Deposit $40.00" on the seeded T-1019.
   await signInContext(page, SEED.owner);
   await page.goto('/tickets');
   await expect(page.getByText(/Showing 1–/)).toBeVisible();

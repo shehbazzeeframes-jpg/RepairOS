@@ -63,7 +63,7 @@ function buttonHtml(b: EmailButton): string {
  * The shared shell. One button (invites, resets) also prints "Or copy this link" under it; several buttons (Sprint 4
  * low-stock digest, spec G19) sit side by side and wrap on narrow screens, without the copy-link line.
  */
-function layout(opts: { preheader: string; bodyHtml: string; button?: EmailButton; buttons?: EmailButton[]; footerHtml: string }): string {
+function layout(opts: { preheader: string; bodyHtml: string; button?: EmailButton; buttons?: EmailButton[]; footerHtml: string; brandText?: string; lang?: string }): string {
   const buttons = opts.buttons ?? (opts.button ? [opts.button] : []);
   const single = buttons.length === 1 ? buttons[0]! : null;
   const url = single ? escapeHtml(single.url) : '';
@@ -78,14 +78,14 @@ ${buttons.map((b) => `<span style="display:inline-block;margin:0 8px 8px 0;">${b
 </td></tr>`
       : '';
   return `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RepairOS</title></head>
+<html lang="${escapeHtml(opts.lang ?? 'en')}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(opts.brandText ?? 'RepairOS')}</title></head>
 <body style="margin:0;padding:0;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1d2433;">
 <span style="display:none;max-height:0;overflow:hidden;">${escapeHtml(opts.preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;padding:24px 0;">
 <tr><td align="center">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:8px;border:1px solid #e3e6eb;">
-<tr><td style="padding:24px 32px 8px 32px;font-size:18px;font-weight:700;color:${BRAND};">RepairOS</td></tr>
+<tr><td style="padding:24px 32px 8px 32px;font-size:18px;font-weight:700;color:${BRAND};">${escapeHtml(opts.brandText ?? 'RepairOS')}</td></tr>
 <tr><td style="padding:8px 32px 0 32px;font-size:15px;line-height:1.5;">${opts.bodyHtml}</td></tr>
 ${buttonRow}
 <tr><td style="padding:16px 32px 24px 32px;font-size:13px;line-height:1.5;color:#5b6475;">${opts.footerHtml}</td></tr>

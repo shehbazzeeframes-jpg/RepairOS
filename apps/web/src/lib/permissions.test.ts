@@ -21,6 +21,7 @@ describe('settings nav by permission', () => {
       'Tickets',
       'Price list',
       'Inventory',
+      'Sales & registers',
       'Receipts & printing',
       'Notifications',
       'Staff',
@@ -42,6 +43,8 @@ describe('settings nav by permission', () => {
     expect(settingsHome(permissionsFor('TECHNICIAN'))).toBeNull();
     expect(hiddenMainNav(permissionsFor('FRONT_DESK')).has('/settings')).toBe(true);
     expect(hiddenMainNav(permissionsFor('OWNER')).has('/settings')).toBe(false);
+    expect(hiddenMainNav(permissionsFor('TECHNICIAN')).has('/sales')).toBe(true);
+    expect(hiddenMainNav(permissionsFor('FRONT_DESK')).has('/sales')).toBe(false);
     expect(hiddenMainNav(permissionsFor('FRONT_DESK')).has('/inventory')).toBe(false);
     expect(hiddenMainNav([]).has('/inventory')).toBe(true);
   });

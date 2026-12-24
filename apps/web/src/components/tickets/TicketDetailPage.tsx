@@ -75,12 +75,15 @@ import { useSession } from '@/lib/shop-context';
 import { useTicket, useTicketStatuses } from '@/lib/sprint2-queries';
 import { formatDateTime } from '@/lib/timezone';
 import { AssigneeText } from './TicketTable';
+import { PaymentCard, RefundDepositDialog, TakeDepositDialog, TicketPaymentBadge, ticketSalesActions } from '@/components/sales/TicketSales';
+import { WarrantyCard } from '@/components/sales/WarrantyCard';
+import { useRouter } from 'next/navigation';
 import { AssignDialog, CancelDialog, EditDetailsDialog, ReopenDialog } from './TicketDialogs';
 import { PasscodeReveal } from './PasscodeReveal';
 import { TicketTimeline } from './TicketTimeline';
 import { collectBlockedReason, statusMenuTargets, useStatusChanger } from './status-change';
 
-type DialogKind = 'assign' | 'cancel' | 'reopen' | 'edit' | 'update' | 'signature' | null;
+type DialogKind = 'assign' | 'cancel' | 'reopen' | 'edit' | 'update' | 'signature' | 'deposit' | 'refundDeposit' | null;
 
 const RESULT_VARIANT: Record<ChecklistResult, 'error' | 'success' | 'neutral'> = {
   FAIL: 'error',
@@ -215,6 +218,9 @@ export function TicketDetailPage({ id }: { id: string }) {
   const client = useQueryClient();
   const money = useMoney();
   const terms = useCurrentTerms(can('tickets.edit'));
+  const router = useRouter();
+  const sales = ticket ? ticketSalesActions(ticket, can) : null;
+  const payInvoice = () => ticket?.payment?.invoice && router.push(`/sales/invoices/${ticket.payment.invoice.id}?pay=1`);
   const mute = useMutation({
     mutationFn: (muted: boolean) =>
       apiFetch(apiPath(MESSAGING_PATHS.ticketNotifications, { id }), TicketNotificationsInput, {
@@ -267,6 +273,12 @@ export function TicketDetailPage({ id }: { id: string }) {
       isDisabled: !ticket || dialog !== null || !canEdit || !!ticket?.customer.erased,
     },
     {
+      keys: 'k',
+      onPress: () => (sales?.checkOut ? router.push(`/sales?ticket=${ticket!.id}`) : sales?.takePayment ? payInvoice() : undefined),
+      isDisabled: !ticket || dialog !== null || !(sales?.checkOut || sales?.takePayment),
+    },
+    { keys: 'd', onPress: () => setDialog('deposit'), isDisabled: !ticket || dialog !== null || !sales?.takeDeposit },
+    {
       keys: 'g',
       onPress: () => setDialog('signature'),
       isDisabled: !ticket || dialog !== null || !canEdit || hasIntakeSignature,
@@ -306,6 +318,9 @@ export function TicketDetailPage({ id }: { id: string }) {
       label: 'Cancel ticket…',
       variant: 'destructive',
       onClick: () => setDialog('cancel'),
+      ...(ticket.payment?.invoice && ticket.payment.invoice.status !== 'VOID'
+        ? { isDisabled: true, description: `Void or refund ${ticket.payment.invoice.numberDisplay} first` }
+        : {}),
     });
   if (canReopen) moreItems.push({ label: 'Reopen…', onClick: () => setDialog('reopen') });
   if (canEdit && !hasIntakeSignature && !c0.erased)
@@ -521,7 +536,17 @@ export function TicketDetailPage({ id }: { id: string }) {
           </MetadataList>
         </VStack>
       </CardSection>
+      {ticket.payment?.invoice && ticket.payment.invoice.status !== 'VOID' ? (
+        <Banner
+          status="info"
+          title={`Invoiced on ${ticket.payment.invoice.numberDisplay}. Lines are locked.`}
+          description="Refund or void the invoice to change them."
+          endContent={<Button label="Open invoice" size="sm" variant="secondary" href={`/sales/invoices/${ticket.payment.invoice.id}`} />}
+        />
+      ) : null}
       <QuotePanel ticket={ticket} isDialogOpen={dialog !== null} onCancelTicket={() => setDialog('cancel')} />
+      <PaymentCard ticket={ticket} onTakeDeposit={() => setDialog('deposit')} onRefundDeposit={() => setDialog('refundDeposit')} onTakePayment={payInvoice} />
+      <WarrantyCard ticket={ticket} />
       <PhotosCard ticket={ticket} canEdit={canEdit} />
       <SignaturesCard ticket={ticket} canCapture={canEdit && !c.erased} onGetSignature={() => setDialog('signature')} />
       {!isWide ? details : null}
@@ -551,6 +576,7 @@ export function TicketDetailPage({ id }: { id: string }) {
         <HStack gap={3} vAlign="center" wrap="wrap">
           <Heading level={1}>{ticket.numberLabel}</Heading>
           <StatusBadge {...ticket.status} />
+          <TicketPaymentBadge ticket={ticket} />
           {ticket.priority === 'URGENT' ? <Badge variant="warning" label="Urgent" /> : null}
           {ticket.hasUnreadReply ? <Badge variant="info" label="New reply" /> : null}
           {ticket.lastMessageFailed ? <Badge variant="error" label="Message failed" /> : null}
@@ -603,6 +629,9 @@ export function TicketDetailPage({ id }: { id: string }) {
               }}
             />
           ) : null}
+          {sales?.checkOut ? <Button label="Check out" variant="primary" href={`/sales?ticket=${ticket.id}`} /> : null}
+          {sales?.takePayment ? <Button label="Take payment" variant="primary" onClick={payInvoice} /> : null}
+          {sales?.takeDeposit ? <Button label="Take deposit" onClick={() => setDialog('deposit')} /> : null}
           <PrintMenu ticket={ticket} isOpen={printOpen} onOpenChange={setPrintOpen} />
           {moreItems.length ? (
             <MoreMenu
@@ -618,6 +647,8 @@ export function TicketDetailPage({ id }: { id: string }) {
               <ShortcutHint keys="m" label="Note" />
               <ShortcutHint keys="u" label="Update" />
               <ShortcutHint keys="p" label="Print" />
+              {sales?.checkOut || sales?.takePayment ? <ShortcutHint keys="k" label={sales.checkOut ? 'Check out' : 'Take payment'} /> : null}
+              {sales?.takeDeposit ? <ShortcutHint keys="d" label="Deposit" /> : null}
             </HStack>
           ) : null}
         </HStack>
@@ -666,6 +697,8 @@ export function TicketDetailPage({ id }: { id: string }) {
       {dialog === 'cancel' ? (
         <CancelDialog ticket={ticket} statuses={allStatuses} onClose={() => setDialog(null)} />
       ) : null}
+      {dialog === 'deposit' ? <TakeDepositDialog ticket={ticket} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'refundDeposit' ? <RefundDepositDialog ticket={ticket} onClose={() => setDialog(null)} /> : null}
       {dialog === 'reopen' ? (
         <ReopenDialog ticket={ticket} statuses={allStatuses} onClose={() => setDialog(null)} />
       ) : null}

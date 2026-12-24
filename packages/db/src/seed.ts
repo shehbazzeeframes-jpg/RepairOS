@@ -9,6 +9,8 @@
  *    settings, sample terms v1 and lines on some open tickets (see seed-pricing.ts).
  *  - Sprint 4: every shop gets three suppliers (one archived), tracked parts with reorder points, and PO-0001..0004
  *    (received, partly received, ordered + overdue, draft) with real RECEIVE_PO movements (see seed-purchasing.ts).
+ *  - Sprint 5: every shop gets Settings → Sales, "Main register", a closed session with a Z-report (cash sale, split
+ *    tender, a balance due, a refund with a credit note) and an open session with a deposit (see seed-sales.ts).
  *  - Sprint 2: default ticket statuses + settings for both shops, and demo customers, devices and tickets across
  *    every status (about three dozen customers for the US shop, eight for the PK shop). See seed-tickets.ts.
  * Every password is Password123! in development/test. On staging (a production build) the seed runs only with
@@ -23,6 +25,7 @@ import { DEFAULT_BUSINESS_HOURS, MARKET_DEFAULTS } from '@repairos/contracts';
 import { resolveSeedMode } from './seed-guard';
 import { seedPricing } from './seed-pricing';
 import { seedPurchasing } from './seed-purchasing';
+import { clearSalesSeed, seedSales } from './seed-sales';
 import { seedCustomersAndTickets } from './seed-tickets';
 
 interface SeedUser {
@@ -132,6 +135,8 @@ async function seedShop(prisma: PrismaClient, s: SeedShop, passwordHash: string)
       update: { role: 'OWNER', status: 'ACTIVE', deactivatedAt: null, deactivatedByUserId: null },
       create: { userId: owner.id, shopId: s.id, role: 'OWNER' },
     });
+    // Sprint 5 money rows reference tickets, customers and products: removed first (recreated by seedSales).
+    await clearSalesSeed(tx, s.id);
     // Sprint 3 A rows that reference tax rates go first (recreated by seedPricing).
     await tx.quoteDecision.deleteMany({ where: { shopId: s.id } });
     await tx.quoteRevision.deleteMany({ where: { shopId: s.id } });
@@ -359,6 +364,8 @@ async function main() {
       // Sprint 4: suppliers, purchase orders (one received, one partly received, one overdue, one draft), low stock.
       const receiverId = s.country === 'US' ? (await prisma.user.findUnique({ where: { email: 'frontdesk@demo.test' } }))?.id : undefined;
       await seedPurchasing(prisma, { id: s.id, country: s.country, ownerId: owner.id, receiverId });
+      const d = MARKET_DEFAULTS[s.country];
+      await seedSales(prisma, { id: s.id, country: s.country, currency: d.currency, pricesIncludeTax: d.pricesIncludeTax, ownerId: owner.id, cashierId: receiverId });
     }
     if (staging) {
       // Defence in depth: the outbox trigger already skips writes without a shop context (B33), so this normally

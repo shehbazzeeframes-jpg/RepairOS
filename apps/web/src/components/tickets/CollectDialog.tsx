@@ -3,7 +3,8 @@
 /*
  * Collect ("Hand the device back", spec sprint3 §6.3): the Sprint 2 confirmation plus, when the shop's
  * `pickupSignature` is OPTIONAL or REQUIRED, a "Customer signature on pickup" section. The signature is
- * uploaded as a staged upload and claimed by the status change (`ChangeTicketStatusInput.pickupSignature`).
+ * uploaded as a staged upload and claimed by the status change (`ChangeTicketStatusInput.pickupSignature`) or, in
+ * the payment dialog's collect step, by the checkout (`CheckoutInput.collect.pickupSignature`).
  */
 
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -40,6 +41,7 @@ export function CollectDialog({
   error,
   onClose,
   onCollect,
+  actionLabel = 'Mark collected',
 }: {
   isOpen: boolean;
   description: string;
@@ -50,6 +52,8 @@ export function CollectDialog({
   error: unknown;
   onClose: () => void;
   onCollect: (pickupSignature?: SignatureCaptureInput) => void;
+  /** The confirm button (checkout's collect step says what else it does). */
+  actionLabel?: string;
 }) {
   const terms = useCurrentTerms(isOpen && mode !== 'OFF');
   const pad = useRef<SignaturePadHandle>(null);
@@ -67,7 +71,7 @@ export function CollectDialog({
         onOpenChange={(open) => !open && onClose()}
         title="Hand the device back"
         description={description}
-        actionLabel="Mark collected"
+        actionLabel={actionLabel}
         actionVariant="primary"
         isActionLoading={isSaving}
         onAction={() => onCollect()}
@@ -143,7 +147,7 @@ export function CollectDialog({
           <HStack gap={2} hAlign="end" wrap="wrap">
             <Button label="Cancel" variant="secondary" onClick={onClose} />
             <Button
-              label="Mark collected"
+              label={actionLabel}
               variant="primary"
               type="submit"
               isDisabled={!state.canCollect}

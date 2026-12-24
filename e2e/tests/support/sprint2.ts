@@ -530,6 +530,16 @@ export interface FakeApi {
   activeShopId: string;
   /** Sprint 3 state (quotes, photos, messages, settings, public pages). */
   s3: Sprint3World;
+  /**
+   * Sprint 5: later fakes add fields to a base response ("METHOD /path" → JSON body → new body), read at request time,
+   * e.g. the dashboard's `sales` block or the search's `invoices` group.
+   */
+  decorate?: Record<string, (body: unknown, request: Request) => unknown>;
+  /**
+   * Later sprints take over a request before the base handler (`next()` runs it), e.g. Sprint 5's collect with
+   * `unpaid` on the Sprint 2 status route. Set after install, like `decorate`.
+   */
+  intercept?: Record<string, (route: Route, request: Request, next: () => void | Promise<void>) => void | Promise<void>>;
 }
 
 export interface FakeOptions {
@@ -1192,6 +1202,28 @@ export async function mockSprint2(page: Page, options: FakeOptions): Promise<Fak
   };
 
   await routeMedia(page);
-  world.state = await mockApi(page, { me: world.me, handlers });
+  const decorated = Object.fromEntries(
+    Object.entries(handlers).map(([key, handler]) => [
+      key,
+      (route: Route, req: Request): void | Promise<void> => {
+        const i = world.intercept?.[key];
+        if (i) return i(route, req, () => run(key, handler, route, req));
+        return run(key, handler, route, req);
+      },
+    ]),
+  );
+  function run(key: string, handler: Handler, route: Route, req: Request): void | Promise<void> {
+    const d = world.decorate?.[key];
+    if (!d) return handler(route, req);
+    const proxy = {
+      request: () => route.request(),
+      fallback: (o?: Parameters<Route['fallback']>[0]) => route.fallback(o),
+      abort: (e?: string) => route.abort(e),
+      continue: (o?: Parameters<Route['continue']>[0]) => route.continue(o),
+      fulfill: (o: Parameters<Route['fulfill']>[0] = {}) => route.fulfill(o.json !== undefined && (o.status ?? 200) < 300 ? { ...o, json: d(o.json, req) } : o),
+    } as unknown as Route;
+    return handler(proxy, req);
+  }
+  world.state = await mockApi(page, { me: world.me, handlers: decorated });
   return world;
 }

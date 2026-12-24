@@ -199,6 +199,7 @@ function productDto(
     supplierSku: p.supplierSku,
     compatibleModels: f.models.map((m) => ({ deviceType: m.deviceType, brand: m.brand ?? '', model: m.model })),
     notes: p.notes,
+    warrantyDays: p.warrantyDays,
     hasMovements: f.lastMovementAt !== null,
     archivedAt: isoOrNull(p.archivedAt),
     version: p.version,

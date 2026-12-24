@@ -7,6 +7,7 @@ import {
   hasPermission,
   normalizePhone,
   parseTicketNumberQuery,
+  type SearchInvoiceResult,
 } from '@repairos/contracts';
 import { searchCustomers, searchDevices, searchTickets } from '@repairos/db';
 import { type Actor, CurrentActor, ShopScoped } from '../auth/auth-context';
@@ -14,6 +15,7 @@ import { ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { searchProducts } from '../inventory/inventory-search';
 import { loadShopInfo, primaryPhones, statusMap, statusRefOf } from '../repair/read';
+import { documentsByNumber } from '../sales/invoices.service';
 
 /**
  * Global search / command palette (story §7). Each group is filled only with its permission. Fuzzy matching runs in
@@ -27,6 +29,7 @@ export class SearchService {
     const canTickets = hasPermission(actor.role, 'tickets.view');
     const canCustomers = hasPermission(actor.role, 'customers.view');
     const canProducts = hasPermission(actor.role, 'inventory.view');
+    const canSales = hasPermission(actor.role, 'pos.sell');
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId }).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const ticketNumber = parseTicketNumberQuery(q.q, shop.prefix);
@@ -38,6 +41,33 @@ export class SearchService {
         canCustomers ? searchDevices(tx, q.q, q.limit) : [],
         canProducts ? searchProducts(tx, q.q, q.limit, q.includeArchived) : null,
       ]);
+      // Sprint 5 (§10.2, E38): invoice / credit-note numbers with any prefix; exact when the typed prefix matches.
+      const docs = canSales ? await documentsByNumber(tx, q.q) : null;
+      const exactDoc = (display: string | null) => !!docs?.prefix && display !== null && display.replace(/\d+$/, '').replace(/[-#\s]/g, '').toUpperCase() === docs.prefix;
+      const invoices: SearchInvoiceResult[] | null = docs
+        ? [
+            ...docs.invoices.map((i) => ({
+              id: i.id,
+              kind: 'invoice' as const,
+              numberDisplay: i.numberDisplay,
+              billToName: i.billToName,
+              totalMinor: i.totalMinor,
+              currency: i.currency as SearchInvoiceResult['currency'],
+              status: i.status as SearchInvoiceResult['status'],
+              isExactMatch: exactDoc(i.numberDisplay),
+            })),
+            ...docs.creditNotes.map((r) => ({
+              id: r.id,
+              kind: 'credit_note' as const,
+              numberDisplay: r.numberDisplay!,
+              billToName: r.billToName,
+              totalMinor: r.totalMinor,
+              currency: shop.currency,
+              status: null,
+              isExactMatch: exactDoc(r.numberDisplay),
+            })),
+          ].slice(0, q.limit)
+        : null;
 
       // Tickets
       const tickets = ticketHits.length
@@ -118,6 +148,7 @@ export class SearchService {
             };
           }),
         ...(products ? { products } : {}),
+        ...(invoices ? { invoices } : {}),
         exactMatch: null,
       };
 
@@ -125,8 +156,13 @@ export class SearchService {
       const exactTicket = ticketNumber !== null ? tickets.find((t) => t.number === ticketNumber) : undefined;
       const normalized = q.q.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
       const exactDevice = devices.find((d) => d.imei === normalized || d.serial === normalized);
-      if (exactTicket) response.exactMatch = { kind: 'ticket', ticketId: exactTicket.id };
-      else if (exactDevice) {
+      // E38: a scanned "INV-00042" / "CN-00007" opens the document; the ticket wins only with the ticket prefix.
+      const exactInvoice = invoices?.find((i) => i.isExactMatch);
+      const ticketPrefix = shop.prefix.replace(/[-#\s]/g, '').toUpperCase();
+      if (exactTicket && !(exactInvoice && docs?.prefix !== ticketPrefix)) response.exactMatch = { kind: 'ticket', ticketId: exactTicket.id };
+      else if (exactInvoice) {
+        response.exactMatch = exactInvoice.kind === 'invoice' ? { kind: 'invoice', invoiceId: exactInvoice.id } : { kind: 'credit_note', refundId: exactInvoice.id };
+      } else if (exactDevice) {
         response.exactMatch = { kind: 'device', deviceId: exactDevice.id, customerId: exactDevice.customer.id, ticketId: latestBy.get(exactDevice.id)?.id ?? null };
       }
       return response;

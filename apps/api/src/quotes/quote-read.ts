@@ -38,9 +38,14 @@ export const ITEM_ORDER = [{ position: 'asc' as const }, { createdAt: 'asc' as c
 /** Who reads the lines: `unitCostMinor` and `quote.margin` only with `inventory.view_cost` (absent otherwise). */
 export interface LineViewer {
   canViewCost: boolean;
+  /** Sprint 5: tender details (method, last 4, who) on the ticket Payment card need `pos.sell`. */
+  canSell?: boolean;
 }
 
-export const lineViewer = (actor: { role: Parameters<typeof hasPermission>[0] }): LineViewer => ({ canViewCost: hasPermission(actor.role, 'inventory.view_cost') });
+export const lineViewer = (actor: { role: Parameters<typeof hasPermission>[0] }): LineViewer => ({
+  canViewCost: hasPermission(actor.role, 'inventory.view_cost'),
+  canSell: hasPermission(actor.role, 'pos.sell'),
+});
 
 /** Sprint 4 read extras: on-hand of each line's product (`null` when the product is not tracked). */
 export interface LineExtras {

@@ -165,6 +165,11 @@ export const InventoryProduct = z.object({
   supplierSku: z.string().nullable(),
   compatibleModels: z.array(CompatibleModel),
   notes: z.string().nullable(),
+  /**
+   * Sprint 5 (WA1.1): 0–730 days; null = the shop's default for parts and accessories
+   * (`ShopSalesSettings.defaultProductWarrantyDays`). Optional until the API fills it.
+   */
+  warrantyDays: z.number().int().min(0).max(730).nullable().optional(),
   /** False until the first movement; the CSV import applies opening stock only when false (C34). */
   hasMovements: z.boolean(),
   archivedAt: IsoDateTime.nullable(),
@@ -238,6 +243,8 @@ const productWriteFields = {
   supplierSku: optionalText(40),
   compatibleModels: CompatibleModelsInput,
   notes: optionalText(500),
+  /** Sprint 5 (WA1.1): 0–730; null/omitted = the shop default. */
+  warrantyDays: z.number().int().min(0, 'Use 0 or more').max(730, 'Use 730 days or fewer').nullish(),
 };
 
 /**
@@ -299,6 +306,7 @@ export const UpdateInventoryProductInput = z
     supplierSku: optionalText(40).optional(),
     compatibleModels: CompatibleModelsInput.optional(),
     notes: optionalText(500).optional(),
+    warrantyDays: z.number().int().min(0, 'Use 0 or more').max(730, 'Use 730 days or fewer').nullable().optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -453,7 +461,8 @@ export const MOVEMENT_NOTES = {
   trackingOn: 'Current stock when tracking was turned on',
 } as const;
 
-export const StockMovementRefType = z.enum(['ticket', 'purchase_order', 'stock_count', 'import', 'none']);
+/** Sprint 5 (SA1.7): `invoice` (SALE / void SALE_RETURN) and `credit_note` (refund SALE_RETURN) link the sale documents. */
+export const StockMovementRefType = z.enum(['ticket', 'purchase_order', 'stock_count', 'import', 'invoice', 'credit_note', 'none']);
 export type StockMovementRefType = z.infer<typeof StockMovementRefType>;
 
 /** Reference column (spec §22.3): `type` + display `label` ("T-1042", "PO-0007 · Receipt 2", "Count #3") + ids. */
@@ -468,6 +477,10 @@ export const StockMovementRef = z.object({
   /** "Count #3" / its name. */
   stockCount: z.object({ id: z.string(), label: z.string() }).nullable(),
   importBatchId: z.string().nullable(),
+  /** Sprint 5: label "INV-00042" / "CN-00007"; optional so Sprint 4 producers stay valid. */
+  invoice: z.object({ id: z.string(), numberDisplay: z.string() }).nullable().optional(),
+  invoiceLineId: z.string().nullable().optional(),
+  creditNote: z.object({ id: z.string(), numberDisplay: z.string() }).nullable().optional(),
 });
 export type StockMovementRef = z.infer<typeof StockMovementRef>;
 

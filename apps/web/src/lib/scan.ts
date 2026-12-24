@@ -3,18 +3,27 @@
  * prefix is accepted (`parseTicketNumberQuery`, B18), so labels printed before a prefix change still
  * work; the API's global search decides which ticket it is (`exactMatch`).
  */
-import { parseTicketNumberQuery, type GlobalSearchResponse, type ProductLookupResponse } from '@repairos/contracts';
+import {
+  parseDocumentNumberQuery,
+  parseTicketNumberQuery,
+  type DocumentLookupResponse,
+  type GlobalSearchResponse,
+  type ProductLookupResponse,
+} from '@repairos/contracts';
 
 export type ScanResult =
   | { kind: 'open'; ticketId: string; label: string }
   | { kind: 'already-open'; label: string }
   | { kind: 'not-found'; label: string }
   | { kind: 'not-a-ticket'; label: string }
-  | { kind: 'product'; productId: string; name: string; isArchived: boolean };
+  | { kind: 'product'; productId: string; name: string; isArchived: boolean }
+  | { kind: 'document'; document: 'invoice' | 'credit_note'; id: string; label: string };
 
 export interface ScanAbilities {
   tickets: boolean;
   products: boolean;
+  /** Sprint 5 (spec sprint5 §17, `pos.sell`): invoice / credit-note numbers, between tickets and products. */
+  invoices?: boolean;
 }
 
 /**
@@ -26,6 +35,7 @@ export async function resolveScanAnywhere(
   deps: {
     search: (q: string) => Promise<GlobalSearchResponse>;
     lookup: (code: string) => Promise<ProductLookupResponse | null>;
+    document?: (code: string) => Promise<DocumentLookupResponse | null>;
   },
   currentTicketId: string | null,
   abilities: ScanAbilities,
@@ -36,11 +46,16 @@ export async function resolveScanAnywhere(
     ticket = await resolveScan(label, deps.search, currentTicketId);
     if (ticket.kind === 'open' || ticket.kind === 'already-open') return ticket;
   }
+  if (abilities.invoices && deps.document && parseDocumentNumberQuery(label) !== null) {
+    const d = await deps.document(label);
+    if (d) return { kind: 'document', document: d.kind, id: d.id, label: d.numberDisplay };
+  }
   if (abilities.products) {
     const p = await deps.lookup(label);
     if (p?.product) return { kind: 'product', productId: p.product.id, name: p.product.name, isArchived: p.isArchived };
     return { kind: 'not-found', label };
   }
+  if (abilities.invoices && ticket.kind === 'not-a-ticket') return { kind: 'not-found', label };
   return ticket;
 }
 

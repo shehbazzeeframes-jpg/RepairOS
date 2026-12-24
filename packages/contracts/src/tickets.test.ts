@@ -257,7 +257,8 @@ describe('timeline union', () => {
     expect(
       TicketTimelineItem.safeParse({ ...base, type: 'attachment_added', data: { attachmentId: 'a', kind: 'photo', fileName: null, thumbnailUrl: null } }).success,
     ).toBe(false);
-    expect(TicketTimelineItem.safeParse({ ...base, type: 'payment_recorded', data: { amountMinor: 100 } }).success).toBe(true);
+    // Sprint 5: payment_recorded has a real payload now.
+    expect(TicketTimelineItem.safeParse({ ...base, type: 'payment_recorded', data: { amountMinor: 100 } }).success).toBe(false);
     expect(TicketTimelineItem.safeParse({ ...base, type: 'fields_changed', data: { changes: [] } }).success).toBe(false);
     expect(TicketTimelineItem.safeParse({ ...base, type: 'teleported', data: {} }).success).toBe(false);
   });

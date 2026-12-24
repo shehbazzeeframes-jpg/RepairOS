@@ -103,6 +103,8 @@ interface FormState {
   newCategory: string;
   price: string;
   taxClass: TaxClass;
+  /** Sprint 5 (WA1): null = shop default. */
+  warrantyDays: number | null;
   cost: string;
   trackStock: boolean;
   openingStock: number | null;
@@ -125,6 +127,7 @@ function initial(p: InventoryProductDetail | null, barcode: string | undefined, 
     newCategory: '',
     price: p ? minorToInput(p.priceMinor, currency) : '',
     taxClass: p?.taxClass ?? 'GOODS',
+    warrantyDays: p?.warrantyDays ?? null,
     cost: '',
     trackStock: p?.stock.trackStock ?? true,
     openingStock: null,
@@ -212,6 +215,7 @@ function ProductForm({
           categoryId,
           price,
           taxClass: f.taxClass,
+          ...(f.warrantyDays !== null ? { warrantyDays: f.warrantyDays } : {}),
           trackStock: f.trackStock,
           reorderPoint: f.reorderPoint,
           reorderQty: f.reorderQty,
@@ -234,6 +238,7 @@ function ProductForm({
         categoryId,
         price,
         taxClass: f.taxClass,
+        ...(f.warrantyDays !== (product.warrantyDays ?? null) ? { warrantyDays: f.warrantyDays } : {}),
         ...(f.trackStock !== product.stock.trackStock ? { trackStock: f.trackStock } : {}),
         reorderPoint: f.reorderPoint,
         reorderQty: f.reorderQty,
@@ -365,6 +370,18 @@ function ProductForm({
           <SegmentedControlItem value="SERVICES" label={TAX_CLASS_LABELS.SERVICES} />
           <SegmentedControlItem value="EXEMPT" label={TAX_CLASS_LABELS.EXEMPT} />
         </SegmentedControl>
+        <NumberInput
+          label="Warranty (days)"
+          isOptional
+          isIntegerOnly
+          min={0}
+          max={730}
+          hasClear
+          value={f.warrantyDays}
+          onChange={(v) => set('warrantyDays', v ?? null)}
+          description="Leave empty to use your shop default."
+          status={err('warrantyDays') ? { type: 'error', message: err('warrantyDays')! } : undefined}
+        />
         {canCost ? (
           isNew ? (
             <MoneyField

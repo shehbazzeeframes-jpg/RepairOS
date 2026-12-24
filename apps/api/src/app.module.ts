@@ -58,6 +58,9 @@ import { INVENTORY_IO_CONTROLLERS, INVENTORY_IO_PROVIDERS } from './inventory-io
 import { SPRINT3A_CONTROLLERS, SPRINT3A_PROVIDERS } from './sprint3a.module';
 import { PURCHASING_CONTROLLERS, PURCHASING_PROVIDERS } from './purchasing/purchasing.module';
 import { INVENTORY_CONTROLLERS, INVENTORY_PROVIDERS } from './inventory/inventory.module';
+import { REGISTERS_CONTROLLERS, REGISTERS_PROVIDERS } from './registers/registers.module';
+import { SALES_CONTROLLERS, SALES_PROVIDERS } from './sales/sales.module';
+import { SALES_PRINT_CONTROLLERS, SALES_PRINT_PROVIDERS } from './sales-print/sales-print.module';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
@@ -95,6 +98,12 @@ export const CONTROLLERS = [
   ...PURCHASING_CONTROLLERS,
   // Sprint 4: inventory
   ...INVENTORY_CONTROLLERS,
+  // Sprint 5: sales settings, registers, register sessions
+  ...REGISTERS_CONTROLLERS,
+  // Sprint 5: checkout, payments, invoices, refunds, warranty
+  ...SALES_CONTROLLERS,
+  // Sprint 5: printing and receipt emails
+  ...SALES_PRINT_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -161,6 +170,11 @@ export class AppModule {
         ...PURCHASING_PROVIDERS,
         // Sprint 4: inventory
         ...INVENTORY_PROVIDERS,
+        // Sprint 5: sales settings, registers, register sessions
+        ...REGISTERS_PROVIDERS,
+        ...SALES_PROVIDERS,
+        // Sprint 5: printing and receipt emails
+        ...SALES_PRINT_PROVIDERS,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

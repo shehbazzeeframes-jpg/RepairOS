@@ -1,0 +1,1126 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`sales document snapshots > credit-note-us-letter 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credit note CN-00007 – Lone Star Device Repair</title>
+<style>
+@page{size:letter;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:9pt;line-height:1.3}
+.sheet{padding:11mm 13mm 10mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:3.5mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:16pt;font-weight:700;line-height:1.15;margin-bottom:1.5mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{width:72mm;flex:none;text-align:right}
+.doc-title{font-size:10pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:19pt;margin:.6mm 0 1.2mm}
+.watermark{font-size:120pt}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm;margin-top:4mm}
+.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards.one{grid-template-columns:minmax(0,1fr)}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2mm 3mm;min-width:0;overflow-wrap:anywhere}
+.lines{margin-top:5mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.3pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.1mm 1.5mm 1.1mm 0;border-bottom:.5pt solid #bbb;vertical-align:top}
+.lines tr{break-inside:avoid}
+.lines .desc{overflow-wrap:anywhere}
+.lines .qty{width:11mm;text-align:right}
+.lines .unit{width:23mm;text-align:right;white-space:nowrap}
+.lines .disc{width:20mm;text-align:right;white-space:nowrap}
+.lines .rate{width:16mm;text-align:right}
+.lines .amt{width:25mm}
+.lines th.qty,.lines th.unit,.lines th.disc,.lines th.rate,.lines th.amt{text-align:right}
+.below{display:grid;grid-template-columns:minmax(0,1fr) 78mm;gap:8mm;margin-top:4mm;align-items:start}
+.below.solo{grid-template-columns:minmax(0,1fr) 90mm}
+.below.solo .totals{grid-column:2}
+.tax-sec{margin-top:0}
+.taxsum th{font-size:7.3pt;font-weight:700;text-transform:uppercase;text-align:left;border-bottom:1pt solid #000;padding:.6mm 1mm .6mm 0}
+.taxsum td{padding:.6mm 1mm .6mm 0;border-bottom:.5pt solid #ccc}
+.taxsum th.amt{text-align:right}
+.totals .t-total td{font-size:11pt}
+.zblocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm 8mm;margin-top:4mm}
+.zsec{margin-top:0;break-inside:avoid}
+.signoff{grid-column:1/-1;display:flex;justify-content:space-between;margin-top:10mm;font-weight:600}
+.footer{margin-top:5mm;padding-top:2mm;border-top:.5pt solid #999;font-size:8pt;color:#222;display:flex;gap:6mm;justify-content:space-between;align-items:flex-end;break-inside:avoid}
+.foot-main{flex:1;min-width:0}
+.foot-text{margin-top:1mm;text-align:center}
+.foot-qr{flex:none}
+
+</style>
+</head>
+<body class="paper-letter">
+<div class="sheet"><div class="content"><header class="hdr"><div class="shop"><div class="shop-name">Lone Star Device Repair</div><div class="shop-lines">2401 S Lamar Blvd, Suite 104<br>Austin, TX 78704<br>(512) 555-0147</div></div><div class="doc"><div class="doc-title">Credit note CN-00007</div><div class="barcode" data-barcode-value="CN-00007" role="img" aria-label="Barcode CN-00007" style="width:44.8mm;height:10mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 112 29" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 29L1 0M20 29L20 0M31 29L31 0M37 29L37 0M52 29L52 0M67 29L67 0M70 29L70 0M74 29L74 0M81 29L81 0M95 29L95 0M100 29L100 0M111 29L111 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 29L3.50 0M6.50 29L6.50 0M11.50 29L11.50 0M15.50 29L15.50 0M22.50 29L22.50 0M33.50 29L33.50 0M44.50 29L44.50 0M55.50 29L55.50 0M77.50 29L77.50 0M85.50 29L85.50 0M92.50 29L92.50 0M108.50 29L108.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 29L25.50 0M40.50 29L40.50 0M48.50 29L48.50 0M58.50 29L58.50 0M89.50 29L89.50 0M105.50 29L105.50 0" />
+<path stroke="#000000" stroke-width="4" d="M63 29L63 0" />
+</svg></div></div></header><p class="for">for invoice INV-00042 of 12/23/2026</p><div class="cards two"><div class="card"><h2>Bill to</h2><div class="bt-name">Jordan Ellis</div><div class="addr">88 Barton Springs Rd
+Austin, TX 78704</div></div><div class="card"><dl class="kv"><dt>Date</dt><dd>12/24/2026, 8:58 AM</dd><dt>Served by</dt><dd>Maria</dd><dt>Register</dt><dd>Main register</dd><dt>Reason</dt><dd>Changed mind</dd></dl></div></div><table class="lines"><thead><tr><th class="desc">Description</th><th class="qty">Qty</th><th class="rate">Rate</th><th class="unit">Net</th><th class="unit">Tax</th><th class="code">Tax</th><th class="amt">Total</th></tr></thead><tbody><tr><td class="desc">Tempered glass protector</td><td class="qty num">1</td><td class="rate num">8.25%</td><td class="unit num">$12.99</td><td class="unit num">$1.07</td><td class="code">T</td><td class="amt num">$14.06</td></tr></tbody></table><div class="keep below"><section class="sec tax-sec"><h2>Tax summary</h2><table class="taxsum"><thead><tr><th class="code">Code</th><th>Rate</th><th class="amt">Net</th><th class="amt">Tax</th></tr></thead><tbody><tr><td class="code">T</td><td>Sales tax 8.25%</td><td class="amt num">$12.99</td><td class="amt num">$1.07</td></tr></tbody></table></section><table class="totals"><tr class="t-sub"><td class="t-label">Net</td><td class="amt num">$12.99</td></tr><tr class=""><td class="t-label">Tax</td><td class="amt num">$1.07</td></tr><tr class="t-total"><td class="t-label">Total credited</td><td class="amt num">$14.06</td></tr><tr class="t-sub"><td class="t-label">Money back</td><td class="amt num"></td></tr><tr class=""><td class="t-label">Cash</td><td class="amt num">$14.06</td></tr></table></div><footer class="footer"><div class="foot-main"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > deposit-gb-thermal 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deposit receipt — not a tax invoice T-2210 – Camden Phone Clinic</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:8.6pt;line-height:1.3}
+.roll{width:80mm;padding:3mm 4mm 6mm;position:relative}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:16pt;margin:.6mm 0 1.2mm}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.6mm}
+.sec{margin-top:1.6mm}
+.kv dd{text-align:right}
+.lines td{vertical-align:top}
+.lines .desc{overflow-wrap:anywhere;padding-top:.8mm}
+.lines .qty{white-space:nowrap}
+.watermark{font-size:44pt}
+.taxsum td{padding:.2mm 0}
+.footer{text-align:center;font-size:8pt}
+.foot-text{font-weight:700;margin-top:1.2mm}
+.track{margin-top:2mm;font-size:7.8pt;font-weight:700}
+.track .qr{margin:0 auto 1mm}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll"><div class="content"><div class="c"><div class="shop"><div class="shop-name">Camden Phone Clinic</div><div class="shop-lines">112 Camden High St<br>London NW1 0LU<br>020 7946 0321</div><div class="taxid">VAT No. GB123 4567 89</div></div></div><hr class="rule solid"><div class="c"><div class="doc"><div class="doc-title">Deposit receipt — not a tax invoice</div><div class="doc-no">T-2210</div></div></div><hr class="rule"><dl class="kv"><dt>Date</dt><dd>20/12/2026, 9:58</dd><dt>Ticket</dt><dd>T-2210 · Samsung Galaxy S23</dd><dt>Customer</dt><dd>Priya Shah</dd><dt>Served by</dt><dd>Sara</dd><dt>Register</dt><dd>Main register</dd></dl><hr class="rule"><table class="totals"><tr class="t-total"><td class="t-label">Deposit</td><td class="amt num">£20.00</td></tr><tr class=""><td class="t-label">Cash</td><td class="amt num">£20.00</td></tr><tr class="t-sub"><td class="t-label">Deposits to date</td><td class="amt num">£20.00</td></tr><tr class=""><td class="t-label">Quote total</td><td class="amt num">£69.00</td></tr></table><p class="deposit-note">The deposit is taken off the final bill.</p><hr class="rule"><footer class="footer"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > invoice-gb-a4 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VAT invoice INV-00107 – Camden Phone Clinic</title>
+<style>
+@page{size:A4;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:9pt;line-height:1.3}
+.sheet{padding:11mm 13mm 10mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:3.5mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:16pt;font-weight:700;line-height:1.15;margin-bottom:1.5mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{width:72mm;flex:none;text-align:right}
+.doc-title{font-size:10pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:19pt;margin:.6mm 0 1.2mm}
+.watermark{font-size:120pt}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm;margin-top:4mm}
+.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards.one{grid-template-columns:minmax(0,1fr)}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2mm 3mm;min-width:0;overflow-wrap:anywhere}
+.lines{margin-top:5mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.3pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.1mm 1.5mm 1.1mm 0;border-bottom:.5pt solid #bbb;vertical-align:top}
+.lines tr{break-inside:avoid}
+.lines .desc{overflow-wrap:anywhere}
+.lines .qty{width:11mm;text-align:right}
+.lines .unit{width:23mm;text-align:right;white-space:nowrap}
+.lines .disc{width:20mm;text-align:right;white-space:nowrap}
+.lines .rate{width:16mm;text-align:right}
+.lines .amt{width:25mm}
+.lines th.qty,.lines th.unit,.lines th.disc,.lines th.rate,.lines th.amt{text-align:right}
+.below{display:grid;grid-template-columns:minmax(0,1fr) 78mm;gap:8mm;margin-top:4mm;align-items:start}
+.below.solo{grid-template-columns:minmax(0,1fr) 90mm}
+.below.solo .totals{grid-column:2}
+.tax-sec{margin-top:0}
+.taxsum th{font-size:7.3pt;font-weight:700;text-transform:uppercase;text-align:left;border-bottom:1pt solid #000;padding:.6mm 1mm .6mm 0}
+.taxsum td{padding:.6mm 1mm .6mm 0;border-bottom:.5pt solid #ccc}
+.taxsum th.amt{text-align:right}
+.totals .t-total td{font-size:11pt}
+.zblocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm 8mm;margin-top:4mm}
+.zsec{margin-top:0;break-inside:avoid}
+.signoff{grid-column:1/-1;display:flex;justify-content:space-between;margin-top:10mm;font-weight:600}
+.footer{margin-top:5mm;padding-top:2mm;border-top:.5pt solid #999;font-size:8pt;color:#222;display:flex;gap:6mm;justify-content:space-between;align-items:flex-end;break-inside:avoid}
+.foot-main{flex:1;min-width:0}
+.foot-text{margin-top:1mm;text-align:center}
+.foot-qr{flex:none}
+
+</style>
+</head>
+<body class="paper-a4">
+<div class="sheet"><div class="content"><header class="hdr"><div class="shop"><div class="shop-name">Camden Phone Clinic</div><div class="shop-lines">112 Camden High St<br>London NW1 0LU<br>020 7946 0321</div><div class="taxid">VAT No. GB123 4567 89</div></div><div class="doc"><div class="doc-title">VAT invoice</div><div class="doc-no">INV-00107</div><div class="barcode" data-barcode-value="INV-00107" role="img" aria-label="Barcode INV-00107" style="width:49.2mm;height:10mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 29" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 29L1 0M12 29L12 0M31 29L31 0M40 29L40 0M48 29L48 0M63 29L63 0M78 29L78 0M82 29L82 0M85 29L85 0M92 29L92 0M108 29L108 0M111 29L111 0M122 29L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 29L3.50 0M6.50 29L6.50 0M16.50 29L16.50 0M20.50 29L20.50 0M22.50 29L22.50 0M37.50 29L37.50 0M44.50 29L44.50 0M55.50 29L55.50 0M66.50 29L66.50 0M88.50 29L88.50 0M96.50 29L96.50 0M103.50 29L103.50 0M119.50 29L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 29L25.50 0M34.50 29L34.50 0M51.50 29L51.50 0M59.50 29L59.50 0M69.50 29L69.50 0M100.50 29L100.50 0M116.50 29L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M74 29L74 0" />
+</svg></div></div></header><div class="cards"><div class="card"><h2>Bill to</h2><div class="bt-name">Priya Shah Ltd</div><div class="addr">4 Pratt St
+London NW1 0AE</div><div class="bt-tax">Buyer VAT number: GB987 6543 21</div></div><div class="card"><h2>Ticket</h2><div>T-2210 · Samsung Galaxy S23 · …9930</div></div><div class="card"><dl class="kv"><dt>Date</dt><dd>23/12/2026, 12:10</dd><dt>Served by</dt><dd>Sara</dd><dt>Register</dt><dd>Main register</dd></dl></div></div><table class="lines"><thead><tr><th class="desc">Description</th><th class="qty">Qty</th><th class="unit">Unit price</th><th class="disc">Discount</th><th class="unit">Net excl. VAT</th><th class="rate">VAT rate</th><th class="code">Tax</th><th class="amt">Line total</th></tr></thead><tbody><tr><td class="desc">Charging port repair<div class="small">T-2210 · Warranty 90 days, until 23/03/2027</div></td><td class="qty num">1</td><td class="unit num">£69.00</td><td class="disc num"></td><td class="unit num">£57.50</td><td class="rate num">20%</td><td class="code">A</td><td class="amt num">£69.00</td></tr><tr><td class="desc">USB-C cable 2 m<div class="small">CAB-C2</div></td><td class="qty num">2</td><td class="unit num">£12.99</td><td class="disc num">−£2.00</td><td class="unit num">£9.99</td><td class="rate num">20%</td><td class="code">A</td><td class="amt num">£23.98</td></tr><tr><td class="desc">Data transfer (exempt)</td><td class="qty num">1</td><td class="unit num">£15.00</td><td class="disc num"></td><td class="unit num">£15.00</td><td class="rate num">0%</td><td class="code">B</td><td class="amt num">£15.00</td></tr></tbody></table><div class="keep below"><section class="sec tax-sec"><h2>Tax summary</h2><table class="taxsum"><thead><tr><th class="code">Code</th><th>Rate</th><th class="amt">Net</th><th class="amt">Tax</th></tr></thead><tbody><tr><td class="code">A</td><td>VAT 20%</td><td class="amt num">£77.48</td><td class="amt num">£15.50</td></tr><tr><td class="code">B</td><td>Exempt</td><td class="amt num">£15.00</td><td class="amt num">£0.00</td></tr></tbody></table></section><table class="totals"><tr class="t-sub"><td class="t-label">Subtotal</td><td class="amt num">£109.98</td></tr><tr class=""><td class="t-label">Discount</td><td class="amt num">−£2.00</td></tr><tr class="t-total"><td class="t-label">Total</td><td class="amt num">£107.98</td></tr><tr class="t-incl"><td class="t-label">Includes VAT 20%</td><td class="amt num">£15.50</td></tr><tr class=""><td class="t-label">Card …1881</td><td class="amt num">£67.98</td></tr><tr class="t-due"><td class="t-label">Balance due</td><td class="amt num">£40.00</td></tr></table></div><footer class="footer"><div class="foot-main"><div class="note"><p>Business account: pay by bank transfer within 14 days.</p></div><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > invoice-pk-a4 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales tax invoice INV-00009 – Hafeez Mobile Lab</title>
+<style>
+@page{size:A4;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:9pt;line-height:1.3}
+.sheet{padding:11mm 13mm 10mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:3.5mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:16pt;font-weight:700;line-height:1.15;margin-bottom:1.5mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{width:72mm;flex:none;text-align:right}
+.doc-title{font-size:10pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:19pt;margin:.6mm 0 1.2mm}
+.watermark{font-size:120pt}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm;margin-top:4mm}
+.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards.one{grid-template-columns:minmax(0,1fr)}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2mm 3mm;min-width:0;overflow-wrap:anywhere}
+.lines{margin-top:5mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.3pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.1mm 1.5mm 1.1mm 0;border-bottom:.5pt solid #bbb;vertical-align:top}
+.lines tr{break-inside:avoid}
+.lines .desc{overflow-wrap:anywhere}
+.lines .qty{width:11mm;text-align:right}
+.lines .unit{width:23mm;text-align:right;white-space:nowrap}
+.lines .disc{width:20mm;text-align:right;white-space:nowrap}
+.lines .rate{width:16mm;text-align:right}
+.lines .amt{width:25mm}
+.lines th.qty,.lines th.unit,.lines th.disc,.lines th.rate,.lines th.amt{text-align:right}
+.below{display:grid;grid-template-columns:minmax(0,1fr) 78mm;gap:8mm;margin-top:4mm;align-items:start}
+.below.solo{grid-template-columns:minmax(0,1fr) 90mm}
+.below.solo .totals{grid-column:2}
+.tax-sec{margin-top:0}
+.taxsum th{font-size:7.3pt;font-weight:700;text-transform:uppercase;text-align:left;border-bottom:1pt solid #000;padding:.6mm 1mm .6mm 0}
+.taxsum td{padding:.6mm 1mm .6mm 0;border-bottom:.5pt solid #ccc}
+.taxsum th.amt{text-align:right}
+.totals .t-total td{font-size:11pt}
+.zblocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm 8mm;margin-top:4mm}
+.zsec{margin-top:0;break-inside:avoid}
+.signoff{grid-column:1/-1;display:flex;justify-content:space-between;margin-top:10mm;font-weight:600}
+.footer{margin-top:5mm;padding-top:2mm;border-top:.5pt solid #999;font-size:8pt;color:#222;display:flex;gap:6mm;justify-content:space-between;align-items:flex-end;break-inside:avoid}
+.foot-main{flex:1;min-width:0}
+.foot-text{margin-top:1mm;text-align:center}
+.foot-qr{flex:none}
+
+</style>
+</head>
+<body class="paper-a4">
+<div class="sheet"><div class="content"><header class="hdr"><div class="shop"><div class="shop-name">Hafeez Mobile Lab</div><div class="shop-lines">Shop 14, Hafeez Centre<br>Gulberg III, Lahore<br>0300 1234567</div><div class="taxid">NTN 1234567-8 · STRN 32-77-8761-234-56</div></div><div class="doc"><div class="doc-title">Sales tax invoice</div><div class="doc-no">INV-00009</div><div class="barcode" data-barcode-value="INV-00009" role="img" aria-label="Barcode INV-00009" style="width:49.2mm;height:10mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 29" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 29L1 0M12 29L12 0M31 29L31 0M40 29L40 0M48 29L48 0M63 29L63 0M78 29L78 0M81 29L81 0M85 29L85 0M89 29L89 0M107 29L107 0M111 29L111 0M122 29L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 29L3.50 0M6.50 29L6.50 0M16.50 29L16.50 0M20.50 29L20.50 0M22.50 29L22.50 0M37.50 29L37.50 0M44.50 29L44.50 0M55.50 29L55.50 0M66.50 29L66.50 0M92.50 29L92.50 0M95.50 29L95.50 0M99.50 29L99.50 0M101.50 29L101.50 0M119.50 29L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 29L25.50 0M34.50 29L34.50 0M51.50 29L51.50 0M59.50 29L59.50 0M69.50 29L69.50 0M116.50 29L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M74 29L74 0" />
+</svg></div></div></header><div class="cards"><div class="card"><h2>Bill to</h2><div class="bt-name">Walk-in customer</div></div><div class="card"><dl class="kv"><dt>Date</dt><dd>23/12/2026, 2:30 pm</dd><dt>Served by</dt><dd>Bilal</dd><dt>Register</dt><dd>Main register</dd></dl></div></div><table class="lines"><thead><tr><th class="desc">Description</th><th class="qty">Qty</th><th class="unit">Unit price</th><th class="disc">Discount</th><th class="code">Tax</th><th class="amt">Line total</th></tr></thead><tbody><tr><td class="desc">Software flashing<div class="small">Warranty 30 days, until 22/01/2027</div></td><td class="qty num">1</td><td class="unit num">Rs 2,500</td><td class="disc num"></td><td class="code">A</td><td class="amt num">Rs 2,900</td></tr><tr><td class="desc">Fast charger 25 W<div class="small">CHG-25</div></td><td class="qty num">1</td><td class="unit num">Rs 3,500</td><td class="disc num"></td><td class="code">B</td><td class="amt num">Rs 4,130</td></tr></tbody></table><div class="keep below"><section class="sec tax-sec"><h2>Tax summary</h2><table class="taxsum"><thead><tr><th class="code">Code</th><th>Rate</th><th class="amt">Net</th><th class="amt">Tax</th></tr></thead><tbody><tr><td class="code">A</td><td>Punjab sales tax 16%</td><td class="amt num">Rs 2,500</td><td class="amt num">Rs 400</td></tr><tr><td class="code">B</td><td>GST 18%</td><td class="amt num">Rs 3,500</td><td class="amt num">Rs 630</td></tr></tbody></table></section><table class="totals"><tr class="t-sub"><td class="t-label">Subtotal</td><td class="amt num">Rs 6,000</td></tr><tr class=""><td class="t-label">GST 18%</td><td class="amt num">Rs 630</td></tr><tr class=""><td class="t-label">Punjab sales tax 16%</td><td class="amt num">Rs 400</td></tr><tr class="t-total"><td class="t-label">Total</td><td class="amt num">Rs 7,030</td></tr><tr class=""><td class="t-label">JazzCash · ref JC-55120</td><td class="amt num">Rs 7,030</td></tr><tr class="t-due"><td class="t-label">PAID</td><td class="amt num"></td></tr></table></div><footer class="footer"><div class="foot-main"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > invoice-us-letter 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice INV-00042 – Lone Star Device Repair</title>
+<style>
+@page{size:letter;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:9pt;line-height:1.3}
+.sheet{padding:11mm 13mm 10mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:3.5mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:16pt;font-weight:700;line-height:1.15;margin-bottom:1.5mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{width:72mm;flex:none;text-align:right}
+.doc-title{font-size:10pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:19pt;margin:.6mm 0 1.2mm}
+.watermark{font-size:120pt}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm;margin-top:4mm}
+.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards.one{grid-template-columns:minmax(0,1fr)}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2mm 3mm;min-width:0;overflow-wrap:anywhere}
+.lines{margin-top:5mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.3pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.1mm 1.5mm 1.1mm 0;border-bottom:.5pt solid #bbb;vertical-align:top}
+.lines tr{break-inside:avoid}
+.lines .desc{overflow-wrap:anywhere}
+.lines .qty{width:11mm;text-align:right}
+.lines .unit{width:23mm;text-align:right;white-space:nowrap}
+.lines .disc{width:20mm;text-align:right;white-space:nowrap}
+.lines .rate{width:16mm;text-align:right}
+.lines .amt{width:25mm}
+.lines th.qty,.lines th.unit,.lines th.disc,.lines th.rate,.lines th.amt{text-align:right}
+.below{display:grid;grid-template-columns:minmax(0,1fr) 78mm;gap:8mm;margin-top:4mm;align-items:start}
+.below.solo{grid-template-columns:minmax(0,1fr) 90mm}
+.below.solo .totals{grid-column:2}
+.tax-sec{margin-top:0}
+.taxsum th{font-size:7.3pt;font-weight:700;text-transform:uppercase;text-align:left;border-bottom:1pt solid #000;padding:.6mm 1mm .6mm 0}
+.taxsum td{padding:.6mm 1mm .6mm 0;border-bottom:.5pt solid #ccc}
+.taxsum th.amt{text-align:right}
+.totals .t-total td{font-size:11pt}
+.zblocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm 8mm;margin-top:4mm}
+.zsec{margin-top:0;break-inside:avoid}
+.signoff{grid-column:1/-1;display:flex;justify-content:space-between;margin-top:10mm;font-weight:600}
+.footer{margin-top:5mm;padding-top:2mm;border-top:.5pt solid #999;font-size:8pt;color:#222;display:flex;gap:6mm;justify-content:space-between;align-items:flex-end;break-inside:avoid}
+.foot-main{flex:1;min-width:0}
+.foot-text{margin-top:1mm;text-align:center}
+.foot-qr{flex:none}
+
+</style>
+</head>
+<body class="paper-letter">
+<div class="sheet"><div class="content"><header class="hdr"><div class="shop"><div class="shop-name">Lone Star Device Repair</div><div class="shop-lines">2401 S Lamar Blvd, Suite 104<br>Austin, TX 78704<br>(512) 555-0147</div></div><div class="doc"><div class="doc-title">Invoice</div><div class="doc-no">INV-00042</div><div class="barcode" data-barcode-value="INV-00042" role="img" aria-label="Barcode INV-00042" style="width:49.2mm;height:10mm;margin:0 0 0 auto;padding-left:4mm;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 29" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 29L1 0M12 29L12 0M31 29L31 0M40 29L40 0M48 29L48 0M63 29L63 0M78 29L78 0M81 29L81 0M85 29L85 0M91 29L91 0M100 29L100 0M111 29L111 0M122 29L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 29L3.50 0M6.50 29L6.50 0M16.50 29L16.50 0M20.50 29L20.50 0M22.50 29L22.50 0M37.50 29L37.50 0M44.50 29L44.50 0M55.50 29L55.50 0M66.50 29L66.50 0M88.50 29L88.50 0M103.50 29L103.50 0M119.50 29L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 29L25.50 0M34.50 29L34.50 0M51.50 29L51.50 0M59.50 29L59.50 0M69.50 29L69.50 0M94.50 29L94.50 0M106.50 29L106.50 0M116.50 29L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M74 29L74 0" />
+</svg></div></div></header><div class="cards"><div class="card"><h2>Bill to</h2><div class="bt-name">Jordan Ellis</div><div class="addr">88 Barton Springs Rd
+Austin, TX 78704</div></div><div class="card"><h2>Ticket</h2><div>T-1042 · Apple iPhone 14 Pro · …3781</div></div><div class="card"><dl class="kv"><dt>Date</dt><dd>12/23/2026, 12:04 PM</dd><dt>Served by</dt><dd>Maria</dd><dt>Register</dt><dd>Main register</dd></dl></div></div><table class="lines"><thead><tr><th class="desc">Description</th><th class="qty">Qty</th><th class="unit">Unit price</th><th class="disc">Discount</th><th class="code">Tax</th><th class="amt">Line total</th></tr></thead><tbody><tr><td class="desc">Screen replacement (labour)<div class="small">T-1042 · Warranty 90 days, until 03/23/2027</div></td><td class="qty num">1</td><td class="unit num">$80.00</td><td class="disc num"></td><td class="code">N</td><td class="amt num">$80.00</td></tr><tr><td class="desc">iPhone 14 Pro OLED screen<div class="small">T-1042 · SCR-14P · Warranty 180 days, until 06/21/2027</div></td><td class="qty num">1</td><td class="unit num">$199.00</td><td class="disc num">−$10.00</td><td class="code">T</td><td class="amt num">$204.60</td></tr><tr><td class="desc">Tempered glass protector<div class="small">TG-14P</div></td><td class="qty num">2</td><td class="unit num">$12.99</td><td class="disc num"></td><td class="code">T</td><td class="amt num">$28.12</td></tr></tbody></table><div class="keep below"><section class="sec tax-sec"><h2>Tax summary</h2><table class="taxsum"><thead><tr><th class="code">Code</th><th>Rate</th><th class="amt">Net</th><th class="amt">Tax</th></tr></thead><tbody><tr><td class="code">T</td><td>Sales tax 8.25%</td><td class="amt num">$214.98</td><td class="amt num">$17.74</td></tr><tr><td class="code">N</td><td>No tax on labour 0%</td><td class="amt num">$80.00</td><td class="amt num">$0.00</td></tr></tbody></table></section><table class="totals"><tr class="t-sub"><td class="t-label">Subtotal</td><td class="amt num">$304.98</td></tr><tr class=""><td class="t-label">Discount</td><td class="amt num">−$10.00</td></tr><tr class=""><td class="t-label">Sales tax 8.25%</td><td class="amt num">$17.74</td></tr><tr class="t-total"><td class="t-label">Total</td><td class="amt num">$312.72</td></tr><tr class=""><td class="t-label">Card …4242 · ref 0391</td><td class="amt num">$200.00</td></tr><tr class=""><td class="t-label">Cash</td><td class="amt num">$62.72</td></tr><tr class="t-incl"><td class="t-label">Tendered $70.00 · Change</td><td class="amt num">$7.28</td></tr><tr class=""><td class="t-label">Deposit 12/20/2026</td><td class="amt num">−$50.00</td></tr><tr class="t-due"><td class="t-label">PAID</td><td class="amt num"></td></tr></table></div><footer class="footer has-qr"><div class="foot-main"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></div><div class="foot-qr"><div class="qr" data-qr-value="https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" role="img" aria-label="QR code: https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" style="width:21mm;height:21mm;padding:2.048mm;box-sizing:border-box;flex:none"><svg shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg">
+<path d="M0 66L14 66L14 52L0 52ZM16 66L18 66L18 64L16 64ZM20 66L22 66L22 62L24 62L24 60L18 60L18 58L16 58L16 62L18 62L18 64L20 64ZM24 66L30 66L30 62L34 62L34 60L36 60L36 58L38 58L38 56L40 56L40 50L38 50L38 52L34 52L34 50L30 50L30 48L32 48L32 44L34 44L34 40L40 40L40 38L38 38L38 36L36 36L36 38L32 38L32 40L30 40L30 44L28 44L28 46L26 46L26 50L28 50L28 54L30 54L30 52L32 52L32 54L34 54L34 56L32 56L32 60L30 60L30 58L28 58L28 60L26 60L26 62L28 62L28 64L24 64ZM34 66L38 66L38 64L40 64L40 62L34 62ZM40 66L44 66L44 64L40 64ZM46 66L48 66L48 64L46 64ZM50 66L52 66L52 64L50 64ZM56 66L62 66L62 64L58 64L58 62L56 62L56 58L58 58L58 56L60 56L60 58L64 58L64 56L66 56L66 54L58 54L58 52L60 52L60 48L48 48L48 44L46 44L46 48L44 48L44 50L48 50L48 52L44 52L44 54L46 54L46 56L44 56L44 58L42 58L42 56L40 56L40 60L42 60L42 62L44 62L44 60L46 60L46 58L54 58L54 60L48 60L48 64L50 64L50 62L52 62L52 64L56 64ZM2 64L2 54L12 54L12 64ZM44 64L46 64L46 62L44 62ZM64 64L66 64L66 62L64 62ZM4 62L10 62L10 56L4 56ZM24 60L26 60L26 58L28 58L28 54L26 54L26 56L24 56ZM64 60L66 60L66 58L64 58ZM18 58L20 58L20 56L18 56ZM16 56L18 56L18 52L20 52L20 50L16 50ZM20 56L24 56L24 54L26 54L26 52L20 52ZM30 56L32 56L32 54L30 54ZM42 56L44 56L44 54L42 54ZM50 56L50 50L56 50L56 56ZM52 54L54 54L54 52L52 52ZM42 52L44 52L44 50L42 50ZM0 50L2 50L2 48L0 48ZM8 50L10 50L10 48L12 48L12 46L8 46ZM12 50L16 50L16 48L12 48ZM22 50L24 50L24 44L22 44ZM34 50L36 50L36 48L34 48ZM62 50L64 50L64 48L62 48ZM2 48L4 48L4 46L2 46ZM18 48L20 48L20 44L18 44L18 40L16 40L16 46L18 46ZM36 48L38 48L38 46L36 46ZM4 46L8 46L8 42L14 42L14 40L12 40L12 38L14 38L14 36L10 36L10 38L6 38L6 42L4 42ZM12 46L14 46L14 44L12 44ZM34 46L36 46L36 44L34 44ZM52 46L54 46L54 44L52 44ZM62 46L66 46L66 40L64 40L64 38L62 38L62 40L58 40L58 36L60 36L60 34L62 34L62 30L60 30L60 20L62 20L62 22L64 22L64 24L66 24L66 20L64 20L64 18L66 18L66 16L62 16L62 18L60 18L60 16L58 16L58 20L56 20L56 18L54 18L54 16L52 16L52 20L50 20L50 22L52 22L52 24L56 24L56 22L58 22L58 24L56 24L56 26L58 26L58 28L56 28L56 36L54 36L54 28L52 28L52 30L46 30L46 32L44 32L44 30L42 30L42 34L44 34L44 36L48 36L48 32L50 32L50 36L52 36L52 38L50 38L50 40L54 40L54 38L56 38L56 42L58 42L58 44L60 44L60 42L64 42L64 44L62 44ZM0 44L2 44L2 42L4 42L4 36L2 36L2 38L0 38ZM20 44L22 44L22 42L20 42ZM24 44L26 44L26 42L24 42ZM40 44L46 44L46 40L40 40ZM50 44L52 44L52 42L50 42ZM26 42L28 42L28 40L30 40L30 38L32 38L32 34L30 34L30 32L28 32L28 30L30 30L30 26L34 26L34 24L28 24L28 26L26 26L26 32L22 32L22 36L24 36L24 34L26 34L26 36L28 36L28 38L26 38L26 36L24 36L24 40L26 40ZM48 42L50 42L50 40L48 40ZM14 40L16 40L16 38L14 38ZM18 40L22 40L22 36L20 36L20 38L18 38ZM46 40L48 40L48 38L46 38ZM16 38L18 38L18 36L20 36L20 34L18 34L18 32L16 32ZM40 38L42 38L42 34L40 34ZM48 38L50 38L50 36L48 36ZM60 38L62 38L62 36L60 36ZM0 36L2 36L2 34L0 34ZM4 36L8 36L8 32L10 32L10 34L14 34L14 32L12 32L12 30L10 30L10 28L12 28L12 26L6 26L6 28L8 28L8 30L6 30L6 32L4 32L4 30L2 30L2 34L4 34ZM64 36L66 36L66 34L64 34ZM36 34L40 34L40 32L38 32L38 30L36 30ZM14 32L16 32L16 30L14 30ZM30 32L32 32L32 30L30 30ZM0 30L2 30L2 28L4 28L4 26L6 26L6 24L8 24L8 16L4 16L4 18L6 18L6 20L2 20L2 16L0 16L0 24L2 24L2 22L4 22L4 24L2 24L2 26L0 26ZM12 30L14 30L14 28L12 28ZM16 30L22 30L22 26L26 26L26 22L22 22L22 18L20 18L20 20L18 20L18 22L20 22L20 26L18 26L18 28L16 28ZM38 30L42 30L42 28L40 28L40 26L38 26ZM44 30L46 30L46 28L44 28ZM14 28L16 28L16 26L14 26ZM50 28L52 28L52 26L50 26ZM54 28L56 28L56 26L54 26ZM62 28L64 28L64 24L62 24ZM12 26L14 26L14 24L12 24ZM44 26L48 26L48 24L50 24L50 22L48 22L48 18L44 18L44 16L42 16L42 22L44 22ZM10 24L12 24L12 22L14 22L14 20L12 20L12 18L16 18L16 16L10 16ZM14 24L18 24L18 22L14 22ZM34 24L36 24L36 22L34 22ZM26 22L28 22L28 18L24 18L24 20L26 20ZM32 22L34 22L34 20L32 20ZM36 22L38 22L38 20L36 20ZM34 20L36 20L36 18L38 18L38 20L40 20L40 16L38 16L38 12L40 12L40 10L36 10L36 14L34 14L34 10L36 10L36 8L32 8L32 10L30 10L30 12L32 12L32 14L30 14L30 18L34 18ZM48 18L50 18L50 12L48 12L48 14L46 14L46 12L44 12L44 16L48 16ZM16 16L22 16L22 12L20 12L20 14L18 14L18 12L16 12ZM24 16L26 16L26 12L24 12ZM0 14L14 14L14 0L0 0ZM28 14L30 14L30 12L28 12ZM40 14L42 14L42 12L40 12ZM52 14L66 14L66 0L52 0ZM2 12L2 2L12 2L12 12ZM18 12L20 12L20 10L22 10L22 12L24 12L24 10L26 10L26 6L24 6L24 4L22 4L22 0L16 0L16 4L18 4L18 2L20 2L20 6L22 6L22 8L18 8ZM54 12L54 2L64 2L64 12ZM4 10L10 10L10 4L4 4ZM44 10L46 10L46 6L48 6L48 0L46 0L46 2L44 2L44 6L42 6L42 8L44 8ZM48 10L50 10L50 8L48 8ZM56 10L62 10L62 4L56 4ZM16 8L18 8L18 6L16 6ZM36 8L40 8L40 6L38 6L38 2L40 2L40 6L42 6L42 2L44 2L44 0L36 0L36 2L34 2L34 0L32 0L32 4L36 4ZM26 6L32 6L32 4L30 4L30 0L28 0L28 4L26 4ZM24 2L26 2L26 0L24 0Z" fill-rule="evenodd" />
+</svg></div><div class="qr-cap">Track your repair</div></div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > payment-gb-thermal 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payment receipt INV-00107 – Camden Phone Clinic</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:8.6pt;line-height:1.3}
+.roll{width:80mm;padding:3mm 4mm 6mm;position:relative}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:16pt;margin:.6mm 0 1.2mm}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.6mm}
+.sec{margin-top:1.6mm}
+.kv dd{text-align:right}
+.lines td{vertical-align:top}
+.lines .desc{overflow-wrap:anywhere;padding-top:.8mm}
+.lines .qty{white-space:nowrap}
+.watermark{font-size:44pt}
+.taxsum td{padding:.2mm 0}
+.footer{text-align:center;font-size:8pt}
+.foot-text{font-weight:700;margin-top:1.2mm}
+.track{margin-top:2mm;font-size:7.8pt;font-weight:700}
+.track .qr{margin:0 auto 1mm}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll"><div class="content"><div class="c"><div class="shop"><div class="shop-name">Camden Phone Clinic</div><div class="shop-lines">112 Camden High St<br>London NW1 0LU<br>020 7946 0321</div><div class="taxid">VAT No. GB123 4567 89</div></div></div><hr class="rule solid"><div class="c"><div class="doc"><div class="doc-title">Payment receipt</div><div class="copy">COPY</div><div class="doc-no">INV-00107</div><div class="barcode" data-barcode-value="INV-00107" role="img" aria-label="Barcode INV-00107" style="width:49.2mm;height:11mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 32" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 32L1 0M12 32L12 0M31 32L31 0M40 32L40 0M48 32L48 0M63 32L63 0M78 32L78 0M82 32L82 0M85 32L85 0M92 32L92 0M108 32L108 0M111 32L111 0M122 32L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 32L3.50 0M6.50 32L6.50 0M16.50 32L16.50 0M20.50 32L20.50 0M22.50 32L22.50 0M37.50 32L37.50 0M44.50 32L44.50 0M55.50 32L55.50 0M66.50 32L66.50 0M88.50 32L88.50 0M96.50 32L96.50 0M103.50 32L103.50 0M119.50 32L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 32L25.50 0M34.50 32L34.50 0M51.50 32L51.50 0M59.50 32L59.50 0M69.50 32L69.50 0M100.50 32L100.50 0M116.50 32L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M74 32L74 0" />
+</svg></div></div></div><hr class="rule"><dl class="kv"><dt>Date</dt><dd>28/12/2026, 9:59</dd><dt>Invoice</dt><dd>INV-00107</dd><dt>Invoice total</dt><dd>£107.98</dd><dt>Served by</dt><dd>Sara</dd><dt>Register</dt><dd>Main register</dd></dl><section class="sec"><h2>Bill to</h2><div class="bt-name">Priya Shah Ltd</div><div class="bt-tax">Buyer VAT number: GB987 6543 21</div></section><hr class="rule"><table class="totals"><tr class="t-total"><td class="t-label">Amount paid</td><td class="amt num">£40.00</td></tr><tr class=""><td class="t-label">Cash</td><td class="amt num">£40.00</td></tr><tr class="t-incl"><td class="t-label">Tendered £50.00 · Change</td><td class="amt num">£10.00</td></tr><tr class="t-due"><td class="t-label">Balance due £0.00 · PAID</td><td class="amt num"></td></tr></table><hr class="rule"><footer class="footer"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > receipt-gb-thermal 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VAT receipt INV-00107 – Camden Phone Clinic</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:8.6pt;line-height:1.3}
+.roll{width:80mm;padding:3mm 4mm 6mm;position:relative}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:16pt;margin:.6mm 0 1.2mm}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.6mm}
+.sec{margin-top:1.6mm}
+.kv dd{text-align:right}
+.lines td{vertical-align:top}
+.lines .desc{overflow-wrap:anywhere;padding-top:.8mm}
+.lines .qty{white-space:nowrap}
+.watermark{font-size:44pt}
+.taxsum td{padding:.2mm 0}
+.footer{text-align:center;font-size:8pt}
+.foot-text{font-weight:700;margin-top:1.2mm}
+.track{margin-top:2mm;font-size:7.8pt;font-weight:700}
+.track .qr{margin:0 auto 1mm}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll"><div class="content"><div class="c"><div class="shop"><div class="shop-name">Camden Phone Clinic</div><div class="shop-lines">112 Camden High St<br>London NW1 0LU<br>020 7946 0321</div><div class="taxid">VAT No. GB123 4567 89</div></div></div><hr class="rule solid"><div class="c"><div class="doc"><div class="doc-title">VAT receipt</div><div class="doc-no">INV-00107</div><div class="barcode" data-barcode-value="INV-00107" role="img" aria-label="Barcode INV-00107" style="width:49.2mm;height:11mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 32" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 32L1 0M12 32L12 0M31 32L31 0M40 32L40 0M48 32L48 0M63 32L63 0M78 32L78 0M82 32L82 0M85 32L85 0M92 32L92 0M108 32L108 0M111 32L111 0M122 32L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 32L3.50 0M6.50 32L6.50 0M16.50 32L16.50 0M20.50 32L20.50 0M22.50 32L22.50 0M37.50 32L37.50 0M44.50 32L44.50 0M55.50 32L55.50 0M66.50 32L66.50 0M88.50 32L88.50 0M96.50 32L96.50 0M103.50 32L103.50 0M119.50 32L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 32L25.50 0M34.50 32L34.50 0M51.50 32L51.50 0M59.50 32L59.50 0M69.50 32L69.50 0M100.50 32L100.50 0M116.50 32L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M74 32L74 0" />
+</svg></div></div></div><hr class="rule"><dl class="kv"><dt>Date</dt><dd>23/12/2026, 12:10</dd><dt>Served by</dt><dd>Sara</dd><dt>Register</dt><dd>Main register</dd></dl><section class="sec"><h2>Bill to</h2><div class="bt-name">Priya Shah Ltd</div><div class="bt-tax">Buyer VAT number: GB987 6543 21</div></section><section class="sec"><h2>Ticket</h2><div>T-2210 · Samsung Galaxy S23 · …9930</div></section><hr class="rule"><table class="lines"><tr class="ln"><td colspan="2" class="desc">Charging port repair <span class="small">T-2210</span></td></tr>
+<tr class="ln2"><td class="qty num">1 × £69.00</td><td class="amt num">£69.00 A</td></tr><tr class="ln3"><td colspan="2" class="small">Warranty 90 days, until 23/03/2027</td></tr><tr class="ln"><td colspan="2" class="desc">USB-C cable 2 m</td></tr>
+<tr class="ln2"><td class="qty num">2 × £12.99 · −£2.00</td><td class="amt num">£23.98 A</td></tr><tr class="ln"><td colspan="2" class="desc">Data transfer (exempt)</td></tr>
+<tr class="ln2"><td class="qty num">1 × £15.00</td><td class="amt num">£15.00 B</td></tr></table><div class="keep"><table class="totals"><tr class="t-sub"><td class="t-label">Subtotal</td><td class="amt num">£109.98</td></tr><tr class=""><td class="t-label">Discount</td><td class="amt num">−£2.00</td></tr><tr class="t-total"><td class="t-label">Total</td><td class="amt num">£107.98</td></tr><tr class="t-incl"><td class="t-label">Includes VAT 20%</td><td class="amt num">£15.50</td></tr><tr class=""><td class="t-label">Card …1881</td><td class="amt num">£67.98</td></tr><tr class="t-due"><td class="t-label">Balance due</td><td class="amt num">£40.00</td></tr></table><section class="sec"><h2>Tax summary</h2><table class="taxsum"><tr><td class="code">A</td><td>VAT 20%</td><td class="amt num">£15.50</td></tr><tr><td class="code">B</td><td>Exempt</td><td class="amt num">£0.00</td></tr></table></section></div><hr class="rule"><footer class="footer"><div class="note"><p>Business account: pay by bank transfer within 14 days.</p></div><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > receipt-pk-thermal-void 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales tax invoice INV-00009 – Hafeez Mobile Lab</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:8.6pt;line-height:1.3}
+.roll{width:80mm;padding:3mm 4mm 6mm;position:relative}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:16pt;margin:.6mm 0 1.2mm}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.6mm}
+.sec{margin-top:1.6mm}
+.kv dd{text-align:right}
+.lines td{vertical-align:top}
+.lines .desc{overflow-wrap:anywhere;padding-top:.8mm}
+.lines .qty{white-space:nowrap}
+.watermark{font-size:44pt}
+.taxsum td{padding:.2mm 0}
+.footer{text-align:center;font-size:8pt}
+.foot-text{font-weight:700;margin-top:1.2mm}
+.track{margin-top:2mm;font-size:7.8pt;font-weight:700}
+.track .qr{margin:0 auto 1mm}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll"><div class="watermark" aria-hidden="true">VOID</div><div class="content"><div class="c"><div class="shop"><div class="shop-name">Hafeez Mobile Lab</div><div class="shop-lines">Shop 14, Hafeez Centre<br>Gulberg III, Lahore<br>0300 1234567</div><div class="taxid">NTN 1234567-8 · STRN 32-77-8761-234-56</div></div></div><hr class="rule solid"><div class="c"><div class="doc"><div class="doc-title">Sales tax invoice</div><div class="doc-no">INV-00009</div><div class="barcode" data-barcode-value="INV-00009" role="img" aria-label="Barcode INV-00009" style="width:49.2mm;height:11mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 32" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 32L1 0M12 32L12 0M31 32L31 0M40 32L40 0M48 32L48 0M63 32L63 0M78 32L78 0M81 32L81 0M85 32L85 0M89 32L89 0M107 32L107 0M111 32L111 0M122 32L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 32L3.50 0M6.50 32L6.50 0M16.50 32L16.50 0M20.50 32L20.50 0M22.50 32L22.50 0M37.50 32L37.50 0M44.50 32L44.50 0M55.50 32L55.50 0M66.50 32L66.50 0M92.50 32L92.50 0M95.50 32L95.50 0M99.50 32L99.50 0M101.50 32L101.50 0M119.50 32L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 32L25.50 0M34.50 32L34.50 0M51.50 32L51.50 0M59.50 32L59.50 0M69.50 32L69.50 0M116.50 32L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M74 32L74 0" />
+</svg></div></div></div><p class="void-note">Voided 23/12/2026, 2:34 pm · Wrong items</p><hr class="rule"><dl class="kv"><dt>Date</dt><dd>23/12/2026, 2:30 pm</dd><dt>Served by</dt><dd>Bilal</dd><dt>Register</dt><dd>Main register</dd></dl><section class="sec"><h2>Bill to</h2><div class="bt-name">Walk-in customer</div></section><hr class="rule"><table class="lines"><tr class="ln"><td colspan="2" class="desc">Software flashing</td></tr>
+<tr class="ln2"><td class="qty num">1 × Rs 2,500</td><td class="amt num">Rs 2,900 A</td></tr><tr class="ln3"><td colspan="2" class="small">Warranty 30 days, until 22/01/2027</td></tr><tr class="ln"><td colspan="2" class="desc">Fast charger 25 W</td></tr>
+<tr class="ln2"><td class="qty num">1 × Rs 3,500</td><td class="amt num">Rs 4,130 B</td></tr></table><div class="keep"><table class="totals"><tr class="t-sub"><td class="t-label">Subtotal</td><td class="amt num">Rs 6,000</td></tr><tr class=""><td class="t-label">GST 18%</td><td class="amt num">Rs 630</td></tr><tr class=""><td class="t-label">Punjab sales tax 16%</td><td class="amt num">Rs 400</td></tr><tr class="t-total"><td class="t-label">Total</td><td class="amt num">Rs 7,030</td></tr><tr class=""><td class="t-label">JazzCash · ref JC-55120</td><td class="amt num">Rs 7,030</td></tr><tr class="t-due"><td class="t-label">VOID</td><td class="amt num"></td></tr></table><section class="sec"><h2>Tax summary</h2><table class="taxsum"><tr><td class="code">A</td><td>Punjab sales tax 16%</td><td class="amt num">Rs 400</td></tr><tr><td class="code">B</td><td>GST 18%</td><td class="amt num">Rs 630</td></tr></table></section></div><hr class="rule"><footer class="footer"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > receipt-us-thermal 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receipt INV-00042 – Lone Star Device Repair</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:8.6pt;line-height:1.3}
+.roll{width:80mm;padding:3mm 4mm 6mm;position:relative}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:16pt;margin:.6mm 0 1.2mm}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.6mm}
+.sec{margin-top:1.6mm}
+.kv dd{text-align:right}
+.lines td{vertical-align:top}
+.lines .desc{overflow-wrap:anywhere;padding-top:.8mm}
+.lines .qty{white-space:nowrap}
+.watermark{font-size:44pt}
+.taxsum td{padding:.2mm 0}
+.footer{text-align:center;font-size:8pt}
+.foot-text{font-weight:700;margin-top:1.2mm}
+.track{margin-top:2mm;font-size:7.8pt;font-weight:700}
+.track .qr{margin:0 auto 1mm}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll"><div class="content"><div class="c"><div class="shop"><div class="shop-name">Lone Star Device Repair</div><div class="shop-lines">2401 S Lamar Blvd, Suite 104<br>Austin, TX 78704<br>(512) 555-0147</div></div></div><hr class="rule solid"><div class="c"><div class="doc"><div class="doc-title">Receipt</div><div class="copy">COPY</div><div class="doc-no">INV-00042</div><div class="barcode" data-barcode-value="INV-00042" role="img" aria-label="Barcode INV-00042" style="width:49.2mm;height:11mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 123 32" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 32L1 0M12 32L12 0M31 32L31 0M40 32L40 0M48 32L48 0M63 32L63 0M78 32L78 0M81 32L81 0M85 32L85 0M91 32L91 0M100 32L100 0M111 32L111 0M122 32L122 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 32L3.50 0M6.50 32L6.50 0M16.50 32L16.50 0M20.50 32L20.50 0M22.50 32L22.50 0M37.50 32L37.50 0M44.50 32L44.50 0M55.50 32L55.50 0M66.50 32L66.50 0M88.50 32L88.50 0M103.50 32L103.50 0M119.50 32L119.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 32L25.50 0M34.50 32L34.50 0M51.50 32L51.50 0M59.50 32L59.50 0M69.50 32L69.50 0M94.50 32L94.50 0M106.50 32L106.50 0M116.50 32L116.50 0" />
+<path stroke="#000000" stroke-width="4" d="M74 32L74 0" />
+</svg></div></div></div><hr class="rule"><dl class="kv"><dt>Date</dt><dd>12/23/2026, 12:04 PM</dd><dt>Served by</dt><dd>Maria</dd><dt>Register</dt><dd>Main register</dd></dl><section class="sec"><h2>Bill to</h2><div class="bt-name">Jordan Ellis</div></section><section class="sec"><h2>Ticket</h2><div>T-1042 · Apple iPhone 14 Pro · …3781</div></section><hr class="rule"><table class="lines"><tr class="ln"><td colspan="2" class="desc">Screen replacement (labour) <span class="small">T-1042</span></td></tr>
+<tr class="ln2"><td class="qty num">1 × $80.00</td><td class="amt num">$80.00 N</td></tr><tr class="ln3"><td colspan="2" class="small">Warranty 90 days, until 03/23/2027</td></tr><tr class="ln"><td colspan="2" class="desc">iPhone 14 Pro OLED screen <span class="small">T-1042</span></td></tr>
+<tr class="ln2"><td class="qty num">1 × $199.00 · −$10.00</td><td class="amt num">$204.60 T</td></tr><tr class="ln3"><td colspan="2" class="small">Warranty 180 days, until 06/21/2027</td></tr><tr class="ln"><td colspan="2" class="desc">Tempered glass protector</td></tr>
+<tr class="ln2"><td class="qty num">2 × $12.99</td><td class="amt num">$28.12 T</td></tr></table><div class="keep"><table class="totals"><tr class="t-sub"><td class="t-label">Subtotal</td><td class="amt num">$304.98</td></tr><tr class=""><td class="t-label">Discount</td><td class="amt num">−$10.00</td></tr><tr class=""><td class="t-label">Sales tax 8.25%</td><td class="amt num">$17.74</td></tr><tr class="t-total"><td class="t-label">Total</td><td class="amt num">$312.72</td></tr><tr class=""><td class="t-label">Card …4242 · ref 0391</td><td class="amt num">$200.00</td></tr><tr class=""><td class="t-label">Cash</td><td class="amt num">$62.72</td></tr><tr class="t-incl"><td class="t-label">Tendered $70.00 · Change</td><td class="amt num">$7.28</td></tr><tr class=""><td class="t-label">Deposit 12/20/2026</td><td class="amt num">−$50.00</td></tr><tr class="t-due"><td class="t-label">PAID</td><td class="amt num"></td></tr></table><section class="sec"><h2>Tax summary</h2><table class="taxsum"><tr><td class="code">T</td><td>Sales tax 8.25%</td><td class="amt num">$17.74</td></tr><tr><td class="code">N</td><td>No tax on labour 0%</td><td class="amt num">$0.00</td></tr></table></section></div><hr class="rule"><footer class="footer"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div><div class="track"><div class="qr" data-qr-value="https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" role="img" aria-label="QR code: https://app.repairos.example/s/k7Qm2xLw9PzR4tVb8NcYdE" style="width:30mm;height:30mm;padding:2.928mm;box-sizing:border-box;flex:none"><svg shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 66 66" xmlns="http://www.w3.org/2000/svg">
+<path d="M0 66L14 66L14 52L0 52ZM16 66L18 66L18 64L16 64ZM20 66L22 66L22 62L24 62L24 60L18 60L18 58L16 58L16 62L18 62L18 64L20 64ZM24 66L30 66L30 62L34 62L34 60L36 60L36 58L38 58L38 56L40 56L40 50L38 50L38 52L34 52L34 50L30 50L30 48L32 48L32 44L34 44L34 40L40 40L40 38L38 38L38 36L36 36L36 38L32 38L32 40L30 40L30 44L28 44L28 46L26 46L26 50L28 50L28 54L30 54L30 52L32 52L32 54L34 54L34 56L32 56L32 60L30 60L30 58L28 58L28 60L26 60L26 62L28 62L28 64L24 64ZM34 66L38 66L38 64L40 64L40 62L34 62ZM40 66L44 66L44 64L40 64ZM46 66L48 66L48 64L46 64ZM50 66L52 66L52 64L50 64ZM56 66L62 66L62 64L58 64L58 62L56 62L56 58L58 58L58 56L60 56L60 58L64 58L64 56L66 56L66 54L58 54L58 52L60 52L60 48L48 48L48 44L46 44L46 48L44 48L44 50L48 50L48 52L44 52L44 54L46 54L46 56L44 56L44 58L42 58L42 56L40 56L40 60L42 60L42 62L44 62L44 60L46 60L46 58L54 58L54 60L48 60L48 64L50 64L50 62L52 62L52 64L56 64ZM2 64L2 54L12 54L12 64ZM44 64L46 64L46 62L44 62ZM64 64L66 64L66 62L64 62ZM4 62L10 62L10 56L4 56ZM24 60L26 60L26 58L28 58L28 54L26 54L26 56L24 56ZM64 60L66 60L66 58L64 58ZM18 58L20 58L20 56L18 56ZM16 56L18 56L18 52L20 52L20 50L16 50ZM20 56L24 56L24 54L26 54L26 52L20 52ZM30 56L32 56L32 54L30 54ZM42 56L44 56L44 54L42 54ZM50 56L50 50L56 50L56 56ZM52 54L54 54L54 52L52 52ZM42 52L44 52L44 50L42 50ZM0 50L2 50L2 48L0 48ZM8 50L10 50L10 48L12 48L12 46L8 46ZM12 50L16 50L16 48L12 48ZM22 50L24 50L24 44L22 44ZM34 50L36 50L36 48L34 48ZM62 50L64 50L64 48L62 48ZM2 48L4 48L4 46L2 46ZM18 48L20 48L20 44L18 44L18 40L16 40L16 46L18 46ZM36 48L38 48L38 46L36 46ZM4 46L8 46L8 42L14 42L14 40L12 40L12 38L14 38L14 36L10 36L10 38L6 38L6 42L4 42ZM12 46L14 46L14 44L12 44ZM34 46L36 46L36 44L34 44ZM52 46L54 46L54 44L52 44ZM62 46L66 46L66 40L64 40L64 38L62 38L62 40L58 40L58 36L60 36L60 34L62 34L62 30L60 30L60 20L62 20L62 22L64 22L64 24L66 24L66 20L64 20L64 18L66 18L66 16L62 16L62 18L60 18L60 16L58 16L58 20L56 20L56 18L54 18L54 16L52 16L52 20L50 20L50 22L52 22L52 24L56 24L56 22L58 22L58 24L56 24L56 26L58 26L58 28L56 28L56 36L54 36L54 28L52 28L52 30L46 30L46 32L44 32L44 30L42 30L42 34L44 34L44 36L48 36L48 32L50 32L50 36L52 36L52 38L50 38L50 40L54 40L54 38L56 38L56 42L58 42L58 44L60 44L60 42L64 42L64 44L62 44ZM0 44L2 44L2 42L4 42L4 36L2 36L2 38L0 38ZM20 44L22 44L22 42L20 42ZM24 44L26 44L26 42L24 42ZM40 44L46 44L46 40L40 40ZM50 44L52 44L52 42L50 42ZM26 42L28 42L28 40L30 40L30 38L32 38L32 34L30 34L30 32L28 32L28 30L30 30L30 26L34 26L34 24L28 24L28 26L26 26L26 32L22 32L22 36L24 36L24 34L26 34L26 36L28 36L28 38L26 38L26 36L24 36L24 40L26 40ZM48 42L50 42L50 40L48 40ZM14 40L16 40L16 38L14 38ZM18 40L22 40L22 36L20 36L20 38L18 38ZM46 40L48 40L48 38L46 38ZM16 38L18 38L18 36L20 36L20 34L18 34L18 32L16 32ZM40 38L42 38L42 34L40 34ZM48 38L50 38L50 36L48 36ZM60 38L62 38L62 36L60 36ZM0 36L2 36L2 34L0 34ZM4 36L8 36L8 32L10 32L10 34L14 34L14 32L12 32L12 30L10 30L10 28L12 28L12 26L6 26L6 28L8 28L8 30L6 30L6 32L4 32L4 30L2 30L2 34L4 34ZM64 36L66 36L66 34L64 34ZM36 34L40 34L40 32L38 32L38 30L36 30ZM14 32L16 32L16 30L14 30ZM30 32L32 32L32 30L30 30ZM0 30L2 30L2 28L4 28L4 26L6 26L6 24L8 24L8 16L4 16L4 18L6 18L6 20L2 20L2 16L0 16L0 24L2 24L2 22L4 22L4 24L2 24L2 26L0 26ZM12 30L14 30L14 28L12 28ZM16 30L22 30L22 26L26 26L26 22L22 22L22 18L20 18L20 20L18 20L18 22L20 22L20 26L18 26L18 28L16 28ZM38 30L42 30L42 28L40 28L40 26L38 26ZM44 30L46 30L46 28L44 28ZM14 28L16 28L16 26L14 26ZM50 28L52 28L52 26L50 26ZM54 28L56 28L56 26L54 26ZM62 28L64 28L64 24L62 24ZM12 26L14 26L14 24L12 24ZM44 26L48 26L48 24L50 24L50 22L48 22L48 18L44 18L44 16L42 16L42 22L44 22ZM10 24L12 24L12 22L14 22L14 20L12 20L12 18L16 18L16 16L10 16ZM14 24L18 24L18 22L14 22ZM34 24L36 24L36 22L34 22ZM26 22L28 22L28 18L24 18L24 20L26 20ZM32 22L34 22L34 20L32 20ZM36 22L38 22L38 20L36 20ZM34 20L36 20L36 18L38 18L38 20L40 20L40 16L38 16L38 12L40 12L40 10L36 10L36 14L34 14L34 10L36 10L36 8L32 8L32 10L30 10L30 12L32 12L32 14L30 14L30 18L34 18ZM48 18L50 18L50 12L48 12L48 14L46 14L46 12L44 12L44 16L48 16ZM16 16L22 16L22 12L20 12L20 14L18 14L18 12L16 12ZM24 16L26 16L26 12L24 12ZM0 14L14 14L14 0L0 0ZM28 14L30 14L30 12L28 12ZM40 14L42 14L42 12L40 12ZM52 14L66 14L66 0L52 0ZM2 12L2 2L12 2L12 12ZM18 12L20 12L20 10L22 10L22 12L24 12L24 10L26 10L26 6L24 6L24 4L22 4L22 0L16 0L16 4L18 4L18 2L20 2L20 6L22 6L22 8L18 8ZM54 12L54 2L64 2L64 12ZM4 10L10 10L10 4L4 4ZM44 10L46 10L46 6L48 6L48 0L46 0L46 2L44 2L44 6L42 6L42 8L44 8ZM48 10L50 10L50 8L48 8ZM56 10L62 10L62 4L56 4ZM16 8L18 8L18 6L16 6ZM36 8L40 8L40 6L38 6L38 2L40 2L40 6L42 6L42 2L44 2L44 0L36 0L36 2L34 2L34 0L32 0L32 4L36 4ZM26 6L32 6L32 4L30 4L30 0L28 0L28 4L26 4ZM24 2L26 2L26 0L24 0Z" fill-rule="evenodd" />
+</svg></div><div>Track your repair</div></div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > refund-receipt-us-thermal 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refund receipt CN-00007 – Lone Star Device Repair</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:8.6pt;line-height:1.3}
+.roll{width:80mm;padding:3mm 4mm 6mm;position:relative}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:16pt;margin:.6mm 0 1.2mm}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.6mm}
+.sec{margin-top:1.6mm}
+.kv dd{text-align:right}
+.lines td{vertical-align:top}
+.lines .desc{overflow-wrap:anywhere;padding-top:.8mm}
+.lines .qty{white-space:nowrap}
+.watermark{font-size:44pt}
+.taxsum td{padding:.2mm 0}
+.footer{text-align:center;font-size:8pt}
+.foot-text{font-weight:700;margin-top:1.2mm}
+.track{margin-top:2mm;font-size:7.8pt;font-weight:700}
+.track .qr{margin:0 auto 1mm}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll"><div class="content"><div class="c"><div class="shop"><div class="shop-name">Lone Star Device Repair</div><div class="shop-lines">2401 S Lamar Blvd, Suite 104<br>Austin, TX 78704<br>(512) 555-0147</div></div></div><hr class="rule solid"><div class="c"><div class="doc"><div class="doc-title">Refund receipt</div><div class="doc-no">CN-00007</div><div class="barcode" data-barcode-value="CN-00007" role="img" aria-label="Barcode CN-00007" style="width:44.8mm;height:11mm;margin:0 auto;box-sizing:content-box"><svg preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true" viewBox="0 0 112 32" xmlns="http://www.w3.org/2000/svg">
+<path stroke="#000000" stroke-width="2" d="M1 32L1 0M20 32L20 0M31 32L31 0M37 32L37 0M52 32L52 0M67 32L67 0M70 32L70 0M74 32L74 0M81 32L81 0M95 32L95 0M100 32L100 0M111 32L111 0" />
+<path stroke="#000000" stroke-width="1" d="M3.50 32L3.50 0M6.50 32L6.50 0M11.50 32L11.50 0M15.50 32L15.50 0M22.50 32L22.50 0M33.50 32L33.50 0M44.50 32L44.50 0M55.50 32L55.50 0M77.50 32L77.50 0M85.50 32L85.50 0M92.50 32L92.50 0M108.50 32L108.50 0" />
+<path stroke="#000000" stroke-width="3" d="M25.50 32L25.50 0M40.50 32L40.50 0M48.50 32L48.50 0M58.50 32L58.50 0M89.50 32L89.50 0M105.50 32L105.50 0" />
+<path stroke="#000000" stroke-width="4" d="M63 32L63 0" />
+</svg></div></div></div><p class="for">for invoice INV-00042 of 12/23/2026</p><hr class="rule"><dl class="kv"><dt>Date</dt><dd>12/24/2026, 8:58 AM</dd><dt>Served by</dt><dd>Maria</dd><dt>Register</dt><dd>Main register</dd><dt>Reason</dt><dd>Changed mind</dd></dl><section class="sec"><h2>Bill to</h2><div class="bt-name">Jordan Ellis</div></section><hr class="rule"><table class="lines"><tr class="ln"><td colspan="2" class="desc">Tempered glass protector</td></tr><tr class="ln2"><td class="qty num">1 × · net $12.99 · tax $1.07</td><td class="amt num">$14.06 T</td></tr></table><div class="keep"><table class="totals"><tr class="t-sub"><td class="t-label">Net</td><td class="amt num">$12.99</td></tr><tr class=""><td class="t-label">Tax</td><td class="amt num">$1.07</td></tr><tr class="t-total"><td class="t-label">Total credited</td><td class="amt num">$14.06</td></tr><tr class="t-sub"><td class="t-label">Money back</td><td class="amt num"></td></tr><tr class=""><td class="t-label">Cash</td><td class="amt num">$14.06</td></tr></table><section class="sec"><h2>Tax summary</h2><table class="taxsum"><tr><td class="code">T</td><td>Sales tax 8.25%</td><td class="amt num">$1.07</td></tr></table></section></div><hr class="rule"><footer class="footer"><div class="policy"><p>Returns within 30 days with this receipt. This does not affect your statutory rights.</p></div><div class="foot-text">Thank you for your business!</div></footer></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > x-report-pk-thermal 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X-report (not closed) Main register #41 – Hafeez Mobile Lab</title>
+<style>
+@page{size:80mm 297mm;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:8.6pt;line-height:1.3}
+.roll{width:80mm;padding:3mm 4mm 6mm;position:relative}
+@media screen{html{background:#e6e8ec}.roll{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}}
+.c{text-align:center}
+.logo{display:block;max-height:14mm;max-width:40mm;margin:0 auto 1.5mm}
+.shop-name{font-size:12.5pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.shop-lines{font-size:8pt;margin-top:.8mm;overflow-wrap:anywhere}
+.taxid{font-size:8pt;font-weight:700;margin-top:.6mm}
+.rule{border:0;border-top:.8pt dashed #000;margin:2mm 0}
+.rule.solid{border-top-style:solid;border-top-width:1.2pt}
+.doc-title{font-size:9pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:16pt;margin:.6mm 0 1.2mm}
+h2{font-size:7.8pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:.6mm}
+.sec{margin-top:1.6mm}
+.kv dd{text-align:right}
+.lines td{vertical-align:top}
+.lines .desc{overflow-wrap:anywhere;padding-top:.8mm}
+.lines .qty{white-space:nowrap}
+.watermark{font-size:44pt}
+.taxsum td{padding:.2mm 0}
+.footer{text-align:center;font-size:8pt}
+.foot-text{font-weight:700;margin-top:1.2mm}
+.track{margin-top:2mm;font-size:7.8pt;font-weight:700}
+.track .qr{margin:0 auto 1mm}
+
+</style>
+</head>
+<body class="paper-thermal-80mm">
+<div class="roll"><div class="content"><div class="c"><div class="shop"><div class="shop-name">Hafeez Mobile Lab</div><div class="shop-lines">Shop 14, Hafeez Centre<br>Gulberg III, Lahore<br>0300 1234567</div><div class="taxid">NTN 1234567-8 · STRN 32-77-8761-234-56</div></div></div><hr class="rule solid"><div class="c"><div class="doc"><div class="doc-title">X-report (not closed)</div><div class="doc-no">Main register · #41</div></div></div><hr class="rule"><div class="zblocks"><section class="sec zsec"><h2>Session</h2><table class="totals"><tr class=""><td class="t-label">Register</td><td class="amt num">Main register</td></tr><tr class=""><td class="t-label">Session</td><td class="amt num">#41</td></tr><tr class=""><td class="t-label">Opened</td><td class="amt num">Bilal · 23/12/2026, 9:02 am</td></tr><tr class=""><td class="t-label">Closed</td><td class="amt num">Not closed</td></tr><tr class=""><td class="t-label">Duration</td><td class="amt num">14 h 58 min</td></tr></table></section><section class="sec zsec"><h2>Sales</h2><table class="totals"><tr class=""><td class="t-label">Invoices issued</td><td class="amt num">12 · Rs 124,000</td></tr><tr class=""><td class="t-label">Voids</td><td class="amt num">1 · Rs 2,500</td></tr><tr class=""><td class="t-label">Refunds</td><td class="amt num">1 · Rs 3,000</td></tr><tr class="t-total"><td class="t-label">Net sales</td><td class="amt num">Rs 118,500</td></tr><tr class=""><td class="t-label">Discounts given</td><td class="amt num">Rs 3,500</td></tr><tr class=""><td class="t-label">Deposits taken</td><td class="amt num">Rs 5,000</td></tr><tr class=""><td class="t-label">Deposits returned</td><td class="amt num">Rs 0</td></tr><tr class=""><td class="t-label">GST 18% · net Rs 60,000</td><td class="amt num">Rs 10,800</td></tr><tr class=""><td class="t-label">Punjab sales tax 16% · net Rs 30,000</td><td class="amt num">Rs 4,800</td></tr></table></section><section class="sec zsec"><h2>Tenders</h2><table class="totals"><tr class=""><td class="t-label">Cash · taken Rs 50,000 · refunded Rs 3,000 · voided Rs 2,500</td><td class="amt num">Rs 44,500</td></tr><tr class=""><td class="t-label">JazzCash · taken Rs 74,000 · refunded Rs 0</td><td class="amt num">Rs 74,000</td></tr></table></section><section class="sec zsec"><h2>Cash drawer</h2><table class="totals"><tr class=""><td class="t-label">Opening float</td><td class="amt num">Rs 5,000</td></tr><tr class="t-incl"><td class="t-label">Opening variance vs last close</td><td class="amt num">−Rs 100</td></tr><tr class=""><td class="t-label">Cash sales</td><td class="amt num">Rs 45,000</td></tr><tr class=""><td class="t-label">Cash deposits</td><td class="amt num">Rs 5,000</td></tr><tr class=""><td class="t-label">Cash refunds</td><td class="amt num">−Rs 3,000</td></tr><tr class=""><td class="t-label">Cash given back (voids)</td><td class="amt num">−Rs 2,500</td></tr><tr class=""><td class="t-label">Cash rounding</td><td class="amt num">Rs 0</td></tr><tr class=""><td class="t-label">Pay out · Shop expense · 23/12/2026, 2:20 pm</td><td class="amt num">−Rs 500</td></tr><tr class="t-total"><td class="t-label">Expected</td><td class="amt num">Rs 49,000</td></tr><tr class=""><td class="t-label">Counted</td><td class="amt num">Rs 48,900</td></tr><tr class="t-due"><td class="t-label">Over / short</td><td class="amt num">−Rs 100</td></tr><tr class=""><td class="t-label">Left in drawer</td><td class="amt num">Rs 5,000</td></tr><tr class=""><td class="t-label">Removed</td><td class="amt num">Rs 43,900</td></tr></table></section><section class="sec zsec"><h2>Owed</h2><table class="totals"><tr class=""><td class="t-label">Invoices with a balance due</td><td class="amt num">1 · Rs 4,000</td></tr></table></section><section class="sec"><h2>Close note</h2><div class="note"><p>Short Rs 100: change error at 14:00.</p></div></section></div></div></div>
+</body>
+</html>
+"
+`;
+
+exports[`sales document snapshots > z-report-pk-a4 1`] = `
+"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src 'none'; script-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Z-report Main register #41 – Hafeez Mobile Lab</title>
+<style>
+@page{size:A4;margin:0}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff;color:#000}
+body{font-family:"Helvetica Neue", Helvetica, Arial, "Liberation Sans", "DejaVu Sans", sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;-webkit-font-smoothing:antialiased}
+p{margin:0}
+table{border-collapse:collapse;width:100%}
+.barcode svg{display:block;width:100%;height:100%}
+.num{font-variant-numeric:tabular-nums}
+
+
+.content{position:relative;z-index:1}
+.watermark{position:fixed;top:40%;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.12em;color:rgba(0,0,0,.12);transform:rotate(-24deg);pointer-events:none;z-index:0}
+.copy{display:inline-block;font-weight:800;letter-spacing:.2em;border:1pt solid #000;padding:0 2mm;margin:.6mm 0}
+.doc-no{font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.small{font-size:7.4pt;color:#333}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:2.5mm;row-gap:.4mm}
+.kv dd{font-weight:600;overflow-wrap:break-word;min-width:0}
+.amt{text-align:right;white-space:nowrap}
+.code{width:7mm;text-align:center;font-weight:700}
+.totals td{padding:.35mm 0;vertical-align:top}
+.t-label{padding-right:3mm!important}
+.t-total td{font-weight:800;border-top:1pt solid #000;padding-top:.8mm!important}
+.t-incl td{font-size:7.8pt;color:#333}
+.t-due td{font-weight:800}
+.t-sub td{padding-top:1.2mm!important}
+.keep{break-inside:avoid}
+.void-note{font-weight:700;margin-top:1mm}
+.for{margin-top:1mm;font-weight:600}
+.bt-name{font-weight:700}
+.addr{white-space:pre-line}
+.deposit-note{margin-top:1.5mm;font-style:italic}
+.policy,.note{margin-top:1.2mm;font-size:7.6pt}
+.policy p,.note p{margin-bottom:.6mm}
+.qr svg{display:block;width:100%;height:100%}
+.qr-cap{font-size:6.8pt;font-weight:700;text-align:center}
+
+body{font-size:9pt;line-height:1.3}
+.sheet{padding:11mm 13mm 10mm;position:relative}
+@media screen{html{background:#e6e8ec}.sheet{background:#fff;margin:24px auto;box-shadow:0 1px 4px rgba(0,0,0,.18)}.paper-a4 .sheet{width:210mm;min-height:297mm}.paper-letter .sheet{width:215.9mm;min-height:279.4mm}}
+.hdr{display:flex;justify-content:space-between;align-items:flex-start;gap:10mm;padding-bottom:3.5mm;border-bottom:1.6pt solid #000}
+.shop{min-width:0;flex:1}
+.logo{display:block;max-height:16mm;max-width:45mm;margin-bottom:2.5mm}
+.shop-name{font-size:16pt;font-weight:700;line-height:1.15;margin-bottom:1.5mm;overflow-wrap:anywhere}
+.shop-lines{color:#333;overflow-wrap:anywhere}
+.taxid{margin-top:1.2mm;font-size:8.5pt;font-weight:600}
+.doc{width:72mm;flex:none;text-align:right}
+.doc-title{font-size:10pt;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.doc-no{font-size:19pt;margin:.6mm 0 1.2mm}
+.watermark{font-size:120pt}
+h2{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#222;margin-bottom:1.2mm}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm;margin-top:4mm}
+.cards.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cards.one{grid-template-columns:minmax(0,1fr)}
+.card{border:.75pt solid #000;border-radius:1.5mm;padding:2mm 3mm;min-width:0;overflow-wrap:anywhere}
+.lines{margin-top:5mm;table-layout:fixed}
+.lines thead{display:table-header-group}
+.lines th{font-size:7.3pt;font-weight:700;text-transform:uppercase;letter-spacing:.05em;text-align:left;border-bottom:1pt solid #000;padding:1mm 1.5mm 1mm 0}
+.lines td{padding:1.1mm 1.5mm 1.1mm 0;border-bottom:.5pt solid #bbb;vertical-align:top}
+.lines tr{break-inside:avoid}
+.lines .desc{overflow-wrap:anywhere}
+.lines .qty{width:11mm;text-align:right}
+.lines .unit{width:23mm;text-align:right;white-space:nowrap}
+.lines .disc{width:20mm;text-align:right;white-space:nowrap}
+.lines .rate{width:16mm;text-align:right}
+.lines .amt{width:25mm}
+.lines th.qty,.lines th.unit,.lines th.disc,.lines th.rate,.lines th.amt{text-align:right}
+.below{display:grid;grid-template-columns:minmax(0,1fr) 78mm;gap:8mm;margin-top:4mm;align-items:start}
+.below.solo{grid-template-columns:minmax(0,1fr) 90mm}
+.below.solo .totals{grid-column:2}
+.tax-sec{margin-top:0}
+.taxsum th{font-size:7.3pt;font-weight:700;text-transform:uppercase;text-align:left;border-bottom:1pt solid #000;padding:.6mm 1mm .6mm 0}
+.taxsum td{padding:.6mm 1mm .6mm 0;border-bottom:.5pt solid #ccc}
+.taxsum th.amt{text-align:right}
+.totals .t-total td{font-size:11pt}
+.zblocks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm 8mm;margin-top:4mm}
+.zsec{margin-top:0;break-inside:avoid}
+.signoff{grid-column:1/-1;display:flex;justify-content:space-between;margin-top:10mm;font-weight:600}
+.footer{margin-top:5mm;padding-top:2mm;border-top:.5pt solid #999;font-size:8pt;color:#222;display:flex;gap:6mm;justify-content:space-between;align-items:flex-end;break-inside:avoid}
+.foot-main{flex:1;min-width:0}
+.foot-text{margin-top:1mm;text-align:center}
+.foot-qr{flex:none}
+
+</style>
+</head>
+<body class="paper-a4">
+<div class="sheet"><div class="content"><header class="hdr"><div class="shop"><div class="shop-name">Hafeez Mobile Lab</div><div class="shop-lines">Shop 14, Hafeez Centre<br>Gulberg III, Lahore<br>0300 1234567</div><div class="taxid">NTN 1234567-8 · STRN 32-77-8761-234-56</div></div><div class="doc"><div class="doc-title">Z-report</div><div class="doc-no">Main register · #41</div></div></header><div class="zblocks"><section class="sec zsec"><h2>Session</h2><table class="totals"><tr class=""><td class="t-label">Register</td><td class="amt num">Main register</td></tr><tr class=""><td class="t-label">Session</td><td class="amt num">#41</td></tr><tr class=""><td class="t-label">Opened</td><td class="amt num">Bilal · 23/12/2026, 9:02 am</td></tr><tr class=""><td class="t-label">Closed</td><td class="amt num">Ayesha · 23/12/2026, 6:04 pm</td></tr><tr class=""><td class="t-label">Duration</td><td class="amt num">9 h 2 min</td></tr></table></section><section class="sec zsec"><h2>Sales</h2><table class="totals"><tr class=""><td class="t-label">Invoices issued</td><td class="amt num">12 · Rs 124,000</td></tr><tr class=""><td class="t-label">Voids</td><td class="amt num">1 · Rs 2,500</td></tr><tr class=""><td class="t-label">Refunds</td><td class="amt num">1 · Rs 3,000</td></tr><tr class="t-total"><td class="t-label">Net sales</td><td class="amt num">Rs 118,500</td></tr><tr class=""><td class="t-label">Discounts given</td><td class="amt num">Rs 3,500</td></tr><tr class=""><td class="t-label">Deposits taken</td><td class="amt num">Rs 5,000</td></tr><tr class=""><td class="t-label">Deposits returned</td><td class="amt num">Rs 0</td></tr><tr class=""><td class="t-label">GST 18% · net Rs 60,000</td><td class="amt num">Rs 10,800</td></tr><tr class=""><td class="t-label">Punjab sales tax 16% · net Rs 30,000</td><td class="amt num">Rs 4,800</td></tr></table></section><section class="sec zsec"><h2>Tenders</h2><table class="totals"><tr class=""><td class="t-label">Cash · taken Rs 50,000 · refunded Rs 3,000 · voided Rs 2,500</td><td class="amt num">Rs 44,500</td></tr><tr class=""><td class="t-label">JazzCash · taken Rs 74,000 · refunded Rs 0</td><td class="amt num">Rs 74,000</td></tr></table></section><section class="sec zsec"><h2>Cash drawer</h2><table class="totals"><tr class=""><td class="t-label">Opening float</td><td class="amt num">Rs 5,000</td></tr><tr class="t-incl"><td class="t-label">Opening variance vs last close</td><td class="amt num">−Rs 100</td></tr><tr class=""><td class="t-label">Cash sales</td><td class="amt num">Rs 45,000</td></tr><tr class=""><td class="t-label">Cash deposits</td><td class="amt num">Rs 5,000</td></tr><tr class=""><td class="t-label">Cash refunds</td><td class="amt num">−Rs 3,000</td></tr><tr class=""><td class="t-label">Cash given back (voids)</td><td class="amt num">−Rs 2,500</td></tr><tr class=""><td class="t-label">Cash rounding</td><td class="amt num">Rs 0</td></tr><tr class=""><td class="t-label">Pay out · Shop expense · 23/12/2026, 2:20 pm</td><td class="amt num">−Rs 500</td></tr><tr class="t-total"><td class="t-label">Expected</td><td class="amt num">Rs 49,000</td></tr><tr class=""><td class="t-label">Counted</td><td class="amt num">Rs 48,900</td></tr><tr class="t-due"><td class="t-label">Over / short</td><td class="amt num">−Rs 100</td></tr><tr class=""><td class="t-label">Left in drawer</td><td class="amt num">Rs 5,000</td></tr><tr class=""><td class="t-label">Removed</td><td class="amt num">Rs 43,900</td></tr></table></section><section class="sec zsec"><h2>Owed</h2><table class="totals"><tr class=""><td class="t-label">Invoices with a balance due</td><td class="amt num">1 · Rs 4,000</td></tr></table></section><section class="sec"><h2>Close note</h2><div class="note"><p>Short Rs 100: change error at 14:00.</p></div></section><div class="signoff"><span>Counted by ____________________</span><span>Checked by ____________________</span></div></div></div></div>
+</body>
+</html>
+"
+`;

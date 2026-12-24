@@ -1,3 +1,4 @@
+import { eraseCustomerSales, type EraseCustomerSalesCounts } from './sales';
 import type { RawSqlTx } from './tickets';
 
 /** Display name stored on an erased customer (same as contracts ERASED_CUSTOMER_NAME). */
@@ -26,6 +27,11 @@ export interface EraseCustomerCounts {
   auditRowsRedacted: number;
   /** Ticket, issue, note and timeline rows whose free text had an identifier replaced by "[erased]" (A11-b). */
   textRowsRedacted: number;
+  /**
+   * Sprint 5 (R4): invoices, payments and credit notes unlinked from the customer (present only when any was). Their
+   * bill-to snapshot (name, address, email, buyer tax ID) is kept: financial records required by tax law.
+   */
+  sales?: EraseCustomerSalesCounts;
 }
 
 const CODES: readonly EraseCustomerErrorCode[] = ['CUSTOMER_HAS_OPEN_TICKETS', 'CUSTOMER_ERASED', 'CUSTOMER_NOT_FOUND'];
@@ -55,7 +61,11 @@ export async function eraseCustomer(tx: RawSqlTx, customerId: string): Promise<E
   if ((open?.n ?? 0) > 0) throw new EraseCustomerError('CUSTOMER_HAS_OPEN_TICKETS', open!.n);
   try {
     const [row] = await tx.$queryRaw<{ counts: EraseCustomerCounts }[]>`SELECT app_erase_customer(${customerId}) AS counts`;
-    return row!.counts;
+    const counts = row!.counts;
+    // After app_erase_customer, which holds the customer row lock (level 3).
+    const sales = await eraseCustomerSales(tx, customerId);
+    if (sales.invoices + sales.payments + sales.creditNotes > 0) counts.sales = sales;
+    return counts;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const code = CODES.find((c) => message.includes(c));

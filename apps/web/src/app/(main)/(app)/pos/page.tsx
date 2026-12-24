@@ -1,8 +1,6 @@
-import type { Metadata } from 'next';
-import { ComingSoon } from '@/components/ComingSoon';
+import { permanentRedirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'POS' };
-
+/** Sprint 5: the POS lives under Sales (spec sprint5 §1.1); `/pos` bookmarks keep working. */
 export default function PosPage() {
-  return <ComingSoon href="/pos" />;
+  permanentRedirect('/sales');
 }

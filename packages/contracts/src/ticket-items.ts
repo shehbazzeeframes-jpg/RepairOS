@@ -31,7 +31,11 @@ export const StockState = TicketLineStockState;
 export type StockState = z.infer<typeof StockState>;
 
 /** LI2.1 reasons for a price override or a discount. OTHER needs a note. */
-export const PriceChangeReason = z.enum(['PRICE_MATCH', 'GOODWILL', 'REPEAT_CUSTOMER', 'BUNDLE', 'MISTAKE', 'OTHER']);
+/**
+ * Sprint 5 (WA3.2, E37): `WARRANTY` is used only on warranty tickets for the zero-price copy of a covered original line
+ * (`POST /api/tickets/:id/items/warranty`); the API refuses it anywhere else.
+ */
+export const PriceChangeReason = z.enum(['PRICE_MATCH', 'GOODWILL', 'REPEAT_CUSTOMER', 'BUNDLE', 'MISTAKE', 'OTHER', 'WARRANTY']);
 export type PriceChangeReason = z.infer<typeof PriceChangeReason>;
 export const PRICE_CHANGE_REASON_LABELS: Record<PriceChangeReason, string> = {
   PRICE_MATCH: 'Price match',
@@ -40,6 +44,7 @@ export const PRICE_CHANGE_REASON_LABELS: Record<PriceChangeReason, string> = {
   BUNDLE: 'Bundle',
   MISTAKE: 'Mistake',
   OTHER: 'Other',
+  WARRANTY: 'Warranty',
 };
 
 /** A reason code + optional text (required for OTHER, ≤ 100). */
@@ -102,7 +107,7 @@ export const TicketItem = z.object({
   netMinor: z.number().int(),
   taxMinor: z.number().int(),
   totalMinor: z.number().int(),
-  /** Services only. */
+  /** Services (snapshot) and custom lines (WA1.2, optional); null on parts (they take the product's at checkout). */
   warrantyDays: z.number().int().nullable(),
   stockState: StockState,
   /** Sprint 4: what the line took out of stock (TP1/TP2). `stock.state` = `stockState`. */
@@ -128,8 +133,14 @@ export function lineBadges(i: Pick<TicketItem, 'kind' | 'chargeMode' | 'listUnit
 // ---------- Lock and quote source ----------
 
 /** LI4 / B12: lines are editable in OPEN, WAITING, READY; read-only when CLOSED. Sprint 5 adds `hasInvoice`. */
-export function canEditLines(t: { statusCategory: StatusCategory; hasInvoice?: boolean }): { ok: true } | { ok: false; code: 'TICKET_CLOSED' } {
-  if (t.statusCategory === 'CLOSED' || t.hasInvoice) return { ok: false, code: 'TICKET_CLOSED' };
+/**
+ * The single line-lock rule. Sprint 5 (§5.4.1, E27): a ticket with an active (non-void) invoice is locked with
+ * `TICKET_INVOICED` ("This ticket is invoiced (INV-00042). Refund or void to change it."), checked before CLOSED, and
+ * stays locked after a full refund or a reopen.
+ */
+export function canEditLines(t: { statusCategory: StatusCategory; hasInvoice?: boolean }): { ok: true } | { ok: false; code: 'TICKET_CLOSED' | 'TICKET_INVOICED' } {
+  if (t.hasInvoice) return { ok: false, code: 'TICKET_INVOICED' };
+  if (t.statusCategory === 'CLOSED') return { ok: false, code: 'TICKET_CLOSED' };
   return { ok: true };
 }
 
@@ -171,11 +182,23 @@ export function linePermissionProblems(
 
 // ---------- Writes ----------
 
+/** Sprint 5 WA1.2: the optional warranty of a custom line, in days (null/omitted = none). */
+export const CustomWarrantyDays = z.number().int().min(0, 'Use 0 or more').max(730, 'Use 730 days or fewer');
+
 /** What a line is made from (service, part or custom), shared by the Quote panel and check-in. */
 export const TicketItemSource = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('SERVICE'), serviceId: IdParam }).strict(),
   z.object({ kind: z.literal('PART'), productId: IdParam }).strict(),
-  z.object({ kind: z.literal('CUSTOM'), description: Description, unitPrice: PriceInput, taxClass: TaxClass.default('SERVICES') }).strict(),
+  z
+    .object({
+      kind: z.literal('CUSTOM'),
+      description: Description,
+      unitPrice: PriceInput,
+      taxClass: TaxClass.default('SERVICES'),
+      /** Sprint 5 WA1.2 / E35: custom lines default to no warranty; the line editor has an optional field (0–730). */
+      warrantyDays: CustomWarrantyDays.nullish(),
+    })
+    .strict(),
 ]);
 export type TicketItemSource = z.input<typeof TicketItemSource>;
 
@@ -216,7 +239,8 @@ export type AddTicketItemInput = z.input<typeof AddTicketItemInput>;
 /**
  * PATCH /api/tickets/:id/items/:itemId · permission `tickets.edit` (+ `pos.discount` per `linePermissionProblems`)
  * → 200 `TicketItemsResponse`. Partial: `quantity`, `description`, `unitPriceMinor` (custom lines only),
- * `priceOverride` (service/part lines; `null` restores the list price), `discount` (`null` removes it). Recomputes
+ * `priceOverride` (service/part lines; `null` restores the list price), `discount` (`null` removes it),
+ * `warrantyDays` (custom lines only, Sprint 5 WA1.2; `null` = no warranty). Recomputes
  * the line; timeline `item_changed` with before/after; audit for override/discount changes. An included part may
  * change quantity; its price stays 0 unless overridden.
  * Errors: as add, plus 404 NOT_FOUND (item).
@@ -229,6 +253,8 @@ export const UpdateTicketItemInput = z
     unitPriceMinor: z.number().int().min(0).optional(),
     priceOverride: PriceOverrideInput.nullable().optional(),
     discount: DiscountInput.nullable().optional(),
+    /** Sprint 5 WA1.2: custom lines only (400 otherwise); null removes the warranty. */
+    warrantyDays: CustomWarrantyDays.nullable().optional(),
     /**
      * Sprint 4 TP2.2: when `quantity` decreases on a consumed line, return the difference to stock (default true:
      * "Return {n} to stock?" Yes). false = "Part was used or damaged" (timeline "not returned"). Ignored otherwise.

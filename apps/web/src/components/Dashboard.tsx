@@ -21,8 +21,11 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import {
+  BanknotesIcon,
   CalendarDaysIcon,
+  ChartBarIcon,
   CheckBadgeIcon,
+  DocumentTextIcon,
   ArrowTrendingDownIcon,
   ExclamationTriangleIcon,
   InboxStackIcon,
@@ -31,6 +34,7 @@ import {
 import {
   TicketDetail,
   ticketPath,
+  type DashboardSales,
   type InventorySummary,
   type TicketListItem,
 } from '@repairos/contracts';
@@ -46,7 +50,8 @@ import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
 import { useDashboard } from '@/lib/sprint2-queries';
 import { useInventorySummary } from '@/lib/inventory-queries';
-import { todayInZone } from '@/lib/timezone';
+import { formatTime, todayInZone } from '@/lib/timezone';
+import { useMoney } from '@/components/quote/QuotePanel';
 
 function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
@@ -66,7 +71,7 @@ function Tile({
   action,
 }: {
   label: string;
-  value: number | undefined;
+  value: number | string | undefined;
   href: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   hint: string;
@@ -86,7 +91,7 @@ function Tile({
       <Text color="secondary">Couldn&apos;t load</Text>
       <Button label="Retry" size="sm" variant="ghost" onClick={onRetry} />
     </HStack>
-  ) : isAlert && (value ?? 0) > 0 ? (
+  ) : isAlert && typeof value === 'number' && value > 0 ? (
     <HStack gap={2} vAlign="center">
       <Text type="display-3" hasTabularNumbers>
         {value}
@@ -207,6 +212,56 @@ function Welcome() {
   );
 }
 
+/** Sprint 5 (spec sprint5 §16): Register, Balance due and (reports.view) Sales today. */
+function SalesTiles({ sales }: { sales: DashboardSales }) {
+  const { shop } = useSession();
+  const can = useCan();
+  const money = useMoney();
+  const open = sales.registers.filter((r) => r.status === 'OPEN');
+  const one = sales.registers.length === 1 ? sales.registers[0] : null;
+  const value = one ? (one.status === 'OPEN' ? 'Open' : 'Closed') : `${open.length} of ${sales.registers.length} open`;
+  const first = open[0];
+  const hint = first?.openedAt
+    ? `${first.name} · since ${formatTime(first.openedAt, shop)}${first.openedByName ? ` · ${first.openedByName}` : ''}${first.isStale ? ' · open since yesterday' : ''}`
+    : 'Open the register to take payments';
+  const noop = { isLoading: false, isError: false, onRetry: () => undefined };
+  return (
+    <>
+      <Tile
+        label="Register"
+        value={value}
+        href="/sales/register"
+        icon={BanknotesIcon}
+        hint={hint}
+        ariaLabel={`Register: ${value}${first?.openedAt ? ` since ${formatTime(first.openedAt, shop)}${first.openedByName ? ` by ${first.openedByName}` : ''}` : ''}`}
+        action={!open.length && can('register.operate') ? <Button label="Open register" size="sm" variant="ghost" href="/sales/register" /> : undefined}
+        {...noop}
+      />
+      {sales.balanceDue.totalMinor > 0 ? (
+        <Tile
+          label="Balance due"
+          value={money(sales.balanceDue.totalMinor)}
+          href="/sales/invoices?status=balance_due"
+          icon={DocumentTextIcon}
+          hint={`${sales.balanceDue.count} invoice${sales.balanceDue.count === 1 ? '' : 's'}`}
+          {...noop}
+        />
+      ) : null}
+      {sales.salesToday && can('reports.view') ? (
+        <Tile
+          label="Sales today"
+          value={money(sales.salesToday.netMinor)}
+          href="/sales/invoices"
+          icon={ChartBarIcon}
+          hint={`${sales.salesToday.count} sale${sales.salesToday.count === 1 ? '' : 's'}${sales.salesToday.refundsMinor ? ` · refunds ${money(sales.salesToday.refundsMinor)}` : ''}`}
+          ariaLabel={`Sales today: ${money(sales.salesToday.netMinor)}, ${sales.salesToday.count} sales`}
+          {...noop}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function Dashboard() {
   const { me, shop } = useSession();
   const can = useCan();
@@ -216,6 +271,7 @@ export function Dashboard() {
   const query = useDashboard(canView);
   const today = todayInZone(shop.timezone);
   const counts = query.data?.counts;
+  const sales = query.data?.sales;
 
   const take = useMutation({
     mutationFn: (t: TicketListItem) =>
@@ -289,7 +345,11 @@ export function Dashboard() {
           value={counts?.ready}
           href="/tickets?view=ready"
           icon={CheckBadgeIcon}
-          hint="Finished, waiting for the customer"
+          hint={
+            sales && (sales.ready.paid || sales.ready.toPay)
+              ? `${sales.ready.paid} paid · ${sales.ready.toPay} to pay`
+              : 'Finished, waiting for the customer'
+          }
           {...tileState}
         />
         <Tile
@@ -310,6 +370,7 @@ export function Dashboard() {
           {...tileState}
         />
         {can('inventory.view') ? <LowStockTile /> : null}
+        {sales && can('pos.sell') ? <SalesTiles sales={sales} /> : null}
       </Grid>
 
       <ToSendCard />

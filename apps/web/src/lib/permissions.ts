@@ -23,6 +23,7 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
     orPermissions: ['inventory.manage'],
   },
   { href: '/settings/inventory', label: 'Inventory', permission: 'settings.view' },
+  { href: '/settings/sales', label: 'Sales & registers', permission: 'settings.view' },
   { href: '/settings/printing', label: 'Receipts & printing', permission: 'settings.view' },
   { href: '/settings/notifications', label: 'Notifications', permission: 'notifications.manage' },
   { href: '/settings/staff', label: 'Staff', permission: 'staff.view' },
@@ -58,5 +59,6 @@ export function hiddenMainNav(permissions: readonly Permission[]): Set<string> {
   const hidden = new Set<string>();
   if (visibleSettingsNav(permissions).length === 0) hidden.add('/settings');
   if (!can(permissions, 'inventory.view') && !can(permissions, 'purchasing.receive')) hidden.add('/inventory');
+  if (!can(permissions, 'pos.sell') && !can(permissions, 'register.operate')) hidden.add('/sales');
   return hidden;
 }

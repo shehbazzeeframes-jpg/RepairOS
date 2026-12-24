@@ -8,6 +8,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
 import { InputGroup, InputGroupText } from '@astryxdesign/core/InputGroup';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
@@ -148,6 +149,18 @@ export function EditLineDialog({
             onChange={(description) => set({ description })}
             status={err(errors.description)}
           />
+          {isCustom ? (
+            <NumberInput
+              label="Warranty days"
+              isOptional
+              isIntegerOnly
+              min={0}
+              max={730}
+              value={draft.warrantyDays ?? undefined}
+              onChange={(v) => set({ warrantyDays: v ?? null })}
+              description={draft.warrantyDays ? 'Printed on the receipt with its end date' : 'No warranty'}
+            />
+          ) : null}
           {!canDiscount && !isCustom ? (
             <Banner
               status="info"
@@ -273,6 +286,7 @@ export function CustomLineDialog({
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [taxClass, setTaxClass] = useState<TaxClass>('SERVICES');
+  const [warrantyDays, setWarrantyDays] = useState<number | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const minor = parseMajorAmount(price, items.currency);
@@ -284,7 +298,13 @@ export function CustomLineDialog({
     mutationFn: () => {
       const body: AddTicketItemInput = {
         itemsVersion: items.itemsVersion,
-        item: { kind: 'CUSTOM', description: description.trim(), unitPrice: { amountMinor: minor!, currency: items.currency }, taxClass },
+        item: {
+          kind: 'CUSTOM',
+          description: description.trim(),
+          unitPrice: { amountMinor: minor!, currency: items.currency },
+          taxClass,
+          ...(warrantyDays ? { warrantyDays } : {}),
+        },
         quantity: 1,
       };
       return apiFetch(apiPath(QUOTE_PATHS.items, { id: ticketId }), TicketItemsResponse, { method: 'POST', json: body });
@@ -332,6 +352,16 @@ export function CustomLineDialog({
               </Text>
             )}
           </VStack>
+          <NumberInput
+            label="Warranty days"
+            isOptional
+            isIntegerOnly
+            min={0}
+            max={730}
+            value={warrantyDays ?? undefined}
+            onChange={(v) => setWarrantyDays(v ?? null)}
+            description={warrantyDays ? 'Printed on the receipt with its end date' : 'No warranty'}
+          />
           <Footer>
             <Button label="Cancel" variant="secondary" onClick={onClose} />
             <Button label="Add line" variant="primary" type="submit" isLoading={add.isPending} />

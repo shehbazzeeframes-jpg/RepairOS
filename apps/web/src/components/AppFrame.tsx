@@ -40,7 +40,9 @@ import {
 } from '@heroicons/react/24/outline';
 import { API_ERROR_MESSAGES, GLOBAL_SEARCH_PATH, GlobalSearchResponse } from '@repairos/contracts';
 import { apiFetch } from '@/lib/api';
+import { useKeyClaimed } from '@/lib/hotkey-claims';
 import { resolveScanAnywhere, ticketIdFromPath } from '@/lib/scan';
+import { lookupDocument } from '@/lib/sales-api';
 import { isScanCaptureActive } from '@/lib/use-scan-capture';
 import { lookupProduct } from '@/components/inventory/scan-lookup';
 import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
@@ -209,8 +211,9 @@ export function AppFrame({ children }: { children: ReactNode }) {
   // menu is open; single-key shortcuts still arrive (at most 60 ms late).
   const canTickets = can(me.permissions, 'tickets.view');
   const canProducts = can(me.permissions, 'inventory.view');
+  const canInvoices = can(me.permissions, 'pos.sell');
   useBarcodeScanner({
-    isEnabled: canTickets || canProducts,
+    isEnabled: canTickets || canProducts || canInvoices,
     onScan: (value) => {
       // Count sheet / receive page capture scans themselves and suspend scan-anywhere (spec sprint4 §10.3).
       if (isScanCaptureActive()) return;
@@ -219,15 +222,20 @@ export function AppFrame({ children }: { children: ReactNode }) {
         {
           search: (q) => apiFetch(`${GLOBAL_SEARCH_PATH}?q=${encodeURIComponent(q)}&limit=5`, GlobalSearchResponse),
           lookup: lookupProduct,
+          document: lookupDocument,
         },
         ticketIdFromPath(pathname),
-        { tickets: canTickets, products: canProducts },
+        { tickets: canTickets, products: canProducts, invoices: canInvoices },
       )
         .then((r) => {
           if (r.kind === 'open') {
             router.push(`/tickets/${encodeURIComponent(r.ticketId)}`);
             showToast({ body: `Opened ${r.label} (scanned)` });
           } else if (r.kind === 'already-open') showToast({ body: `${r.label} is already open` });
+          else if (r.kind === 'document') {
+            router.push(r.document === 'invoice' ? `/sales/invoices/${encodeURIComponent(r.id)}` : `/sales/credit-notes/${encodeURIComponent(r.id)}`);
+            showToast({ body: `Opened ${r.label} (scanned)` });
+          }
           else if (r.kind === 'product') {
             router.push(`/inventory/products/${encodeURIComponent(r.productId)}`);
             showToast({ body: r.isArchived ? `${r.name} is archived` : `Opened ${r.name} (scanned)` });
@@ -255,6 +263,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
         .catch(() => showToast({ body: `Couldn't look up ${value}. Try again.`, type: 'error' }));
     },
   });
+  const nClaimed = useKeyClaimed('n');
   useHotkeys([
     { keys: 'mod+k', allowInInputs: true, onPress: () => setSearchOpen(true) },
     {
@@ -265,7 +274,8 @@ export function AppFrame({ children }: { children: ReactNode }) {
     {
       keys: 'n',
       onPress: () => router.push('/tickets/new'),
-      isDisabled: !canCreate || pathname === '/tickets/new' || searchOpen,
+      // A screen's own N wins (the sale complete screen's New sale, spec sprint5 §0.4).
+      isDisabled: !canCreate || pathname === '/tickets/new' || searchOpen || nClaimed,
     },
   ]);
 

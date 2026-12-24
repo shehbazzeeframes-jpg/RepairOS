@@ -265,7 +265,18 @@ function AuditContent() {
               {
                 key: 'entity',
                 header: 'What',
-                renderCell: (e) => <Text maxLines={1}>{auditEntityText(e)}</Text>,
+                renderCell: (e) => {
+                  // Sprint 5 (spec sprint5 §18): sales entries link to the invoice / credit note / session.
+                  const href =
+                    e.entityType === 'Invoice'
+                      ? `/sales/invoices/${e.entityId}`
+                      : e.entityType === 'Refund'
+                        ? `/sales/credit-notes/${e.entityId}`
+                        : e.entityType === 'RegisterSession'
+                          ? `/sales/register/sessions/${e.entityId}`
+                          : null;
+                  return href ? <Link href={href}>{auditEntityText(e)}</Link> : <Text maxLines={1}>{auditEntityText(e)}</Text>;
+                },
               },
             ]}
           />

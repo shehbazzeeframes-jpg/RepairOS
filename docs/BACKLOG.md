@@ -74,3 +74,12 @@ Costs money and needs outside registration with lead time: Twilio account and pe
 
 ### Hourly scheduler for the low-stock digest (before production)
 *Source: Sprint 4 ruling R2.* Vercel Hobby allows only a daily cron, so staging sends the digest from the 03:17 UTC catch-up. Before production (Vercel Pro) add an hourly cron so the digest arrives at 08:00 shop time.
+
+### Accountant review: deposits and tax point (before paid launch)
+Sprint 5 R5 puts no tax on deposits. Confirm with a UK accountant (HMRC advance-payment tax point) and a PK tax adviser; if needed, issue a tax invoice for deposits.
+
+### Legal review of invoice wording and refund policy text (before paid launch)
+Sprint 5 E14 invoice titles, UK full vs simplified VAT invoices, PK sales tax invoice content, sample refund policy (R6).
+
+### FBR Tier-1 check for Pakistan pilots (before PK beta)
+Ask pilot shops whether FBR POS integration applies to them (R7). If yes, plan FBR integration before the PK beta.

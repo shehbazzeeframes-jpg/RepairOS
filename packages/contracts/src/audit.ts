@@ -155,13 +155,51 @@ export const SPRINT4_AUDIT_ACTIONS = [
  */
 export const SPRINT4_SYSTEM_AUDIT_ACTIONS = ['stock.integrity_mismatch'] as const;
 
-/** Every audit action (Sprint 1, 2, 3, then 4). */
+/**
+ * Sprint 5 audit actions (story §12, group `sales` "Sales & payments"). Payloads hold ids, amounts (minor units), counts
+ * and reason codes only — never free text, card details or personal data (story DoD).
+ * - `shop.sales_settings_updated` (Shop): `{ changed: string[], before/after: numbers and flags only }`.
+ * - `register.*` (Register): `{ name }` is NOT stored (free text); `{ registerId }`.
+ * - `register_session.opened` (RegisterSession): `{ registerId, number, openingFloatMinor, openingVarianceMinor }`;
+ *   `.closed`: `{ expectedCashMinor, countedCashMinor, overShortMinor, countAttempts }`; `.note_added`: `{ noteId }`.
+ * - `cash.paid_in` / `cash.paid_out` (RegisterSession): `{ cashMovementId, amountMinor, reason }`.
+ * - `invoice.issued` (Invoice): `{ number, totalMinor, paidMinor, ticketIds, methods }`; `.issued_unpaid`:
+ *   `{ balanceDueMinor, reason }`; `.discounted`: `{ linesDiscounted, lineDiscountMinor, orderDiscountMinor, reasons }`;
+ *   `.voided`: `{ reason, paymentIds, reversedMinor }`.
+ * - `payment.recorded` / `deposit.recorded` (Payment): `{ invoiceId?, ticketId?, method, amountMinor }`.
+ * - `deposit.refunded` / `refund.issued` (Refund): `{ number, totalMinor, lineCount?, restockedUnits?, methods, reason }`.
+ * - `ticket.collected_unpaid` (Ticket): `{ invoiceId, balanceDueMinor, reason }`.
+ */
+export const SPRINT5_AUDIT_ACTIONS = [
+  'shop.sales_settings_updated',
+  'register.created',
+  'register.updated',
+  'register.archived',
+  'register.restored',
+  'register_session.opened',
+  'register_session.closed',
+  'register_session.note_added',
+  'cash.paid_in',
+  'cash.paid_out',
+  'invoice.issued',
+  'invoice.issued_unpaid',
+  'invoice.discounted',
+  'invoice.voided',
+  'payment.recorded',
+  'deposit.recorded',
+  'deposit.refunded',
+  'refund.issued',
+  'ticket.collected_unpaid',
+] as const;
+
+/** Every audit action (Sprint 1, 2, 3, 4, then 5). */
 export const AUDIT_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
   ...SPRINT2_AUDIT_ACTIONS,
   ...SPRINT3_AUDIT_ACTIONS,
   ...SPRINT4_AUDIT_ACTIONS,
   ...SPRINT4_SYSTEM_AUDIT_ACTIONS,
+  ...SPRINT5_AUDIT_ACTIONS,
 ] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
@@ -188,6 +226,12 @@ export const AuditEntityType = z.enum([
   'Supplier',
   'PurchaseOrder',
   'StockCount',
+  // Sprint 5
+  'Invoice',
+  'Refund',
+  'Payment',
+  'Register',
+  'RegisterSession',
 ]);
 export type AuditEntityType = z.infer<typeof AuditEntityType>;
 
@@ -205,6 +249,8 @@ export const AuditActionGroup = z.enum([
   'notifications',
   // Sprint 4
   'inventory',
+  // Sprint 5
+  'sales',
 ]);
 export type AuditActionGroup = z.infer<typeof AuditActionGroup>;
 
@@ -220,6 +266,7 @@ export const AUDIT_ACTION_GROUP_LABELS: Record<AuditActionGroup, string> = {
   pricing: 'Price list & pricing',
   notifications: 'Notifications',
   inventory: 'Inventory & purchasing',
+  sales: 'Sales & payments',
 };
 
 export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: AuditActionGroup; entityType: AuditEntityType }> = {
@@ -297,7 +344,25 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'purchase_order.cancelled': { label: 'Cancelled purchase order', group: 'inventory', entityType: 'PurchaseOrder' },
   'shop.inventory_settings_updated': { label: 'Changed inventory settings', group: 'inventory', entityType: 'Shop' },
   'shop.tax_mode_notice_dismissed': { label: 'Dismissed the tax-mode notice', group: 'tax', entityType: 'Shop' },
-  'stock.integrity_mismatch': { label: 'Stock check found a mismatch', group: 'inventory', entityType: 'Product' },
+  'stock.integrity_mismatch': { label: 'Stock check found a mismatch', group: 'inventory', entityType: 'Product' },  'shop.sales_settings_updated': { label: 'Changed sales settings', group: 'sales', entityType: 'Shop' },
+  'register.created': { label: 'Added register', group: 'sales', entityType: 'Register' },
+  'register.updated': { label: 'Renamed register', group: 'sales', entityType: 'Register' },
+  'register.archived': { label: 'Archived register', group: 'sales', entityType: 'Register' },
+  'register.restored': { label: 'Restored register', group: 'sales', entityType: 'Register' },
+  'register_session.opened': { label: 'Opened register', group: 'sales', entityType: 'RegisterSession' },
+  'register_session.closed': { label: 'Closed register', group: 'sales', entityType: 'RegisterSession' },
+  'register_session.note_added': { label: 'Added a note to a register session', group: 'sales', entityType: 'RegisterSession' },
+  'cash.paid_in': { label: 'Paid cash in', group: 'sales', entityType: 'RegisterSession' },
+  'cash.paid_out': { label: 'Paid cash out', group: 'sales', entityType: 'RegisterSession' },
+  'invoice.issued': { label: 'Issued invoice', group: 'sales', entityType: 'Invoice' },
+  'invoice.issued_unpaid': { label: 'Issued invoice with a balance due', group: 'sales', entityType: 'Invoice' },
+  'invoice.discounted': { label: 'Gave a discount', group: 'sales', entityType: 'Invoice' },
+  'invoice.voided': { label: 'Voided invoice', group: 'sales', entityType: 'Invoice' },
+  'payment.recorded': { label: 'Recorded payment', group: 'sales', entityType: 'Payment' },
+  'deposit.recorded': { label: 'Took deposit', group: 'sales', entityType: 'Payment' },
+  'deposit.refunded': { label: 'Refunded deposit', group: 'sales', entityType: 'Refund' },
+  'refund.issued': { label: 'Issued refund', group: 'sales', entityType: 'Refund' },
+  'ticket.collected_unpaid': { label: 'Collected with a balance due', group: 'sales', entityType: 'Ticket' },
 };
 
 export function auditActionsInGroup(group: AuditActionGroup): AuditAction[] {

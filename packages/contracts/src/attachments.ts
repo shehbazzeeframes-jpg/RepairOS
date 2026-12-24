@@ -322,7 +322,8 @@ export type SignatureCaptureInput = z.infer<typeof SignatureCaptureInput>;
  * POST /api/tickets/:id/signatures · `multipart/form-data`: `file` (PNG ≤ 200 KB, ≤ 1200×400) + `CaptureSignatureFields`
  * · permission `tickets.edit` (INTAKE after check-in, SG1.5) → 201 `Attachment` (kind SIGNATURE, INTERNAL). One
  * INTAKE signature per ticket (409 SIGNATURE_EXISTS). PICKUP signatures come with Collect
- * (`ChangeTicketStatusInput.pickupSignature`, `tickets.cancel`); QUOTE signatures with
+ * (`ChangeTicketStatusInput.pickupSignature`, `tickets.cancel`) or with checkout's Mark as collected
+ * (`CheckoutInput.collect.pickupSignature`); QUOTE signatures with
  * `RecordQuoteDecisionInput.signature`. Timeline `signature_captured`. Never deletable except by customer erase.
  * Errors: 400 VALIDATION_FAILED (blank: coverage < 2%; oversized), 403, 404 (ticket, terms version),
  * 409 SIGNATURE_EXISTS, 413, 415 UNSUPPORTED_FILE_TYPE.

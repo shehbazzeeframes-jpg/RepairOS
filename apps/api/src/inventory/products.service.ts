@@ -72,6 +72,7 @@ const PRODUCT_AUDIT_FIELDS = [
   'reorderPoint',
   'reorderQty',
   'preferredSupplierId',
+  'warrantyDays',
 ] as const;
 
 
@@ -349,6 +350,8 @@ export class ProductsService {
             preferredSupplierId: input.preferredSupplierId ?? null,
             supplierSku: input.supplierSku ?? null,
             notes: input.notes ?? null,
+            // Sprint 5 WA1.1 / E35: null = the shop default for parts and accessories.
+            warrantyDays: input.warrantyDays ?? null,
             // Sprint 3 columns mirror model row 0 until Sprint 6 drops them (the Sprint 3 ranking reads them).
             deviceType: first?.deviceType ?? null,
             brand: first?.brand ?? null,
@@ -382,6 +385,7 @@ export class ProductsService {
             taxClass: p.taxClass,
             barcode: p.barcode,
             trackStock: p.trackStock,
+            warrantyDays: p.warrantyDays,
             openingStock: input.openingStock ?? 0,
             ...(movementId ? { movementId } : {}),
           },
@@ -442,6 +446,7 @@ export class ProductsService {
           preferredSupplierId: input.preferredSupplierId === undefined ? p.preferredSupplierId : input.preferredSupplierId,
           supplierSku: input.supplierSku === undefined ? p.supplierSku : input.supplierSku,
           notes: input.notes === undefined ? p.notes : input.notes,
+          warrantyDays: input.warrantyDays === undefined ? p.warrantyDays : input.warrantyDays,
         };
         const updated = await tx.product.updateMany({
           where: { id, version: input.version },

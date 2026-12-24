@@ -20,7 +20,7 @@ import { TextArea } from '@astryxdesign/core/TextArea';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
 import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
-import { EyeIcon, LockClosedIcon, WrenchScrewdriverIcon } from '@heroicons/react/20/solid';
+import { BanknotesIcon, EyeIcon, LockClosedIcon, WrenchScrewdriverIcon } from '@heroicons/react/20/solid';
 import {
   CreateTicketNoteInput,
   NOTE_VISIBILITY_LABELS,
@@ -176,6 +176,12 @@ function EventRow({ item }: { item: TicketTimelineItem }) {
             <StatusBadge {...status.data.from} />
             <Text aria-label="to">→</Text>
             <StatusBadge {...status.data.to} />
+          </HStack>
+        ) : item.type === 'payment_recorded' ? (
+          // Sprint 5 §8.8: payment events carry the BanknotesIcon next to the sentence.
+          <HStack gap={1.5} vAlign="start">
+            <Icon icon={BanknotesIcon} size="sm" color="secondary" />
+            <Text wordBreak="break-word">{timelineSentence(item, shop)}</Text>
           </HStack>
         ) : (
           <Text wordBreak="break-word">{timelineSentence(item, shop)}</Text>

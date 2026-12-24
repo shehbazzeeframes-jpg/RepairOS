@@ -388,6 +388,83 @@ Data migration: every Sprint 3 product becomes `trackStock = false` (no levels, 
 compatible device is copied to `product_compatible_models` position 0 (the old columns stay, read-only, until Sprint 6);
 each shop gets its `shop_inventory_settings` row; one primary location per shop is enforced (`locations_one_primary_key`).
 
+### Sprint 5: POS & money (lock order, money records)
+
+Migration `20261226090000_sprint5_pos_money`; helpers in `src/sales.ts` (exported from `@repairos/db`) and
+`apps/api/src/repair/locks.ts`. Eleven tenant tables: `shop_sales_settings`, `registers`, `register_sessions`,
+`register_session_notes`, `cash_movements`, `invoices`, `invoice_lines`, `payments`, `refunds` (credit notes and
+deposit refunds), `refund_lines`, `sales_idempotency_keys`. All have `shopId`, RLS (`<table>_tenant`), `@@unique([shopId,
+id])` and composite FKs only (no Prisma relations). A money row's `(shopId, sessionId, registerId)` references
+`register_sessions (shopId, id, registerId)`, so its register is always its session's register.
+
+**Lock order additions** (a path may skip levels, never go back up):
+
+| # | Rows | Mode | Taken by |
+|---|---|---|---|
+| 0c | `sales_idempotency_keys` | `claimSalesIdempotencyKey` (insert, unique index), FIRST statement | every money write (R1) |
+| 1c | `registers` | `FOR UPDATE` (`lockRegisters`) | register edit/archive, session open (number = max + 1) |
+| 1d | `register_sessions` | `FOR SHARE` when money is recorded in it; `FOR UPDATE` on close, count attempt, note (`lockRegisterSession`) | checkout, deposit, payment, refund, void, cash movement / close |
+| 2 | `ticket_statuses` | as Sprint 2 | collect on checkout, void with un-collect |
+| 3 | `customers` | `FOR KEY SHARE` (`lockCustomersKeyShare`) for money rows; `FOR UPDATE` (`lockCustomers`) only when the path refreshes the customer's counters (checkout that collects, void that may un-collect, ticket status/cancel paths); erase keeps `FOR UPDATE` | every money row with a customer: checkout, deposit, invoice payment, deposit refund, refund, void |
+| 4 / 4b | tickets, ticket items | as Sprint 3 | checkout of tickets, void, warranty lines |
+| 4b-1 | `invoices` | `FOR NO KEY UPDATE`, sorted (`lockInvoices`) | take payment, refund, void |
+| 4b-2 | `invoice_lines`, `payments`, `refunds`, `refund_lines`, `cash_movements`, notes | insert only | — |
+| 4f / 4g | products, stock levels | `applyStockMovements` (SALE / SALE_RETURN) | retail lines, restock |
+| 6c | `shop_sales_settings` | `UPDATE … RETURNING` (`nextInvoiceNumber`, `nextCreditNoteNumber`), LAST | checkout, credit note; settings edits (`lockSalesSettings`) |
+
+Why customers KEY SHARE: an invoice/payment insert takes KEY SHARE on the customer through its FK *after* the tickets
+(level 4), which would conflict with erase's customer `FOR UPDATE` out of order. Taking it explicitly at level 3 keeps
+one order. Products stay `FOR NO KEY UPDATE`, so an invoice line's FK KEY SHARE on a product never waits for stock.
+The checkout writes SALE movements (4f/4g) before it takes the number (6c) and inserts the invoice: the
+`stock_movements` → `invoices` / `refunds` FKs are `DEFERRABLE INITIALLY DEFERRED` (pre-generated ids, checked at
+commit). Paths: checkout = key → session (share) → statuses → customer → tickets → items → products → levels →
+number → invoice/lines/payments → `recomputeInvoiceBalance` → `recomputeTicketPayment`; refund/void = key → session
+(share) → statuses → customer → tickets → items → invoice → products → levels → credit-note number.
+
+**Idempotency storage (R1, review fix):** a completed key stores its `resultId` and only the response's actor-neutral
+facts (`changeMinor`, `emailQueued`, `exceedsExpectedCash`, payment ids, …) in `responseJson.body`, never the rendered
+response. A replay re-renders the response for the CURRENT actor from `resultId` (`runIdempotent(…, replay)` in
+`apps/api/src/registers/idempotency.ts`), so an owner's costs / margins or expected cash are never replayed to someone
+else. A different body under the same key is still `422 IDEMPOTENCY_KEY_REUSED`.
+
+**Returns (SA1.6):** `SALE_RETURN` takes a caller-supplied `unitCostMinor` (the sale line's cost; refund and void pass
+it) and never changes the average. A refund decides restockability from the stock the line took (its SALE movements,
+or the ticket item's net TICKET_USE for a ticket part) minus earlier returns, not from today's `trackStock`, and passes
+`allowUntracked: true`.
+
+**Money records are immutable** (CLAUDE.md rule 4); the app role's grants and the triggers (which bind the owner too):
+
+| Table | App role | Trigger |
+|---|---|---|
+| `invoice_lines`, `refund_lines`, `cash_movements`, `register_session_notes` | SELECT, INSERT | `app_sales_append_only`: any UPDATE refused |
+| `payments`, `refunds` | SELECT, INSERT | `app_sales_unlink_only`: only `customerId → NULL` inside erase |
+| `invoices` | SELECT, INSERT, UPDATE of `paidMinor`, `creditedMinor`, `refundedMinor`, `balanceDueMinor`, `status`, `voidedAt`, `voidedByUserId`, `voidReason`, `voidNote` | `app_invoices_guard` (BEFORE INSERT OR UPDATE): other columns immutable, void columns set once, `customerId` only unlinked by erase, and the cached columns ALWAYS recomputed by `app_invoice_compute` (so a wrong value cannot be written) |
+| `register_sessions` | SELECT, INSERT, UPDATE of the close columns, `countAttempts`, `zReport`, `version` | `app_register_sessions_guard`: opening columns immutable, count attempts append-only, CLOSED never changes, and (migration `20261228093000_sprint5_review_fixes`) a close's `expectedCashMinor` must equal `app_session_expected_cash` (`REGISTER_EXPECTED_CASH_MISMATCH`); `register_sessions_closed_check` requires every close column at OPEN → CLOSED |
+| `registers`, `shop_sales_settings`, `sales_idempotency_keys` | SELECT, INSERT, UPDATE (no DELETE) | settings: invoice/credit-note counters can only go up (`INVOICE_NUMBER_TOO_LOW`) |
+
+Erase (R4): `eraseCustomer` calls `app_erase_customer_sales` (DEFINER) after `app_erase_customer`; it sets the
+transaction-local GUC `app.erasing_customer` and nulls `customerId` on the shop's invoices, payments and credit notes.
+The bill-to snapshot (`billToName`, `billToAddress`, `billToEmail`, `buyerTaxId`) is kept (tax records).
+
+Functions: `app_invoice_compute(shop, invoice, total, depositsApplied, voided)` (invoker; mirror of contracts
+`invoiceBalance`, `apps/api/test/sales-foundation.test.ts` keeps them equal), `app_recompute_ticket_payment(ticketIds)`
+(invoker; tickets' `invoiceId`, `depositMinor`, `balanceDueMinor`, `paymentState`, no version bump),
+`app_ensure_sales_defaults(shopId)` (invoker; settings row with market payment methods and variance threshold, "Main
+register" at the primary location; shop creation + migration backfill), `app_erase_customer_sales(customerId)`
+(DEFINER, scoped), and `app_purge_ticket_idempotency_keys` now also purges sales keys older than 7 days.
+
+TypeScript (`src/sales.ts`): `ensureSalesDefaults`, `nextInvoiceNumber` / `nextCreditNoteNumber` (gapless,
+`{ number, prefix }`), `nextRegisterSessionNumber`, `recomputeInvoiceBalance` (no-op UPDATE; returns the cached columns),
+`recomputeTicketPayment`, `eraseCustomerSales`, `salesRequestHash` (canonical JSON → sha256), `claimSalesIdempotencyKey`
+(`claimed` / `replay` / `mismatch`), `completeSalesIdempotencyKey`, `sessionExpectedCash` (calls `app_session_expected_cash`, the SQL
+mirror of contracts `expectedCash`). `applyStockMovements` moves gain `invoiceId`, `invoiceLineId`, `refundId` (required for SALE /
+SALE_RETURN by `stock_movements_sale_check`).
+
+Seed (`src/seed-sales.ts`): every demo shop gets a closed session #1 with a Z-report (cash sale with change, split
+tender card + other method, a balance due, a full refund with CN-00001 and restock, a bank pay-out, a small shortage
+with a note) and an open session #2 with a deposit on an open ticket. Re-running deletes the shop's sales rows (the
+owner may; the app role never can) and recreates the settings row, so numbers restart at 1.
+
 ### Rules built into the schema
 
 - **Same-shop references.** Child rows reference parents through composite FKs `(shopId, parentId)` →

@@ -201,7 +201,9 @@ test('QL-05 PK GST 18% + services 16% exclusive, whole rupees (incl. a 7% discou
 test('QL-06 pricing locked after Collected (409 TICKET_CLOSED), unlocked on reopen', async ({ page }) => {
   const s = await freshShop('US', 'QL6');
   const t = await checkIn(s.owner.ctx);
-  const r = await addCustom(s.owner.ctx, t.id, 'Fix', 5000, 'USD');
+  // Sprint 5: a priced ticket can't be collected before checkout (collect guard, BALANCE_DUE) and invoiced lines stay
+  // locked after reopen (E27, covered by 42 LOCK-01). A no-charge line keeps this test about the CLOSED lock.
+  const r = await addCustom(s.owner.ctx, t.id, 'Fix', 0, 'USD');
   expect((await setStatus(s.owner.ctx, t.id, s.statuses['Ready for pickup'].id)).status).toBe(200);
   // Ready still editable.
   expect((await patchLine(s.owner.ctx, t.id, r.items[0].id, { quantity: 2 })).status).toBe(200);

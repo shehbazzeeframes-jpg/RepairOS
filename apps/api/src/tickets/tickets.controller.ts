@@ -86,8 +86,13 @@ export class TicketsController {
   @RequirePermission('tickets.edit')
   @Post(':id/status')
   @HttpCode(200)
-  status(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(ChangeTicketStatusInput) input: ChangeTicketStatusInput): Promise<TicketDetail> {
-    return this.tickets.changeStatus(actor, id, input);
+  status(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @ZodBody(ChangeTicketStatusInput) input: ChangeTicketStatusInput,
+    @Headers('idempotency-key') key: string | undefined,
+  ): Promise<TicketDetail> {
+    return this.tickets.changeStatus(actor, id, input, new Date(), key);
   }
 
   @RequirePermission('tickets.edit')
@@ -100,8 +105,13 @@ export class TicketsController {
   @RequirePermission('tickets.cancel')
   @Post(':id/cancel')
   @HttpCode(200)
-  cancel(@CurrentActor() actor: Actor, @Param('id') id: string, @ZodBody(CancelTicketInput) input: CancelTicketInput): Promise<TicketDetail> {
-    return this.tickets.cancel(actor, id, input);
+  cancel(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @ZodBody(CancelTicketInput) input: CancelTicketInput,
+    @Headers('idempotency-key') key: string | undefined,
+  ): Promise<TicketDetail> {
+    return this.tickets.cancel(actor, id, input, new Date(), key);
   }
 
   @RequirePermission('tickets.cancel')

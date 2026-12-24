@@ -89,8 +89,8 @@ describe('timeline (Sprint 3 kinds)', () => {
   const base = { id: 'e1', createdAt: '2026-12-09T12:00:00.000Z', actor: null };
   it('14 Sprint 3 kinds; payment_recorded stays reserved; messages filter', () => {
     expect(SPRINT3_TIMELINE_EVENT_TYPES).toHaveLength(14);
-    expect(TIMELINE_EVENT_TYPES).toHaveLength(27);
-    expect(new Set(TIMELINE_EVENT_TYPES).size).toBe(27);
+    expect(TIMELINE_EVENT_TYPES).toHaveLength(28);
+    expect(new Set(TIMELINE_EVENT_TYPES).size).toBe(28);
     expect(TIMELINE_FILTER_TYPES.messages).toEqual(['message_sent', 'message_received', 'approval_requested']);
     expect(TIMELINE_FILTER_TYPES.all).toContain('printed');
   });
@@ -103,10 +103,17 @@ describe('timeline (Sprint 3 kinds)', () => {
       { ...base, type: 'item_added', data: { itemId: 'i', kind: 'CUSTOM', description: 'Repair estimate', quantity: 1, total: { amountMinor: 12_000, currency: 'USD' }, parentItemId: null, isCustom: true } },
       { ...base, type: 'message_sent', data: { messageId: 'm', message: null } },
       { ...base, type: 'public_link_revoked', data: { reason: 'staff_reset' } },
-      { ...base, type: 'payment_recorded', data: { anything: 1 } },
+      {
+        ...base,
+        type: 'payment_recorded',
+        data: { action: 'deposit', amountMinor: 5000, currency: 'USD', invoice: null, creditNote: null, paymentIds: ['p'], methods: ['Cash'], balanceDueMinor: null },
+      },
+      { ...base, type: 'invoice_emailed', data: { document: 'invoice', messageId: 'm', numberDisplay: 'INV-00042', toMasked: 'j•••@gmail.com' } },
     ];
     for (const i of items) expect(TicketTimelineItem.safeParse(i).success, i.type).toBe(true);
-    expect(TicketTimelineItem.safeParse({ ...base, type: 'printed', data: { document: 'invoice', format: 'A4', copy: 1, copies: 1 } }).success).toBe(false);
+    // Sprint 5 (PR1.4): printing a ticket invoice is a `printed` event too; unknown documents are still rejected.
+    expect(TicketTimelineItem.safeParse({ ...base, type: 'printed', data: { document: 'invoice', format: 'A4', copy: 1, copies: 1 } }).success).toBe(true);
+    expect(TicketTimelineItem.safeParse({ ...base, type: 'printed', data: { document: 'warranty_card', format: 'A4', copy: 1, copies: 1 } }).success).toBe(false);
   });
 });
 

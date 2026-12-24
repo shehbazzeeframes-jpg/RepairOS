@@ -27,7 +27,23 @@ describe('model classification', () => {
       'Supplier',
     ];
     expect(SPRINT4.every((m) => TENANT_MODELS.includes(m))).toBe(true);
-    expect([...TENANT_MODELS].filter((m) => !SPRINT3A.includes(m) && !SPRINT4.includes(m)).sort()).toEqual([
+    const SPRINT5 = [
+      'CashMovement',
+      'Invoice',
+      'InvoiceLine',
+      'Payment',
+      'Refund',
+      'RefundLine',
+      'Register',
+      'RegisterSession',
+      'RegisterSessionNote',
+      'SalesDocumentPrint',
+      'SalesIdempotencyKey',
+      'ShopSalesSettings',
+    ];
+    expect(SPRINT5.every((m) => TENANT_MODELS.includes(m))).toBe(true);
+    const listed = [...SPRINT3A, ...SPRINT4, ...SPRINT5];
+    expect([...TENANT_MODELS].filter((m) => !listed.includes(m)).sort()).toEqual([
       'AuditLog',
       'BusinessHours',
       'Customer',

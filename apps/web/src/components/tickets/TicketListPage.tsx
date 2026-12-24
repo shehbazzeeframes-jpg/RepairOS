@@ -201,6 +201,9 @@ export function TicketListPage() {
     });
   };
 
+  /** Sprint 5 (§8.7): Ready-for-pickup rows that still owe money (or have no invoice yet) check out on the POS. */
+  const checkOutable = (t: TicketListItem) =>
+    can('pos.sell') && t.status.category === 'READY' && t.payment?.state !== 'PAID' && t.payment?.state !== 'REFUNDED';
   const rowActions = (t: TicketListItem): DropdownMenuOption[] => {
     const items: DropdownMenuOption[] = [];
     if (can('tickets.edit') && !t.assignee && t.status.category !== 'CLOSED') {
@@ -217,6 +220,7 @@ export function TicketListPage() {
         })),
       });
     }
+    if (checkOutable(t)) items.push({ label: 'Check out', description: 'Take payment and hand it back', href: `/sales?ticket=${t.id}` });
     items.push({ label: 'Open ticket', href: `/tickets/${t.id}` });
     return items;
   };
@@ -365,6 +369,23 @@ export function TicketListPage() {
             value={filters.warranty}
             onChange={(warranty) => update({ warranty })}
           />
+          <Selector
+            label="Payment"
+            isLabelHidden
+            size="sm"
+            placeholder="Payment"
+            value={filters.payment ?? ''}
+            onChange={(v) => update({ payment: (v || null) as TicketFilters['payment'] })}
+            options={[
+              { value: '', label: 'Any payment' },
+              { value: 'none', label: 'Not invoiced' },
+              { value: 'deposit', label: 'Deposit' },
+              { value: 'paid', label: 'Paid' },
+              { value: 'balance_due', label: 'Balance due' },
+              { value: 'refunded', label: 'Refunded' },
+            ]}
+            width={150}
+          />
           {filters.category.length ? (
             <Badge
               label={`Category: ${filters.category.map((c) => STATUS_CATEGORY_LABELS[c]).join(', ')}`}
@@ -425,6 +446,7 @@ export function TicketListPage() {
               'device',
               'issues',
               'status',
+              'payment',
               'assignee',
               'due',
               'priority',

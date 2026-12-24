@@ -124,6 +124,8 @@ export interface LineDraft {
   discount: string;
   reason: PriceChangeReason | '';
   note: string;
+  /** Custom lines only (Sprint 5 WA1.2): warranty days, null = none. */
+  warrantyDays?: number | null;
 }
 
 export function draftFromItem(item: TicketItem, currency: CurrencyCode): LineDraft {
@@ -139,6 +141,7 @@ export function draftFromItem(item: TicketItem, currency: CurrencyCode): LineDra
         : '',
     reason: item.priceOverride?.reason ?? item.discountReason?.reason ?? '',
     note: item.priceOverride?.note ?? item.discountReason?.note ?? '',
+    warrantyDays: item.warrantyDays,
   };
 }
 
@@ -219,6 +222,8 @@ export function planLineUpdate(
   const reason = draft.reason ? { code: draft.reason, note: draft.note.trim() || null } : null;
   const body: Omit<UpdateTicketItemInput, 'itemsVersion'> = {};
   if (description !== item.description) body.description = description;
+  // WA1.2: a custom line's optional warranty (0 = none, like an empty field).
+  if (isCustom && draft.warrantyDays !== undefined && (draft.warrantyDays || null) !== (item.warrantyDays || null)) body.warrantyDays = draft.warrantyDays || null;
   if (priceChanged && unit !== null) {
     if (isCustom) body.unitPriceMinor = unit;
     else if (unit === item.listUnitPriceMinor) body.priceOverride = null;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DashboardSales } from './sales';
 import { TicketCounts, TicketListItem } from './tickets';
 
 /**
@@ -21,6 +22,8 @@ export const DashboardSummary = z.object({
   myQueue: z.array(TicketListItem).max(10),
   myQueueTotal: z.number().int().min(0),
   unassigned: z.array(TicketListItem).max(5),
+  /** Sprint 5 (§10.1, contract ask 14): with `pos.sell`; `salesToday` only with `reports.view`. */
+  sales: DashboardSales.optional(),
 });
 export type DashboardSummary = z.infer<typeof DashboardSummary>;
 

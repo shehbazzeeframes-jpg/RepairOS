@@ -535,6 +535,8 @@ export const CustomerDetail = CustomerListItem.extend({
   consent: ConsentSummary,
   ticketCount: z.number().int().min(0),
   deviceCount: z.number().int().min(0),
+  /** Sprint 5 (§12): Σ balance due of the customer's non-void invoices, for the "Owes $129.00" badge (`pos.sell`). */
+  balanceDueMinor: z.number().int().min(0).optional(),
   version: RecordVersion,
   createdBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
   updatedAt: IsoDateTime,

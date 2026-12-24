@@ -7,6 +7,7 @@ import {
   SPRINT2_ENFORCED_PERMISSIONS,
   SPRINT3_ENFORCED_PERMISSIONS,
   SPRINT4_ENFORCED_PERMISSIONS,
+  SPRINT5_ENFORCED_PERMISSIONS,
   canEditTimeEntry,
   canManageRole,
   hasPermission,
@@ -15,8 +16,8 @@ import {
 } from './index';
 
 describe('permission matrix', () => {
-  it('has the 37 keys from the stories (Sprint 4 R1 added purchasing.receive), no duplicates', () => {
-    expect(PERMISSIONS).toHaveLength(37);
+  it('has the 38 keys from the stories (Sprint 4 R1 added purchasing.receive, Sprint 5 pos.allow_unpaid), no duplicates', () => {
+    expect(PERMISSIONS).toHaveLength(38);
     expect(new Set(PERMISSIONS).size).toBe(PERMISSIONS.length);
   });
 
@@ -134,6 +135,22 @@ describe('Sprint 4 permissions (story §0, R1)', () => {
   it('data.import stays unused (reserved for onboarding import); product CSV uses inventory.manage', () => {
     expect(hasPermission('FRONT_DESK', 'data.import')).toBe(false);
     expect(hasPermission('MANAGER', 'data.import')).toBe(true);
+  });
+});
+
+describe('Sprint 5 permissions (story §0, E25)', () => {
+  const grants = (r: 'OWNER' | 'MANAGER' | 'FRONT_DESK' | 'TECHNICIAN') => SPRINT5_ENFORCED_PERMISSIONS.filter((p) => hasPermission(r, p));
+  it('enforces 6 keys with the grants in the story table; pos.allow_unpaid sits after pos.refund', () => {
+    expect(SPRINT5_ENFORCED_PERMISSIONS).toHaveLength(6);
+    expect(PERMISSIONS.indexOf('pos.allow_unpaid')).toBe(PERMISSIONS.indexOf('pos.refund') + 1);
+    expect(grants('OWNER')).toEqual([...SPRINT5_ENFORCED_PERMISSIONS]);
+    expect(grants('MANAGER')).toEqual([...SPRINT5_ENFORCED_PERMISSIONS]);
+    expect(grants('FRONT_DESK')).toEqual(['pos.sell', 'register.operate']);
+    expect(grants('TECHNICIAN')).toEqual([]);
+  });
+  it('front desk cannot leave money owed, refund or see expected cash; technicians handle no money', () => {
+    for (const p of ['pos.allow_unpaid', 'pos.refund', 'pos.discount', 'reports.view'] as const) expect(hasPermission('FRONT_DESK', p), p).toBe(false);
+    for (const p of SPRINT5_ENFORCED_PERMISSIONS) expect(hasPermission('TECHNICIAN', p), p).toBe(false);
   });
 });
 

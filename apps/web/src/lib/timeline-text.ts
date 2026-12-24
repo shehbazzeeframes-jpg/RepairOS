@@ -3,6 +3,7 @@
  * values (estimate as Money, due as { dueAt, dueHasTime }, checklist results, issue labels); this
  * formats them for people. Unknown shapes fall back to plain text, never a crash.
  */
+import { InvoiceEmailedData, PaymentRecordedData } from '@repairos/contracts';
 import {
   ACCESSORY_LABELS,
   AccessoryCode,
@@ -109,6 +110,7 @@ const ITEM_FIELD_LABELS: Record<string, string> = {
   unitPriceMinor: 'price',
   discountMinor: 'discount',
   totalMinor: 'total',
+  warrantyDays: 'warranty',
 };
 
 function money(m: Money, shop: { locale: string }): string {
@@ -230,6 +232,39 @@ export function timelineSentence(
     case 'public_link_revoked': {
       const it = item as TimelineItemOf<'public_link_revoked'>;
       return it.data.reason === 'customer_erased' ? 'Status link revoked (customer erased)' : `${actor} reset the status link`;
+    }
+    case 'payment_recorded': {
+      // Sprint 5 (§8.8). `methods` are stripped for technicians by the API, so the tender part drops out.
+      // Old (reserved) rows carry no data: say nothing rather than crash.
+      const parsed = PaymentRecordedData.safeParse(item.data);
+      if (!parsed.success) return 'Activity';
+      const d = parsed.data;
+      const amt = money({ amountMinor: d.amountMinor, currency: d.currency }, shop);
+      const how = d.methods.length ? d.methods.join(' + ') : '';
+      const inv = d.invoice?.numberDisplay ?? '';
+      switch (d.action) {
+        case 'deposit':
+          return `${actor} took a deposit · ${amt}${how ? ` ${how.toLowerCase()}` : ''}`;
+        case 'checkout':
+          return `Paid ${amt}${inv ? ` · ${inv}` : ''}${how ? ` (${how})` : ''}`;
+        case 'payment':
+          return `Paid ${amt}${inv ? ` on ${inv}` : ''}${d.balanceDueMinor !== null ? ` · balance ${money({ amountMinor: d.balanceDueMinor, currency: d.currency }, shop)}` : ''}`;
+        case 'refund':
+          return `Refunded ${amt}${d.creditNote ? ` · ${d.creditNote.numberDisplay}` : ''}`;
+        case 'void':
+          return `Sale ${inv} voided${d.collectionUndone ? ' · collection undone' : ''}`;
+        case 'deposit_refund':
+          return `Deposit ${amt} refunded`;
+        case 'collected_unpaid':
+          return `${actor} marked it collected · ${d.balanceDueMinor !== null ? money({ amountMinor: d.balanceDueMinor, currency: d.currency }, shop) : amt} unpaid${inv ? ` on ${inv}` : ''}`;
+      }
+      return 'Payment';
+    }
+    case 'invoice_emailed': {
+      const parsed = InvoiceEmailedData.safeParse(item.data);
+      if (!parsed.success) return 'Activity';
+      const d = parsed.data;
+      return `Receipt ${d.numberDisplay ?? ''} emailed to ${d.toMasked}`.replace('  ', ' ');
     }
     case 'message_sent':
       return `${actor} sent a message`;

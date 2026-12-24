@@ -32,6 +32,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useCan } from '@/components/RequirePermission';
+import { useMoney } from '@/components/quote/QuotePanel';
 import { apiFetch } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
 import { LAST_RECEIPT_FORMAT_KEY, readLocal } from '@/lib/print-local';
@@ -65,6 +66,7 @@ export function PrintMenu({
   onOpenChange: (o: boolean) => void;
 }) {
   const can = useCan();
+  const money = useMoney();
   const showToast = useToast();
   const open = useOpenPrint();
   const settings = usePrintSettings();
@@ -110,7 +112,18 @@ export function PrintMenu({
     },
     { label: 'Device label', description: labelSize, onClick: () => setDialog('label') },
     { type: 'divider' },
-    { label: 'Invoice', description: 'Coming with checkout', isDisabled: true },
+    // Sprint 5 (§8.8): the invoice and deposit receipts open the sales print preview.
+    ...(ticket.payment?.invoice
+      ? [
+          { label: 'Invoice receipt', description: '80 mm', onClick: () => open(`/print/invoices/${ticket.payment!.invoice!.id}?format=THERMAL_80`) },
+          { label: 'Invoice', description: fullPage === 'LETTER' ? 'Letter' : 'A4', onClick: () => open(`/print/invoices/${ticket.payment!.invoice!.id}?format=FULL_PAGE`) },
+        ]
+      : [{ label: 'Invoice', description: ticket.payment ? 'After checkout' : 'Coming with checkout', isDisabled: true }]),
+    ...[...(ticket.payment?.deposits ?? [])].reverse().map((d) => ({
+      label: 'Deposit receipt',
+      description: `${d.businessDate} · ${money(d.amountMinor)}`,
+      onClick: () => open(`/print/payments/${d.paymentId}?format=THERMAL_80`),
+    })),
     { type: 'divider' },
     { label: 'Copy status link', onClick: () => copyLink.mutate() },
   ];

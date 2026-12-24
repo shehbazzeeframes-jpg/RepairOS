@@ -92,7 +92,9 @@ test('EDGE-03 quote sent while Ready is not moved; approval while not in the quo
   await pub.dispose();
   expect((await ok(s.owner.ctx, 'GET', `/api/tickets/${t.id}`)).status.name).toBe('Ready for pickup');
   // Closed ticket: nothing to approve.
-  await setStatus(s.owner.ctx, t.id, s.statuses['Collected'].id);
+  // Sprint 5: a priced ticket can't be collected before checkout (collect guard); cancel closes it instead.
+  const cancelled = await call(s.owner.ctx, 'POST', `/api/tickets/${t.id}/cancel`, { reason: 'CREATED_BY_MISTAKE', returnedConfirmed: true });
+  expect(cancelled.status, JSON.stringify(cancelled.body)).toBeLessThan(300);
   const closedSend = await sendQuote(s.owner.ctx, t.id, { copyOnly: true });
   expect(closedSend.status).toBe(409);
   expect(closedSend.body.code).toBe('TICKET_CLOSED');

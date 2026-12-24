@@ -352,7 +352,7 @@ function ServiceForm({
                     <SegmentedControlItem value="INCLUDED" label={PART_CHARGE_MODE_LABELS.INCLUDED} />
                     <SegmentedControlItem value="SEPARATE" label={PART_CHARGE_MODE_LABELS.SEPARATE} />
                   </SegmentedControl>
-                  <Button
+                  <WriteButton
                     label={`Remove ${p.name}`}
                     isIconOnly
                     variant="ghost"

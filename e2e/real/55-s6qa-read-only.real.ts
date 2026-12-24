@@ -159,7 +159,6 @@ test('RO-04b D14: the N shortcut in read-only shows the one read-only toast and 
 });
 
 test('RO-05 UI: header "Clock in" is a write and should be disabled with the read-only tooltip (F20 allows clock-out only)', async ({ page }) => {
-  test.fail(true, 'BUG-S6-08: ClockControl "Clock in" is a plain Button: enabled in read-only, click answers 402');
   await signInContext(page, s.fd.email);
   await page.goto('/');
   const clockIn = page.getByRole('button', { name: 'Clock in' }).first();
@@ -169,7 +168,6 @@ test('RO-05 UI: header "Clock in" is a write and should be disabled with the rea
 });
 
 test('RO-06 UI: every write entry point is gated in read-only (settings Save on General, Business hours, Receipts & printing, Inventory; customer Edit)', async ({ page }) => {
-  test.fail(true, 'BUG-S6-09: Receipts & printing Save and the customer Edit button stay enabled in read-only; saving answers 402');
   await signInContext(page, s.owner.email);
   const enabled: string[] = [];
   for (const p of ['/settings/general', '/settings/hours', '/settings/printing', '/settings/inventory']) {

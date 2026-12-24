@@ -70,6 +70,29 @@ Notes:
 - Shop-local times on `shop_billing` columns need `("col" at time zone 'UTC') at time zone '<tz>'`, because they are `timestamp without time zone` holding UTC.
 - No test waits on the clock: the fake provider's test actions move billing time.
 
+## Fix status
+
+Fixed on `fix/s6-qa` (from `integration/sprint6` at `b008bbd`). Every `test.fail` marker for these bugs is removed; the specs pass for real.
+
+| Bug | Severity | Fixed | How |
+| --- | --- | --- | --- |
+| BUG-S6-01 | minor | ✓ | Tech-lead ruling: the tiles are **net sales after refunds, excl. tax**. `dashboard-s6/business.ts` sums the Sales summary `netAfterRefundsMinor` (= the report's "Net after refunds" card); `refundsMinor` stays the report's Refunds card. Tile hint reads "Net after refunds · N sales · refunds …"; negative values show with a minus. DSH-01b and REC-* now pin `netMinor = netAfterRefundsMinor`. |
+| BUG-S6-02 | major | ✓ | `billingAccess`: TRIALING with a subscription + `cancelAtPeriodEnd` gets the owner `CANCEL_SCHEDULED` banner (date = period end, falling back to the trial end). `cancelAt` in `GET /api/billing` uses the same fallback. Billing page drives "ends on … / Resume subscription" from `cancelAtPeriodEnd` + `actions.resume`, not the status name (ACTIVE, TRIALING with a subscription, PAST_DUE in grace); status text "Subscribed · cancels on …". |
+| BUG-S6-03 | minor | ✓ | Billing page: the read-only PAYMENT_FAILED branch comes before the PAST_DUE grace branch: "Read-only since … The last payment failed." + Update card. |
+| BUG-S6-04 | minor | ✓ | `billing.service.ts`: `actions.subscribe` is false for COMPLIMENTARY unless it ends within 14 days (COMPLIMENTARY_ENDING) or has ended; the page already respects the flag. (Checkout itself is not refused server-side for these shops; the UI never offers it.) |
+| BUG-S6-05 | minor | ✓ | Tax summary Rate cell: snapshot name + rate ("VAT 20%", "NY combined 8.875%"). The CSV already has a separate "Rate %" column next to "Tax rate". |
+| BUG-S6-06 | cosmetic | ✓ | `ReportTable` (all report tables): row rules stop at the content edge (the table no longer bleeds into the page padding) and the Total row's top rule spans every column. CSS in `globals.css` under `[data-report-table]`, tokens only. |
+| BUG-S6-07 | minor | ✓ | Hub search matches title, definition and `REPORT_SEARCH_KEYWORDS` (contracts: vat, gst, sales tax, z-report, x-report, cogs, margin, dead stock, debtors, …; "z report" = "z-report"). Copy per screens §2: "Find a report", "No report called “…”" + Clear, page description. |
+| BUG-S6-08 | minor | ✓ | Header Clock in and the dashboard Register tile "Open register" are `WriteButton`s (the API allow-list has `clock_out` only; clock-in answers 402). |
+| BUG-S6-09 | minor | ✓ | Receipts & printing Save / Remove logo, customer Edit, New ticket, Change consent, and the customer More menu Archive / Restore (+ device Edit / Archive / New ticket items) are gated. Sweep: other plain write buttons converted to `WriteButton` (settings Save on General / Hours / Inventory / Sales & registers / Tax rate, price list New, template Reset, PO Receive / Edit, product Count / Change cost, supplier Edit, quote Remove, ticket Edit due / Take payment / Take deposit / Take it myself / Mark as, timesheet entries, staff Change role, device Save, imports, dashboard Create orders / Take); menu write items on ticket, invoice (Void), product, product list and PO pages use `gateWriteItem` (disabled + reason). |
+| O3 | — | n/a | Public quote approval in read-only is intended: F20 / story §B6 list "quote approval" among the public pages that keep working. Left as is. |
+
+Not converted on purpose: `PhotoGrid` (also rendered on the public status page, outside the app session) and the scan-anywhere toast's "Create product" (the toast renders outside the session provider); both open forms whose Save is already gated.
+
+Spec changes besides removing the markers: `49` REC-* now also pins `salesToday.netMinor = netAfterRefundsMinor`; `53` RUI-01 / `e2e/tests/sprint6-reports.spec.ts` use the spec copy ("Find a report", "No report called …", "Clear"); `53` RUI-04 finds "This report doesn't exist" by heading (the empty state's live region repeats the text, which made `getByText` a strict-mode violation).
+
+Fix verification (private DBs, API 4986 / web 3986, fake billing): `real/48`, `real/49`–`real/57`: 71 / 71 passed, no `test.fail` left. Full `real/` suite (Sprint 1–6): 352 passed, 1 skipped, 6 failed, all environmental or pre-existing: INV-01, PWD-01, A11Y-public need `NEXT_PUBLIC_DEV_OUTBOX=1` in the web build (pass with it); PERM-02 and BQA-03b failed on a Playwright trace-artifact ENOENT (pass on rerun); FLAG-01 "Still open" depends on the time of day (passes only when "now − 15 h" falls on the previous New York day). Gate `pnpm build && pnpm lint && pnpm typecheck && CI=1 E2E_PORT=3726 pnpm test --env-mode=loose`: green (api 982, web 318, contracts 473, mocked e2e 272); one earlier run hit the known `audit.test.ts` "no PII" flake (the substring `5555` can occur in generated ids).
+
 ## Bugs (ranked)
 
 ### BUG-S6-02: Cancelling during the kept trial shows nothing: no "ends on", no Resume, no banner (major — should fix before release)

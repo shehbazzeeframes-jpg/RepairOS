@@ -199,7 +199,7 @@ export function ChangeRoleDialog({
           <SelectorRole value={role} onChange={setRole} roles={roles} />
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={onClose} />
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label={change.isPending ? 'Saving…' : 'Change role'}

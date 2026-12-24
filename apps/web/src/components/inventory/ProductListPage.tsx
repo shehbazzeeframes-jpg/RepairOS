@@ -56,6 +56,7 @@ import { TaxModeNoticeBanner } from '@/components/TaxModeNoticeBanner';
 import { InventoryFrame } from './InventoryFrame';
 import { ProductDialogs, type ProductDialog } from './ProductDialogs';
 import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 export interface ProductFilters {
   q: string;
@@ -118,6 +119,7 @@ const hasFilters = (f: ProductFilters) => !!(f.q || f.stock || f.categoryId || f
 
 export function ProductListPage() {
   const { shop } = useSession();
+  const w = useCanWrite();
   const can = useCan();
   const router = useRouter();
   const pathname = usePathname();
@@ -199,13 +201,13 @@ export function ProductListPage() {
   const rowMenu = (p: InventoryProductRow): DropdownMenuOption[] => {
     const items: DropdownMenuOption[] = [];
     if (can('inventory.adjust')) {
-      items.push({ label: 'Adjust stock…', onClick: () => setDialog({ kind: 'adjust', product: p }) });
-      items.push({ label: 'Receive stock…', onClick: () => setDialog({ kind: 'receive', product: p }) });
+      items.push(gateWriteItem(w, { label: 'Adjust stock…', onClick: () => setDialog({ kind: 'adjust', product: p }) }));
+      items.push(gateWriteItem(w, { label: 'Receive stock…', onClick: () => setDialog({ kind: 'receive', product: p }) }));
     }
     items.push({ label: 'Print labels…', onClick: () => setDialog({ kind: 'labels', items: [{ product: p, quantity: Math.max(1, p.stock.onHand ?? 1) }] }) });
     if (can('inventory.manage')) {
-      items.push({ label: 'Edit…', onClick: () => setDialog({ kind: 'edit', productId: p.id }) });
-      items.push(p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) });
+      items.push(gateWriteItem(w, { label: 'Edit…', onClick: () => setDialog({ kind: 'edit', productId: p.id }) }));
+      items.push(gateWriteItem(w, p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) }));
     }
     if (can('purchasing.manage') && !p.archivedAt) items.push({ label: 'Create purchase order', onClick: () => router.push(`/inventory/purchase-orders/new?product=${p.id}${p.preferredSupplier ? `&supplier=${p.preferredSupplier.id}` : ''}`) });
     return items;
@@ -377,7 +379,7 @@ export function ProductListPage() {
           startContent={
             <HStack gap={2} wrap="wrap">
               <Button label="Print labels" size="sm" onClick={() => setDialog({ kind: 'labels', items: selected.map((p) => ({ product: p, quantity: Math.max(1, p.stock.onHand ?? 1) })) })} />
-              {can('inventory.adjust') ? <Button label="Count selected" size="sm" href={`/inventory/stock-take?new=1&products=${selected.map((p) => p.id).join(',')}`} /> : null}
+              {can('inventory.adjust') ? <WriteButton label="Count selected" size="sm" href={`/inventory/stock-take?new=1&products=${selected.map((p) => p.id).join(',')}`} /> : null}
               {can('purchasing.manage') ? <WriteButton label="Create purchase orders" size="sm" onClick={() => setDialog({ kind: 'from-low-stock', productIds: selected.map((p) => p.id) })} /> : null}
               {can('inventory.manage') ? <WriteButton label="Archive" size="sm" onClick={() => setDialog({ kind: 'archive', products: selected })} /> : null}
             </HStack>

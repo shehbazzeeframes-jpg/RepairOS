@@ -282,6 +282,19 @@ function PlanSection({ d }: { d: BillingDetails }) {
       <MetadataListItem label="Billing email">{me.user.email}</MetadataListItem>
     </MetadataList>
   );
+  // BUG-S6-02: driven by the API's flags, not the status name: any live subscription set to cancel at period end
+  // (ACTIVE, TRIALING with a subscription, PAST_DUE in grace) gets "ends on" + Resume.
+  const cancelScheduled = d.mode === 'FULL' && d.cancelAtPeriodEnd && (d.hasSubscription || d.actions.resume);
+  const endsOn = cancelScheduled ? (
+    <VStack gap={3}>
+      <Banner status="warning" title={`Your subscription ends on ${date(d.cancelAt ?? d.currentPeriodEnd)}. Everything works until then.`} />
+      <HStack gap={2} wrap="wrap">
+        <Button label="Resume subscription" variant="primary" isLoading={resume.busy} onClick={resume.run} isDisabled={!d.actions.resume} />
+        <ManageBillingButton />
+      </HStack>
+      <InlineError error={resume.error} />
+    </VStack>
+  ) : null;
   let block: ReactNode;
   const s = d.effectiveStatus;
   if (d.provider === 'none') {
@@ -321,22 +334,19 @@ function PlanSection({ d }: { d: BillingDetails }) {
     block = (
       <VStack gap={3}>
         <Text>{`Subscribed · ${d.interval === 'year' ? 'Annual' : 'Monthly'}.${d.nextPayment ? ` Your first payment of ${m(d.nextPayment.amountMinor)} is on ${date(d.nextPayment.date, false)}, when your trial ends.` : ''}`}</Text>
-        <HStack gap={2} wrap="wrap">
-          <ManageBillingButton />
-          {d.actions.switchToAnnual ? <Button label="Switch to annual" variant="ghost" onClick={() => setAnnual(true)} /> : null}
-        </HStack>
+        {endsOn ?? (
+          <HStack gap={2} wrap="wrap">
+            <ManageBillingButton />
+            {d.actions.switchToAnnual ? <Button label="Switch to annual" variant="ghost" onClick={() => setAnnual(true)} /> : null}
+          </HStack>
+        )}
       </VStack>
     );
-  } else if (s === 'ACTIVE' && d.cancelAtPeriodEnd) {
+  } else if (s === 'ACTIVE' && endsOn) {
     block = (
       <VStack gap={3}>
         {live}
-        <Banner status="warning" title={`Your subscription ends on ${date(d.cancelAt)}. Everything works until then.`} />
-        <HStack gap={2} wrap="wrap">
-          <Button label="Resume subscription" variant="primary" isLoading={resume.busy} onClick={resume.run} isDisabled={!d.actions.resume} />
-          <ManageBillingButton />
-        </HStack>
-        <InlineError error={resume.error} />
+        {endsOn}
       </VStack>
     );
   } else if (s === 'ACTIVE') {
@@ -354,6 +364,16 @@ function PlanSection({ d }: { d: BillingDetails }) {
         </HStack>
       </VStack>
     );
+  } else if (s === 'UNPAID' || (d.reason === 'PAYMENT_FAILED' && d.mode === 'READ_ONLY')) {
+    // BUG-S6-03: before the PAST_DUE branch, so a PAST_DUE shop past its grace (read-only) gets this copy.
+    block = (
+      <VStack gap={3}>
+        <Banner status="warning" title={`Read-only since ${date(d.readOnlySince)}. The last payment failed.`} />
+        <HStack>
+          <ManageBillingButton variant="primary" label="Update card" />
+        </HStack>
+      </VStack>
+    );
   } else if (s === 'PAST_DUE') {
     block = (
       <VStack gap={3}>
@@ -364,15 +384,7 @@ function PlanSection({ d }: { d: BillingDetails }) {
         <HStack>
           <ManageBillingButton variant="primary" label="Update card" />
         </HStack>
-      </VStack>
-    );
-  } else if (s === 'UNPAID' || (d.reason === 'PAYMENT_FAILED' && d.mode === 'READ_ONLY')) {
-    block = (
-      <VStack gap={3}>
-        <Banner status="warning" title={`Read-only since ${date(d.readOnlySince)}. The last payment failed.`} />
-        <HStack>
-          <ManageBillingButton variant="primary" label="Update card" />
-        </HStack>
+        {endsOn}
       </VStack>
     );
   } else if (s === 'TRIAL_ENDED') {

@@ -186,6 +186,25 @@ export const REPORT_DEFINITIONS: Record<ReportKey, Record<CountryCode, string>> 
   }),
 ) as Record<ReportKey, Record<CountryCode, string>>;
 
+/**
+ * Extra words the reports hub search matches besides the title and definition (screens §2 "Find": vat, gst, z-report,
+ * cogs, margin, dead stock, debtors), so owners find a report by the word their accountant uses.
+ */
+export const REPORT_SEARCH_KEYWORDS: Record<ReportKey, readonly string[]> = {
+  sales: ['revenue', 'turnover', 'takings', 'gross sales', 'net sales', 'discounts', 'margin', 'profit', 'cogs', 'average sale'],
+  payments: ['tenders', 'card', 'cash', 'bank', 'deposits', 'payment methods', 'reconcile'],
+  tax: ['vat', 'gst', 'sales tax', 'pst', 'provincial', 'vat return', 'output vat', 'tax rate'],
+  items: ['products', 'parts', 'services', 'best sellers', 'cogs', 'margin', 'profit', 'categories'],
+  staff: ['employees', 'salesperson', 'commission', 'discounts', 'voids'],
+  refunds: ['credit notes', 'returns', 'voids', 'refund reasons'],
+  owed: ['debtors', 'receivables', 'accounts receivable', 'unpaid', 'balance due', 'aged debt', 'pay later'],
+  tickets: ['repairs', 'turnaround', 'repair time', 'completed', 'cancelled', 'warranty'],
+  technicians: ['techs', 'repairs', 'warranty returns', 'productivity'],
+  'inventory-value': ['stock value', 'stock valuation', 'dead stock', 'slow movers', 'slow moving', 'cogs', 'cost'],
+  'low-stock': ['reorder', 'purchase', 'suppliers', 'out of stock'],
+  registers: ['z-report', 'x-report', 'z report', 'x report', 'cash drawer', 'till', 'over short', 'variance', 'cash up'],
+};
+
 /** Report titles by key (screen spec name). */
 export const REPORT_LABELS: Record<ReportKey, string> = Object.fromEntries(REPORT_KEYS.map((k) => [k, REPORTS[k].title])) as Record<ReportKey, string>;
 

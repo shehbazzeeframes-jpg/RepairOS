@@ -667,10 +667,24 @@ describe('daily billing job', () => {
     const jobs = app.get(BillingJobsService);
     const o = await ownerWithShop(app, { shopName: 'Bill comp end' });
     await setComplimentary(appDb, { shopId: o.shopId, until: null, note: 'pilot' });
+    // BUG-S6-04: no end date → nothing to subscribe to (G10); ending soon or ended → Subscribe.
+    expect(await details(o.agent)).toMatchObject({ status: 'COMPLIMENTARY', actions: { subscribe: false } });
+    await adminDb.shopBilling.update({
+      where: { shopId: o.shopId },
+      data: { complimentaryUntil: new Date(Date.now() + 60 * 86_400_000) },
+    });
+    expect(await details(o.agent)).toMatchObject({ actions: { subscribe: false } });
+    await adminDb.shopBilling.update({
+      where: { shopId: o.shopId },
+      data: { complimentaryUntil: new Date(Date.now() + 5 * 86_400_000) },
+    });
+    expect(await details(o.agent)).toMatchObject({ actions: { subscribe: true } });
+    await setComplimentary(appDb, { shopId: o.shopId, until: null, note: 'pilot' });
     await test(o.agent, 'end_complimentary');
     expect(await details(o.agent)).toMatchObject({
       mode: 'READ_ONLY',
       reason: 'COMPLIMENTARY_ENDED',
+      actions: { subscribe: true },
     });
     expect((await jobs.runForShop(o.shopId, new Date())).transition).toBe(true);
     expect((await jobs.runForShop(o.shopId, new Date())).transition).toBe(false);

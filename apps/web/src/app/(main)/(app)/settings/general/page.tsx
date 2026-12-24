@@ -3,6 +3,7 @@
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
@@ -355,7 +356,7 @@ function ProfileEditor({ shop }: { shop: ShopProfile }) {
 
         {canManage ? (
           <HStack gap={2}>
-            <Button
+            <WriteButton
               type="submit"
               label={save.isPending ? 'Saving…' : 'Save changes'}
               variant="primary"

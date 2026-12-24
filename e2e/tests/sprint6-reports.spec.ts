@@ -20,13 +20,13 @@ test('hub lists every report in four groups, search narrows it and / focuses sea
   for (const k of REPORT_KEYS) await expect(page.getByRole('link', { name: REPORTS[k].title })).toBeVisible();
   await axe(page);
   await page.keyboard.press('/');
-  await expect(page.getByRole('searchbox', { name: 'Search reports' })).toBeFocused();
+  await expect(page.getByRole('searchbox', { name: 'Find a report' })).toBeFocused();
   await page.keyboard.type('tax');
   await expect(page.getByRole('link', { name: REPORTS.tax.title })).toBeVisible();
   await expect(page.getByRole('link', { name: REPORTS.sales.title })).toHaveCount(0);
-  await page.getByRole('searchbox', { name: 'Search reports' }).fill('zzz');
-  await expect(page.getByRole('heading', { name: 'No reports match “zzz”' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear search' }).click();
+  await page.getByRole('searchbox', { name: 'Find a report' }).fill('zzz');
+  await expect(page.getByRole('heading', { name: 'No report called “zzz”' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear' }).click();
   await expect(page.getByRole('link', { name: REPORTS.sales.title })).toBeVisible();
 });
 

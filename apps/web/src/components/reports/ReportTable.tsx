@@ -12,6 +12,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableHeaderCell, TableRow } from '@astryxdesign/core/Table';
 import { Text } from '@astryxdesign/core/Text';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
+import { VStack } from '@astryxdesign/core/VStack';
 import { ViewColumnsIcon } from '@heroicons/react/24/outline';
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 
@@ -143,51 +144,54 @@ export function ReportTable<R>({
           </DropdownMenu>
         </HStack>
       ) : null}
-      <Table aria-label={caption} density="compact">
-        <caption>
-          <VisuallyHidden>{caption}</VisuallyHidden>
-        </caption>
-        <TableHeader>
-          <TableRow>
-            {shown.map((c) => (
-              <TableHeaderCell key={c.key} scope="col">
-                {c.numeric ? <HStack hAlign="end">{c.header}</HStack> : c.header}
-              </TableHeaderCell>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((r, i) => (
-            <TableRow key={rowKey(r, i)}>
-              {shown.map((c, ci) =>
-                ci === 0 ? (
-                  <TableHeaderCell key={c.key} scope="row">
-                    <Text weight="normal">{c.render(r)}</Text>
-                  </TableHeaderCell>
-                ) : (
-                  <TableCell key={c.key}>{c.numeric ? <Num>{c.render(r)}</Num> : c.render(r)}</TableCell>
-                ),
-              )}
-            </TableRow>
-          ))}
-          {extraRows}
-        </TableBody>
-        {showTotals ? (
-          <TableFooter>
+      {/* data-report-table: row rules stop at the content edge, full-width Total rule (globals.css, BUG-S6-06). */}
+      <VStack data-report-table="">
+        <Table aria-label={caption} density="compact">
+          <caption>
+            <VisuallyHidden>{caption}</VisuallyHidden>
+          </caption>
+          <TableHeader>
             <TableRow>
-              {shown.map((c, ci) =>
-                ci === 0 ? (
-                  <TableHeaderCell key={c.key} scope="row">
-                    <Text weight="semibold">{totalsLabel}</Text>
-                  </TableHeaderCell>
-                ) : (
-                  <TableCell key={c.key}>{c.total === undefined ? null : c.numeric ? <Num strong>{c.total}</Num> : <Text weight="semibold">{c.total}</Text>}</TableCell>
-                ),
-              )}
+              {shown.map((c) => (
+                <TableHeaderCell key={c.key} scope="col">
+                  {c.numeric ? <HStack hAlign="end">{c.header}</HStack> : c.header}
+                </TableHeaderCell>
+              ))}
             </TableRow>
-          </TableFooter>
-        ) : null}
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r, i) => (
+              <TableRow key={rowKey(r, i)}>
+                {shown.map((c, ci) =>
+                  ci === 0 ? (
+                    <TableHeaderCell key={c.key} scope="row">
+                      <Text weight="normal">{c.render(r)}</Text>
+                    </TableHeaderCell>
+                  ) : (
+                    <TableCell key={c.key}>{c.numeric ? <Num>{c.render(r)}</Num> : c.render(r)}</TableCell>
+                  ),
+                )}
+              </TableRow>
+            ))}
+            {extraRows}
+          </TableBody>
+          {showTotals ? (
+            <TableFooter>
+              <TableRow>
+                {shown.map((c, ci) =>
+                  ci === 0 ? (
+                    <TableHeaderCell key={c.key} scope="row">
+                      <Text weight="semibold">{totalsLabel}</Text>
+                    </TableHeaderCell>
+                  ) : (
+                    <TableCell key={c.key}>{c.total === undefined ? null : c.numeric ? <Num strong>{c.total}</Num> : <Text weight="semibold">{c.total}</Text>}</TableCell>
+                  ),
+                )}
+              </TableRow>
+            </TableFooter>
+          ) : null}
+        </Table>
+      </VStack>
     </>
   );
 }

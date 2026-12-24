@@ -164,7 +164,7 @@ for (const country of MARKETS) {
 
     // Dashboard business tiles use the report helpers (DB1.5: "a tile and its report always agree").
     const dash = await ok(o, 'GET', '/api/dashboard');
-    expect(dash.business.salesToday).toMatchObject({ count: sales.totals.invoices, refundsMinor: sales.totals.refundTotalMinor });
+    expect(dash.business.salesToday).toMatchObject({ netMinor: sales.totals.netAfterRefundsMinor, count: sales.totals.invoices, refundsMinor: sales.totals.refundTotalMinor });
     expect(dash.business.moneyOwed).toEqual({ count: owed.totals.count, totalMinor: owed.totals.balanceDueMinor });
   });
 }

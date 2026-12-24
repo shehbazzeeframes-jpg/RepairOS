@@ -3,7 +3,7 @@
 /* Settings → Inventory (spec sprint4 §17): selling below zero, daily low-stock email, SKU prefixes. */
 
 import { Banner } from '@astryxdesign/core/Banner';
-import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -113,7 +113,7 @@ function Editor({ settings }: { settings: InventorySettings }) {
       </Card>
       {isReadOnly ? null : (
         <HStack gap={2}>
-          <Button
+          <WriteButton
             label={save.isPending ? 'Saving…' : 'Save changes'}
             variant="primary"
             isDisabled={!isDirty || !!partError || !!accError}

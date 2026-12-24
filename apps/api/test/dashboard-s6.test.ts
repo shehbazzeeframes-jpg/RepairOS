@@ -175,9 +175,9 @@ describe('business block (reports.view)', () => {
     const p = businessPeriods(shop, new Date());
     const get = async (path: string) => (await A.owner.agent.get(path).expect(200)).body;
     const today = await get(`/api/reports/sales?from=${p.today}&to=${p.today}&preset=today`);
-    expect(d.salesToday).toEqual({ netMinor: today.totals.totalAfterRefundsMinor, count: today.totals.invoices, refundsMinor: today.totals.refundTotalMinor });
+    expect(d.salesToday).toEqual({ netMinor: today.totals.netAfterRefundsMinor, count: today.totals.invoices, refundsMinor: today.totals.refundTotalMinor });
     const week = await get(`/api/reports/sales?from=${p.weekFrom}&to=${p.today}&preset=custom`);
-    expect(d.thisWeek.netMinor).toBe(week.totals.totalAfterRefundsMinor);
+    expect(d.thisWeek.netMinor).toBe(week.totals.netAfterRefundsMinor);
     const owed = await get('/api/reports/owed');
     expect(d.moneyOwed).toEqual({ count: owed.totals.count, totalMinor: owed.totals.balanceDueMinor });
     const low = await get('/api/reports/low-stock');
@@ -195,7 +195,7 @@ describe('business block (reports.view)', () => {
   it('tenant isolation: shop B sees only its own sale; A’s amounts never appear', async () => {
     const b = (await dashboard(B.owner.agent)).business!;
     expect(b.salesToday.count).toBe(1);
-    const [own] = await adminDb.$queryRaw<{ t: bigint }[]>`SELECT sum("totalMinor")::bigint AS t FROM invoices WHERE "shopId" = ${B.owner.shopId}`;
+    const [own] = await adminDb.$queryRaw<{ t: bigint }[]>`SELECT sum("subtotalMinor")::bigint AS t FROM invoices WHERE "shopId" = ${B.owner.shopId}`;
     expect(b.salesToday.netMinor).toBe(Number(own!.t));
     expect(b.moneyOwed.count).toBe(0);
     expect(b.lowStock).toBe(0);

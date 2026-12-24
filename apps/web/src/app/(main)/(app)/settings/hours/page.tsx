@@ -2,6 +2,7 @@
 
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { Divider } from '@astryxdesign/core/Divider';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Switch } from '@astryxdesign/core/Switch';
@@ -174,7 +175,7 @@ function HoursEditor({ week }: { week: BusinessHoursWeek }) {
         </VStack>
         {canManage ? (
           <HStack gap={2}>
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label={save.isPending ? 'Saving…' : 'Save hours'}

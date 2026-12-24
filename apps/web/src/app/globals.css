@@ -30,3 +30,21 @@
   [data-report-root] [data-report-num] { white-space: nowrap; }
   [data-report-chart] svg { max-height: 160px; }
 }
+
+/*
+ * Report tables (BUG-S6-06): row rules stop at the content edge instead of bleeding into the page padding, and the
+ * Total row's top rule spans every column (Astryx drops the last body row's rule on TableCell but not on the
+ * TableHeaderCell row header, so it showed under the first column only).
+ */
+[data-report-table] {
+  --container-padding-inline-start: calc(0 * var(--spacing-1));
+  --container-padding-inline-end: calc(0 * var(--spacing-1));
+}
+[data-report-table] tfoot th,
+[data-report-table] tbody tr:last-child th {
+  border-bottom-width: 0;
+}
+[data-report-table] tfoot th,
+[data-report-table] tfoot td {
+  border-top: var(--border-width) solid var(--color-border);
+}

@@ -60,6 +60,7 @@ import { useSalesRegister } from './SalesFrame';
 import { EmailReceiptDialog, SalesPrintFrame } from './SalesPrint';
 import { TenderPanel } from './TenderPanel';
 import { saleTotalsView } from './PosPage';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 type Status = '' | 'balance_due' | 'paid' | 'refunded' | 'void';
 type Period = 'today' | 'week' | 'all';
@@ -223,6 +224,7 @@ type InvDlg = 'void' | 'pay' | 'refund' | 'email' | null;
 
 export function InvoiceDetailPage({ id }: { id: string }) {
   const { shop } = useSession();
+  const w = useCanWrite();
   const money = useMoney();
   const can = useCan();
   const q = useInvoice(id);
@@ -282,13 +284,13 @@ export function InvoiceDetailPage({ id }: { id: string }) {
               label="More actions"
               alignment="end"
               items={[
-                {
+                gateWriteItem(w, {
                   label: 'Void…',
-                  variant: 'destructive',
+                  variant: 'destructive' as const,
                   isDisabled: !v.allowed,
                   description: v.allowed && minutesLeft ? `Available for ${minutesLeft} more minutes` : voidDisabledText ?? undefined,
                   onClick: () => setDialog('void'),
-                },
+                }),
                 { label: 'Copy invoice number', onClick: () => void navigator.clipboard?.writeText(inv.numberDisplay) },
               ]}
             />

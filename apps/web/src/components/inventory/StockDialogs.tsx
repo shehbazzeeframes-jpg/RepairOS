@@ -322,7 +322,7 @@ export function ReceiveStockDialog({
         {save.isError ? <Banner status="error" title={errorMessage(save.error)} /> : null}
         <DialogFooter>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button
+          <WriteButton
             label={`Receive ${qty ?? ''}`.trim()}
             variant="primary"
             isLoading={save.isPending}

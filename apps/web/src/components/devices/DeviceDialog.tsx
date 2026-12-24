@@ -8,6 +8,7 @@
 
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { Grid } from '@astryxdesign/core/Grid';
@@ -341,7 +342,7 @@ export function DeviceDialog({
               <HStack gap={3} vAlign="center" wrap="wrap">
                 <Text>{LOCK_TYPE_LABELS[device.lockType]} on file</Text>
                 <Button label="Replace" size="sm" onClick={() => setLockMode('replace')} />
-                <Button
+                <WriteButton
                   label="Remove"
                   size="sm"
                   variant="ghost"
@@ -370,7 +371,7 @@ export function DeviceDialog({
           </FormLayout>
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={onClose} />
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label={device ? 'Save device' : 'Add device'}

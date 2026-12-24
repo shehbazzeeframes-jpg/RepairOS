@@ -189,7 +189,7 @@ function LowStockTile({ reportLink = false, business }: { reportLink?: boolean; 
       <Tile
         action={
           can('purchasing.manage') && (v?.value ?? 0) > 0 ? (
-            <Button
+            <WriteButton
               label="Create orders"
               size="sm"
               variant="ghost"
@@ -251,7 +251,7 @@ function SalesTiles({ sales, hasBusiness }: { sales: DashboardSales; hasBusiness
         icon={BanknotesIcon}
         hint={hint}
         ariaLabel={`Register: ${value}${first?.openedAt ? ` since ${formatTime(first.openedAt, shop)}${first.openedByName ? ` by ${first.openedByName}` : ''}` : ''}`}
-        action={!open.length && can('register.operate') ? <Button label="Open register" size="sm" variant="ghost" href="/sales/register" /> : undefined}
+        action={!open.length && can('register.operate') ? <WriteButton label="Open register" size="sm" variant="ghost" href="/sales/register" /> : undefined}
         {...noop}
       />
       {sales.balanceDue.totalMinor > 0 && !hasBusiness ? (
@@ -445,14 +445,14 @@ export function Dashboard() {
                     endCell={
                       can('tickets.edit')
                         ? (t) => (
-                            <Button
+                            <WriteButton
                               label={`Take ${t.numberLabel}`}
                               size="sm"
                               isLoading={take.isPending && take.variables?.id === t.id}
                               onClick={() => take.mutate(t)}
                             >
                               Take
-                            </Button>
+                            </WriteButton>
                           )
                         : undefined
                     }

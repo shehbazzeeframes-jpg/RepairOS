@@ -216,7 +216,7 @@ function Editor({ settings }: { settings: SalesSettings }) {
           {errors.methods ? <Text color="secondary">{errors.methods}</Text> : null}
           {!isReadOnly ? (
             <HStack>
-              <Button
+              <WriteButton
                 label="Add method"
                 variant="ghost"
                 isDisabled={methods.length >= MAX_OTHER_PAYMENT_METHODS}
@@ -290,7 +290,7 @@ function Editor({ settings }: { settings: SalesSettings }) {
 
       {isReadOnly ? null : (
         <HStack gap={2}>
-          <Button label={save.isPending ? 'Saving…' : 'Save changes'} variant="primary" isDisabled={!isDirty || hasErrors} isLoading={save.isPending} onClick={() => save.mutate()} />
+          <WriteButton label={save.isPending ? 'Saving…' : 'Save changes'} variant="primary" isDisabled={!isDirty || hasErrors} isLoading={save.isPending} onClick={() => save.mutate()} />
         </HStack>
       )}
     </VStack>
@@ -396,7 +396,7 @@ function RegistersSection() {
             </HStack>
           ) : (
             <HStack>
-              <Button
+              <WriteButton
                 label="Add register"
                 variant="ghost"
                 isDisabled={active.length >= MAX_ACTIVE_REGISTERS}

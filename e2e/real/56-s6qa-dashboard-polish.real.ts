@@ -58,7 +58,6 @@ async function biz_link_check(page: import('@playwright/test').Page) {
 }
 
 test('DSH-01b "Sales today" / "This week" tiles show a figure the linked Sales summary shows on its cards (story: net sales)', async ({ page }) => {
-  test.fail(true, 'BUG-S6-01: tiles use "Total after refunds" (incl. tax); the Sales summary cards show Net sales excl. tax / Net after refunds, so the numbers never match');
   const b = (await ok(gb.s.owner.ctx, 'GET', '/api/dashboard')).business;
   const sales = await reportOk(gb.s.owner.ctx, 'sales', { from: gb.today, to: gb.today });
   await signInContext(page, gb.s.owner.email);

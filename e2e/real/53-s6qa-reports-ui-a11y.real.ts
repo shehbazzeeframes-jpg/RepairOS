@@ -43,7 +43,7 @@ test('RUI-01 hub: four groups, twelve cards, title search, no-results with Clear
   await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
   for (const g of ['Money', 'Repairs', 'Stock', 'Cash']) await expect(page.getByRole('heading', { level: 2, name: g })).toBeVisible();
   for (const [, title] of PAGES) await expect(page.getByRole('link', { name: new RegExp(`^${title}`) }).first()).toBeVisible();
-  const find = page.getByRole('searchbox', { name: 'Search reports' });
+  const find = page.getByRole('searchbox', { name: 'Find a report' });
   await find.fill('turnaround');
   await expect(page.getByRole('link', { name: /^Tickets and turnaround/ })).toBeVisible();
   await expect(page.getByRole('main').getByRole('link', { name: /^Sales summary/ })).toHaveCount(0);
@@ -55,7 +55,6 @@ test('RUI-01 hub: four groups, twelve cards, title search, no-results with Clear
 });
 
 test('RUI-01b hub search matches the spec keywords (vat, gst, z-report, cogs, dead stock, debtors) and uses the spec copy', async ({ page }) => {
-  test.fail(true, 'BUG-S6-07: hub search only matches title/definition; spec §2 keywords and "Find a report" copy missing');
   await signInContext(page, gb.s.owner.email);
   await page.goto('/reports');
   const find = page.getByRole('searchbox', { name: 'Find a report' });
@@ -114,7 +113,7 @@ test('RUI-03 empty states: first-use "No sales in this period" + Try a longer pe
 test('RUI-04 unknown report key → "This report doesn\'t exist" + All reports; range over a year and reversed dates are refused client-side', async ({ page }) => {
   await signInContext(page, gb.s.owner.email);
   await page.goto('/reports/vat-return');
-  await expect(page.getByText("This report doesn't exist")).toBeVisible();
+  await expect(page.getByRole('heading', { name: "This report doesn't exist" })).toBeVisible();
   await expect(page.getByRole('link', { name: 'All reports' })).toBeVisible();
   await page.goto('/reports/sales?preset=custom&from=2025-01-01&to=2026-12-20');
   await expect(page.getByText('Pick up to one year.').first()).toBeVisible();
@@ -199,7 +198,6 @@ test('RUI-07 front desk and technician: no Reports in the nav, /reports shows no
 });
 
 test('RUI-08 Tax summary rate cell shows the rate with the name ("VAT · 20 %", "NY combined · 8.875 %") per screens §4.3', async ({ page }) => {
-  test.fail(true, 'BUG-S6-05: the Rate cell shows only the snapshot name ("VAT"), so 20 % / 5 % rows with the same name look identical');
   await signInContext(page, gb.s.owner.email);
   await page.goto('/reports/tax?preset=today');
   const table = page.getByRole('table').first();

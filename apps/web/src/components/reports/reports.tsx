@@ -33,6 +33,7 @@ import {
   UNPAID_REASON_LABELS,
   VOID_REASON_LABELS,
   formatBp,
+  formatRate,
   formatTurnaround,
   reportPersonLabel,
   type ReportKey,
@@ -302,7 +303,12 @@ export function TaxReport({ rs }: { rs: ReportState }) {
   const { shop } = useSession();
   type D = ReportResponse<'tax'>;
   type Row = D['rows'][number];
-  const rateLabel = (r: Row) => (r.kind === 'EXEMPT' ? 'Exempt' : r.rateName);
+  // Screens §4.3: snapshot name + rate ("VAT 20%", "NY combined 8.875%"), so same-name rates can be told apart (BUG-S6-05).
+  const rateLabel = (r: Row) => {
+    if (r.kind === 'EXEMPT') return 'Exempt';
+    const pct = formatRate(r.rateMilliPct, shop.locale);
+    return r.rateName.includes(pct) ? r.rateName : `${r.rateName} ${pct}`;
+  };
   const cols = (d: D): ReportColumn<Row>[] => [
     {
       key: 'rate',

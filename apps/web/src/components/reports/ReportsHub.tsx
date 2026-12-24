@@ -13,7 +13,7 @@ import { useHotkeys } from '@astryxdesign/core/hooks';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { VStack } from '@astryxdesign/core/VStack';
-import { REPORTS, REPORT_KEYS, type ReportGroup } from '@repairos/contracts';
+import { REPORTS, REPORT_KEYS, REPORT_SEARCH_KEYWORDS, type ReportGroup } from '@repairos/contracts';
 import { useRef, useState } from 'react';
 import { NoAccess, PageEmpty } from '@/components/PageStates';
 import { can } from '@/lib/permissions';
@@ -33,21 +33,24 @@ export function ReportsHub() {
   useHotkeys([{ keys: '/', onPress: () => ref.current?.focus() }]);
   if (!can(me.permissions, 'reports.view')) return <NoAccess />;
   const needle = q.trim().toLowerCase();
+  // Title, definition and the spec's keywords (screens §2); "z report" / "z-report" match alike.
+  const norm = (t: string) => t.toLowerCase().replace(/[-–]/g, ' ').replace(/\s+/g, ' ');
+  const n = norm(needle);
   const match = (k: (typeof REPORT_KEYS)[number]) =>
-    !needle || REPORTS[k].title.toLowerCase().includes(needle) || REPORTS[k].definition.toLowerCase().includes(needle);
+    !n || [REPORTS[k].title, REPORTS[k].definition, ...REPORT_SEARCH_KEYWORDS[k]].some((t) => norm(t).includes(n));
   const shown = REPORT_KEYS.filter(match);
   return (
     <VStack gap={6}>
       <HStack gap={4} hAlign="between" vAlign="end" wrap="wrap">
         <VStack gap={1}>
           <Heading level={1}>Reports</Heading>
-          <Text color="secondary">Sales, tax, repairs, stock and cash for your shop.</Text>
+          <Text color="secondary">{`Every number adds up to your invoices.${can(me.permissions, 'reports.export') ? ' Export any report to CSV for your accountant.' : ''}`}</Text>
         </VStack>
-        <TextInput ref={ref} type="search" label="Search reports" isLabelHidden placeholder="Search reports" value={q} onChange={setQ} width={280} />
+        <TextInput ref={ref} type="search" label="Find a report" isLabelHidden placeholder="Find a report" value={q} onChange={setQ} width={320} />
       </HStack>
       {shown.length === 0 ? (
         <Card padding={6}>
-          <PageEmpty kind="no-results" title={`No reports match “${q.trim()}”`} action={{ label: 'Clear search', onClick: () => setQ('') }} />
+          <PageEmpty kind="no-results" title={`No report called “${q.trim()}”`} action={{ label: 'Clear', onClick: () => setQ('') }} />
         </Card>
       ) : (
         GROUPS.map((g) => {

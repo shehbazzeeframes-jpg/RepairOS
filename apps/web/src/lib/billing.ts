@@ -236,6 +236,7 @@ export function billingStatusText(s: StatusInput, locale: string): { variant: St
   const date = (iso: string | null | undefined, withYear = false) => (iso ? billingDate(iso, locale, withYear) : '');
   switch (s.status) {
     case 'TRIALING':
+      if (s.hasSubscription && s.cancelAt) return { variant: 'warning', text: `Subscribed · cancels on ${date(s.cancelAt, true)}` };
       if (s.hasSubscription) return { variant: 'success', text: `Subscribed${s.nextPaymentDate ? ` · first payment ${date(s.nextPaymentDate)}` : ''}` };
       if (s.trialDaysLeft === 0) return { variant: 'accent', text: 'Trial · ends today' };
       return { variant: 'accent', text: `Trial · ${s.trialDaysLeft ?? 0} ${s.trialDaysLeft === 1 ? 'day' : 'days'} left` };
@@ -267,4 +268,12 @@ export function billingBadge(b: Pick<MeBilling, 'mode' | 'status' | 'trialDaysLe
   if (b.isOwnerBilling && b.banner?.kind === 'CANCEL_SCHEDULED' && b.banner.date) return { variant: 'warning', label: `Cancels ${billingDate(b.banner.date, locale)}` };
   if (b.isOwnerBilling && b.status === 'PAST_DUE') return { variant: 'warning', label: 'Payment failed' };
   return null;
+}
+
+/**
+ * §8.2 for menu items (MoreMenu / DropdownMenu options): a write item stays visible but disabled in read-only (or
+ * offline), with the reason as its description, like `WriteButton`'s tooltip.
+ */
+export function gateWriteItem<T extends object>(w: CanWrite, item: T): T & { isDisabled?: boolean; description?: string } {
+  return w.canWrite ? item : { ...item, isDisabled: true, description: w.tooltip };
 }

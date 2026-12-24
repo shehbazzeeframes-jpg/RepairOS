@@ -9,6 +9,7 @@ import { isConsumed } from '@/components/quote/QuoteStock';
 import { qk3, useTicketItems } from '@/lib/sprint3-queries';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import type { ISODateString } from '@astryxdesign/core/Calendar';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { DateInput } from '@astryxdesign/core/DateInput';
@@ -163,7 +164,7 @@ export function AssignDialog({ ticket, onClose }: { ticket: TicketDetail; onClos
           />
           <HStack gap={2} hAlign="between" wrap="wrap">
             {ticket.assignee?.userId !== me.user.id ? (
-              <Button
+              <WriteButton
                 label="Take it myself"
                 variant="secondary"
                 onClick={() => assign.mutate(me.user.id)}

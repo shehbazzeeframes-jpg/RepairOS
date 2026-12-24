@@ -4,7 +4,8 @@
  * Every tile is computed by the report function its link opens (apps/api/src/reports/index.ts), so a tile and its
  * report can never disagree (story §2 counting rules):
  * - Sales today / This week vs the same days of last week: `salesSummary` by day over last week's first day → today
- *   ("Total after refunds": invoices on their business date, voids left out, credit notes on THEIR date subtracted).
+ *   ("Net after refunds", excl. tax, the report's card of that name: invoices on their business date, voids left out,
+ *   credit notes on THEIR date subtracted; BUG-S6-01). `refundsMinor` is the report's Refunds card (credit note totals).
  * - Completed this week / Median turnaround (30 days): `turnaroundFigures` (first ready in the range; the median
  *   leaves cancelled tickets out).
  * - Money owed: `moneyOwed` totals (non-void invoices with a balance due; the Sprint 5 Balance due rule).
@@ -52,7 +53,7 @@ export async function dashboardBusiness(db: ReportDb, shopId: string, now: Date)
   const p = businessPeriods(shop, now);
   const sales = await salesSummary(db, shop, { from: p.lastWeekFrom, to: p.today }, 'day');
   const sum = (from: string, to: string) =>
-    sales.rows.filter((r) => r.bucket >= from && r.bucket <= to).reduce((acc, r) => acc + r.totalAfterRefundsMinor, 0);
+    sales.rows.filter((r) => r.bucket >= from && r.bucket <= to).reduce((acc, r) => acc + r.netAfterRefundsMinor, 0);
   const todayRow = sales.rows.find((r) => r.bucket === p.today);
   const week = sum(p.weekFrom, p.today);
   const lastWeek = sum(p.lastWeekFrom, p.lastWeekTo);
@@ -63,7 +64,7 @@ export async function dashboardBusiness(db: ReportDb, shopId: string, now: Date)
   const low = await lowStock(db, shop, { viewCost: false });
   const cash = await registerVarianceTotals(db, shop, p.last7);
   return {
-    salesToday: { netMinor: todayRow?.totalAfterRefundsMinor ?? 0, count: todayRow?.invoices ?? 0, refundsMinor: todayRow?.refundTotalMinor ?? 0 },
+    salesToday: { netMinor: todayRow?.netAfterRefundsMinor ?? 0, count: todayRow?.invoices ?? 0, refundsMinor: todayRow?.refundTotalMinor ?? 0 },
     thisWeek: { netMinor: week, lastWeekNetMinor: lastWeek, changePct: wow.changeBp === null ? null : Math.round(wow.changeBp / 100), daysCompared: p.daysCompared },
     completedThisWeek: completed.completed,
     medianTurnaround30d: turnaround.medianHours === null ? null : Math.round(turnaround.medianHours * 10) / 10,

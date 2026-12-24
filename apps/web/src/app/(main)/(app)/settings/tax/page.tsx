@@ -219,7 +219,7 @@ function RateDialog({
           </FormLayout>
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={onClose} />
-            <Button
+            <WriteButton
               type="submit"
               variant="primary"
               label={save.isPending ? 'Saving…' : rate ? 'Save rate' : 'Add rate'}

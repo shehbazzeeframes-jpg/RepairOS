@@ -375,7 +375,6 @@ test('BQA-08 F28: a second shop needs the first one paid (403 SHOP_LIMIT_REACHED
 });
 
 test('BQA-03b read-only after the past-due grace: Billing page plan block says "Read-only since … The last payment failed." (not the grace copy)', async ({ page }) => {
-  test.fail(true, 'BUG-S6-03: plan block still shows "Payment failed · update your card by … to avoid read-only mode." once read-only');
   const s = await shop4('GB', 'DunCopy');
   await subscribeApi(s.owner.ctx);
   await testActionApi(s.owner.ctx, 'make_next_payment_fail');
@@ -389,7 +388,6 @@ test('BQA-03b read-only after the past-due grace: Billing page plan block says "
 });
 
 test('BQA-04b cancel at period end while the remaining trial runs (subscribed in trial): owner sees "Your subscription ends on …" and Resume', async ({ page }) => {
-  test.fail(true, 'BUG-S6-02: TRIALING-with-subscription + cancelAtPeriodEnd shows "Subscribed · Monthly." only: no ends-on banner, no Resume, no frame banner');
   const s = await shop4('US', 'CancelTrial');
   await subscribeApi(s.owner.ctx);
   await testActionApi(s.owner.ctx, 'cancel_at_period_end');
@@ -405,7 +403,6 @@ test('BQA-04b cancel at period end while the remaining trial runs (subscribed in
 });
 
 test('BQA-07b complimentary shop with no end date: Billing page shows no Subscribe (screens §9 "none"; G10 only 14 days before the end)', async ({ page }) => {
-  test.fail(true, 'BUG-S6-04: complimentary (no end) owners see the Subscribe block and can start a paid subscription');
   await signInContext(page, 'owner.pk@demo.test');
   await page.goto('/settings/billing');
   await expect(page.getByText(/Complimentary · no end date/).first()).toBeVisible();

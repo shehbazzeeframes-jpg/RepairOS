@@ -294,7 +294,7 @@ function ChannelEditor({ t }: { t: NotificationTemplate }) {
       ) : null}
       {tooLong ? <Banner status="error" title={`Too long: ${sms!.segments} parts. Keep SMS to 4 parts or fewer.`} /> : null}
       <HStack gap={2} hAlign="end">
-        <Button label="Reset to default" variant="ghost" isDisabled={t.isDefault} onClick={() => setConfirmReset(true)} />
+        <WriteButton label="Reset to default" variant="ghost" isDisabled={t.isDefault} onClick={() => setConfirmReset(true)} />
         <WriteButton label="Save template" variant="primary" isDisabled={!dirty || tooLong || preview.isError || !body.trim()} isLoading={save.isPending} onClick={() => save.mutate()} />
       </HStack>
       <AlertDialog

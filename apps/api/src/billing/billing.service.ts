@@ -233,8 +233,17 @@ export class BillingService {
     const status = row.status as BillingDetails['status'];
     const canChange = live && (row.stripeStatus === 'active' || row.stripeStatus === 'trialing');
     const bundleAvailable = !!PLAN_DISPLAY_PRICES[region].smsBundle;
+    // G10 / screens §9.2: a complimentary shop is offered Subscribe only in the 14 days before `complimentaryUntil`
+    // (COMPLIMENTARY_ENDING) or once it has ended; with no end date there is nothing to pay (BUG-S6-04).
+    const complimentaryBlocksSubscribe =
+      row.status === 'COMPLIMENTARY' &&
+      access.effectiveStatus === 'COMPLIMENTARY' &&
+      access.banner.owner?.kind !== 'COMPLIMENTARY_ENDING';
+    // TRIALING with a subscription ends at the trial end when cancelled (BUG-S6-02).
+    const cancelEnd =
+      row.currentPeriodEnd ?? (row.status === 'TRIALING' ? row.trialEndsAt : null);
     const actions = {
-      subscribe: enabled && !live,
+      subscribe: enabled && !live && !complimentaryBlocksSubscribe,
       managePortal: enabled && !!row.stripeCustomerId,
       switchToAnnual: enabled && canChange && interval === 'month',
       changeSeats: enabled && canChange,
@@ -255,10 +264,7 @@ export class BillingService {
       currentPeriodEnd: row.currentPeriodEnd?.toISOString() ?? null,
       nextPayment,
       cancelAtPeriodEnd: row.cancelAtPeriodEnd,
-      cancelAt:
-        row.cancelAtPeriodEnd && row.currentPeriodEnd
-          ? localDateInZone(row.currentPeriodEnd, tz)
-          : null,
+      cancelAt: row.cancelAtPeriodEnd && live && cancelEnd ? localDateInZone(cancelEnd, tz) : null,
       pastDueSince: row.pastDueSince?.toISOString() ?? null,
       graceEndsAt: access.graceEndsAt?.toISOString() ?? null,
       readOnlySince: readOnlySince?.toISOString() ?? null,

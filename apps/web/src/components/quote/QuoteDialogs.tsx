@@ -261,7 +261,7 @@ export function RemoveServiceDialog({
         />
         <Footer>
           <Button label="Cancel" variant="secondary" onClick={onClose} />
-          <Button label="Remove" variant="destructive" isLoading={isPending} onClick={() => onRemove(withParts)} />
+          <WriteButton label="Remove" variant="destructive" isLoading={isPending} onClick={() => onRemove(withParts)} />
         </Footer>
       </VStack>
     </Dialog>

@@ -400,7 +400,7 @@ function ProductForm({
                 Average cost{' '}
                 {product.costMinor === null || product.costMinor === undefined ? 'Unknown' : formatMoney(product.costMinor, { currency, locale: shop.locale })}
               </Text>
-              {onEditCost ? <Button label="Change…" variant="ghost" size="sm" onClick={onEditCost} /> : null}
+              {onEditCost ? <WriteButton label="Change…" variant="ghost" size="sm" onClick={onEditCost} /> : null}
             </HStack>
           )
         ) : null}

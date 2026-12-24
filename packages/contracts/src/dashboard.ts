@@ -41,9 +41,9 @@ const Count = z.number().int().min(0);
  * computed with the same query as that report, so tile and report always agree (test).
  */
 export const DashboardBusiness = z.object({
-  /** Moved from `sales.salesToday` (Sprint 5): invoices today, net of refunds. */
+  /** Moved from `sales.salesToday` (Sprint 5). `netMinor` = the Sales summary "Net after refunds" card (excl. tax, BUG-S6-01); `refundsMinor` = its Refunds card. */
   salesToday: z.object({ netMinor: z.number().int(), count: Count, refundsMinor: z.number().int() }),
-  /** Net sales this week so far vs the same days of last week (week start per market, F5). */
+  /** Net after refunds (excl. tax) this week so far vs the same days of last week (week start per market, F5). */
   thisWeek: z.object({
     netMinor: z.number().int(),
     lastWeekNetMinor: z.number().int(),

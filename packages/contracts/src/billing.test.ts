@@ -97,6 +97,16 @@ describe('billingAccess (F20, B6 table)', () => {
     const a = billingAccess(snap({ hasSubscription: true, extraSeats: 2, trialEndsAt: new Date('2026-01-01T00:00:00Z') }), new Date('2026-12-20T00:00:00Z'));
     expect(a).toMatchObject({ mode: 'FULL', paid: true, smsAllowance: 300, seatLimit: 7 });
   });
+  it('trial with a subscription set to cancel: owner CANCEL_SCHEDULED at the period end (trial end fallback), members none (BUG-S6-02)', () => {
+    const now = new Date('2026-12-20T15:00:00Z');
+    expect(billingAccess(snap({ hasSubscription: true }), now).banner).toEqual({ owner: null, member: null });
+    const withEnd = billingAccess(snap({ hasSubscription: true, cancelAtPeriodEnd: true, currentPeriodEnd: new Date('2027-01-07T04:59:59Z') }), now);
+    expect(withEnd).toMatchObject({ mode: 'FULL', effectiveStatus: 'TRIALING' });
+    expect(withEnd.banner.owner).toMatchObject({ kind: 'CANCEL_SCHEDULED', tone: 'info', date: '2027-01-06', dismiss: 'week' });
+    expect(withEnd.banner.member).toBeNull();
+    const fallback = billingAccess(snap({ hasSubscription: true, cancelAtPeriodEnd: true }), now);
+    expect(fallback.banner.owner).toMatchObject({ kind: 'CANCEL_SCHEDULED', date: '2026-12-24' });
+  });
   it('ACTIVE: owner banner only when cancelling', () => {
     expect(billingAccess(snap({ status: 'ACTIVE', hasSubscription: true }), new Date()).banner).toEqual({ owner: null, member: null });
     const c = billingAccess(snap({ status: 'ACTIVE', hasSubscription: true, cancelAtPeriodEnd: true, currentPeriodEnd: new Date('2027-01-24T15:00:00Z') }), new Date());

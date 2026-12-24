@@ -27,6 +27,7 @@ import {
 } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { WriteButton } from '@/components/billing/BillingBanner';
 import { apiFetch } from '@/lib/api';
 import { clockedInLabel, formatShortDuration, minutesBetween } from '@/lib/duration';
 import { errorMessage, hasErrorCode } from '@/lib/errors';
@@ -219,7 +220,8 @@ export function ClockControl({ isCompact }: { isCompact: boolean }) {
   if (!status || !status.openEntry) {
     return (
       <HStack gap={0.5} vAlign="center">
-        <Button
+        {/* Clock-in is a write (only clock-out is on the F20 read-only allow-list, BUG-S6-08). */}
+        <WriteButton
           label="Clock in"
           icon={<Icon icon={ClockIcon} />}
           isIconOnly={isCompact}

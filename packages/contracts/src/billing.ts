@@ -305,7 +305,7 @@ export function pastDueGraceEndsAt(pastDueSince: Date, timeZone: string): Date {
  * |---|---|---|
  * | TRIALING, no subscription, now ≤ trialEndsAt | FULL | banners from 4 days left |
  * | TRIALING, no subscription, now > trialEndsAt | READ_ONLY `TRIAL_ENDED` | derived TRIAL_ENDED |
- * | TRIALING with a subscription (Stripe trial, F21) | FULL | Stripe ends that trial |
+ * | TRIALING with a subscription (Stripe trial, F21) | FULL | Stripe ends that trial; owners: "Cancels on …" when cancelAtPeriodEnd |
  * | ACTIVE | FULL | owners: "Cancels on …" when cancelAtPeriodEnd |
  * | PAST_DUE, now ≤ grace end (14 days, end of day) | FULL | owners at once, others from day 7 |
  * | PAST_DUE after the grace, UNPAID | READ_ONLY `PAYMENT_FAILED` | |
@@ -354,6 +354,13 @@ export function billingAccess(b: BillingSnapshot, now: Date, opts: BillingAccess
 
   if (opts.provider === 'none') return full('COMPLIMENTARY');
 
+  /** Owners' "ends on …" banner for a live subscription set to cancel at period end (ACTIVE, or TRIALING with one). */
+  const cancelScheduled = (): BillingBanner | null => {
+    if (!b.cancelAtPeriodEnd) return null;
+    const end = b.currentPeriodEnd ?? (b.status === 'TRIALING' ? b.trialEndsAt : null);
+    return end ? banner('CANCEL_SCHEDULED', 'info', { date: localDateInZone(end, tz), dismiss: 'week' }) : null;
+  };
+
   switch (b.status) {
     case 'COMPLIMENTARY': {
       if (!b.complimentaryUntil) return full('COMPLIMENTARY');
@@ -366,7 +373,9 @@ export function billingAccess(b: BillingSnapshot, now: Date, opts: BillingAccess
       return full('COMPLIMENTARY', { banner: { owner: ending, member: ending } });
     }
     case 'TRIALING': {
-      if (b.hasSubscription) return full('TRIALING');
+      // BUG-S6-02: cancelling while the kept trial runs (F21) ends the subscription at the trial end; owners get the same
+      // CANCEL_SCHEDULED banner as ACTIVE.
+      if (b.hasSubscription) return full('TRIALING', { banner: { owner: cancelScheduled(), member: null } });
       const endDate = localDateInZone(b.trialEndsAt, tz);
       if (now.getTime() > b.trialEndsAt.getTime()) {
         return readOnly('TRIAL_ENDED', 'TRIAL_ENDED', banner('TRIAL_ENDED', 'warning', { date: endDate, daysLeft: 0 }), { trialDaysLeft: 0, trialEndsAt: b.trialEndsAt });
@@ -384,13 +393,8 @@ export function billingAccess(b: BillingSnapshot, now: Date, opts: BillingAccess
         paid: false,
       });
     }
-    case 'ACTIVE': {
-      const owner =
-        b.cancelAtPeriodEnd && b.currentPeriodEnd
-          ? banner('CANCEL_SCHEDULED', 'info', { date: localDateInZone(b.currentPeriodEnd, tz), dismiss: 'week' })
-          : null;
-      return full('ACTIVE', { banner: { owner, member: null } });
-    }
+    case 'ACTIVE':
+      return full('ACTIVE', { banner: { owner: cancelScheduled(), member: null } });
     case 'PAST_DUE': {
       const since = b.pastDueSince ?? now;
       const graceEndsAt = pastDueGraceEndsAt(since, tz);

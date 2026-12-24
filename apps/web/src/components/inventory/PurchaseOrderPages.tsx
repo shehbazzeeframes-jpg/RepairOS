@@ -52,6 +52,7 @@ import { FromLowStockDialog } from './FromLowStockDialog';
 import { InventoryFrame } from './InventoryFrame';
 import { LabelPrintDialog, type LabelRow } from './LabelPrintDialog';
 import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 const MANAGER_STATUSES: { value: string; label: string }[] = [
   { value: 'open', label: 'Open' },
@@ -205,6 +206,7 @@ export function PurchaseOrderListPage() {
 
 export function PurchaseOrderDetailPage({ id }: { id: string }) {
   const { shop } = useSession();
+  const w = useCanWrite();
   const can = useCan();
   const router = useRouter();
   const showToast = useToast();
@@ -236,8 +238,8 @@ export function PurchaseOrderDetailPage({ id }: { id: string }) {
   const remaining = (l: PurchaseOrderLine) => Math.max(0, l.qtyOrdered - l.qtyReceived);
   const short = po.lines.filter((l) => remaining(l) > 0);
   const more: DropdownMenuOption[] = [];
-  if (po.allowed.close) more.push({ label: 'Close without the rest…', onClick: () => setDialog('close') });
-  if (po.allowed.cancel) more.push({ label: 'Cancel order…', onClick: () => setDialog('cancel') });
+  if (po.allowed.close) more.push(gateWriteItem(w, { label: 'Close without the rest…', onClick: () => setDialog('close') }));
+  if (po.allowed.cancel) more.push(gateWriteItem(w, { label: 'Cancel order…', onClick: () => setDialog('cancel') }));
   const columns: TableColumn<PurchaseOrderLine>[] = [
     {
       key: 'product',
@@ -296,9 +298,9 @@ export function PurchaseOrderDetailPage({ id }: { id: string }) {
         </VStack>
         <HStack gap={2} wrap="wrap">
           {po.status === 'DRAFT' && po.allowed.order ? <WriteButton label="Mark as ordered" variant="primary" onClick={() => setDialog('order')} /> : null}
-          {po.allowed.receive && po.status !== 'DRAFT' ? <Button label="Receive delivery" variant="primary" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
-          {po.allowed.edit ? <Button label="Edit" href={`/inventory/purchase-orders/${po.id}/edit`} /> : null}
-          {po.status === 'DRAFT' && po.allowed.receive && isManager ? <Button label="Receive now" tooltip="Marks it ordered and receives" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
+          {po.allowed.receive && po.status !== 'DRAFT' ? <WriteButton label="Receive delivery" variant="primary" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
+          {po.allowed.edit ? <WriteButton label="Edit" href={`/inventory/purchase-orders/${po.id}/edit`} /> : null}
+          {po.status === 'DRAFT' && po.allowed.receive && isManager ? <WriteButton label="Receive now" tooltip="Marks it ordered and receives" href={`/inventory/purchase-orders/${po.id}/receive`} /> : null}
           {po.allowed.print ? <Button label="Print" icon={<Icon icon={PrinterIcon} />} onClick={() => window.open(`/print/purchase-orders/${po.id}`, '_blank')} /> : null}
           {more.length ? <MoreMenu label={`More actions for ${po.numberLabel}`} alignment="end" items={more} /> : null}
         </HStack>

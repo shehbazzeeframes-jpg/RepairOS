@@ -104,18 +104,18 @@ export function BusinessRow({
       <Grid columns={{ minWidth: 200, max: 4 }} gap={4}>
         <Tile
           label="Sales today"
-          value={b ? money(b.salesToday.netMinor) : undefined}
+          value={b ? m(b.salesToday.netMinor) : undefined}
           href="/reports/sales?preset=today"
           icon={ChartBarIcon}
-          hint={b ? `${b.salesToday.count} sale${b.salesToday.count === 1 ? '' : 's'}${b.salesToday.refundsMinor ? ` · refunds ${money(b.salesToday.refundsMinor)}` : ''}` : ''}
+          hint={b ? `Net after refunds · ${b.salesToday.count} sale${b.salesToday.count === 1 ? '' : 's'}${b.salesToday.refundsMinor ? ` · refunds ${money(b.salesToday.refundsMinor)}` : ''}` : ''}
           {...state}
         />
         <Tile
           label="This week"
-          value={b ? money(b.thisWeek.netMinor) : undefined}
+          value={b ? m(b.thisWeek.netMinor) : undefined}
           href="/reports/sales?preset=this_week&groupBy=day"
           icon={CalendarDaysIcon}
-          ariaLabel={b && ch ? `This week: ${money(b.thisWeek.netMinor)}, ${ch.words.toLowerCase()} so far` : undefined}
+          ariaLabel={b && ch ? `This week: ${m(b.thisWeek.netMinor)} net after refunds, ${ch.words.toLowerCase()} so far` : undefined}
           hint={
             ch ? (
               <HStack gap={1} vAlign="center">

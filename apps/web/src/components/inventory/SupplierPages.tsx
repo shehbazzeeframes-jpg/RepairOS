@@ -277,7 +277,7 @@ export function SupplierDetailPage({ id }: { id: string }) {
         </HStack>
         <HStack gap={2}>
           {!s.archivedAt ? <WriteButton label="New purchase order" variant="primary" href={`/inventory/purchase-orders/new?supplier=${s.id}`} /> : null}
-          <Button label="Edit" onClick={() => setEditing(true)} />
+          <WriteButton label="Edit" onClick={() => setEditing(true)} />
           <MoreMenu label={`More actions for ${s.name}`} alignment="end" items={[{ label: s.archivedAt ? 'Restore' : 'Archive', onClick: () => setArchiving(true) }]} />
         </HStack>
       </HStack>

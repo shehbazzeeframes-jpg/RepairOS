@@ -44,11 +44,13 @@ import { formatLocalDate, formatShortDate } from '@/lib/timezone';
 import { MovementTable } from './MovementTable';
 import { ProductDialogs, type ProductDialog } from './ProductDialogs';
 import { WriteButton } from '@/components/billing/BillingBanner';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
 
 type DetailTab = 'movements' | 'purchase-orders' | 'tickets';
 
 export function ProductDetailPage({ id }: { id: string }) {
   const can = useCan();
+  const w = useCanWrite();
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -83,13 +85,16 @@ export function ProductDetailPage({ id }: { id: string }) {
   const more: DropdownMenuOption[] = [];
   if (can('purchasing.manage') && !p.archivedAt)
     more.push({ label: 'Create purchase order', onClick: () => router.push(`/inventory/purchase-orders/new?product=${p.id}${p.preferredSupplier ? `&supplier=${p.preferredSupplier.id}` : ''}`) });
-  if (can('inventory.manage') && can('inventory.view_cost')) more.push({ label: 'Edit average cost…', onClick: () => setDialog({ kind: 'cost', product: p }) });
+  if (can('inventory.manage') && can('inventory.view_cost')) more.push(gateWriteItem(w, { label: 'Edit average cost…', onClick: () => setDialog({ kind: 'cost', product: p }) }));
   if (can('inventory.manage'))
     more.push(
-      p.stock.trackStock
-        ? { label: 'Stop tracking stock', onClick: () => setDialog({ kind: 'stop-tracking', product: p }) }
-        : { label: 'Start tracking stock', onClick: () => setDialog({ kind: 'start-tracking', product: p }) },
-      p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) },
+      gateWriteItem(
+        w,
+        p.stock.trackStock
+          ? { label: 'Stop tracking stock', onClick: () => setDialog({ kind: 'stop-tracking', product: p }) }
+          : { label: 'Start tracking stock', onClick: () => setDialog({ kind: 'start-tracking', product: p }) },
+      ),
+      gateWriteItem(w, p.archivedAt ? { label: 'Restore', onClick: () => setDialog({ kind: 'restore', product: p }) } : { label: 'Archive', onClick: () => setDialog({ kind: 'archive', products: [p] }) }),
     );
 
   const setTab = (t: string) => router.replace(t === 'movements' ? pathname : `${pathname}?tab=${t}`, { scroll: false });

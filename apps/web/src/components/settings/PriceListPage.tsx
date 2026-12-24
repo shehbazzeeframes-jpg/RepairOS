@@ -135,7 +135,7 @@ export function PriceListPage({ initialTab }: { initialTab: string | null }) {
               <Button label="Export" icon={<Icon icon={ArrowDownTrayIcon} />} onClick={() => void exportCsv()} />
             </>
           ) : null}
-          <Button
+          <WriteButton
             label={tab === 'services' ? 'New service' : 'New part'}
             variant="primary"
             icon={<Icon icon={PlusIcon} />}

@@ -19,12 +19,12 @@ import type { Actor } from '../auth/auth-context';
 import { apiError, forbidden, validationFailed } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReceiptEmailService } from '../sales-print/sales-print.module';
-import { lockCustomers, lockStatuses, lockTickets } from '../repair/locks';
+import { lockCustomers, lockCustomersKeyShare, lockStatuses, lockTickets } from '../repair/locks';
 import { deletePasscodeOnClose } from '../repair/passcode';
 import { loadShopInfo, refreshCustomerCounters, type ShopInfo } from '../repair/read';
 import { buildSale, type CartInput, throwProblem } from './cart';
 import { allocateDepositReturn, issueInvoice, ticketEvent } from './issue';
-import { fmtMoney, type GiveBackIn, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, resolveTenders, salesSettings, type TenderIn } from './money';
+import { fmtMoney, type GiveBackIn, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, resolveTenders, salesSettings, storedValue, type TenderIn } from './money';
 import { invoiceDetail } from './sales-read';
 
 type CheckoutData = ReturnType<typeof import('@repairos/contracts').CheckoutInput.parse>;
@@ -94,7 +94,11 @@ export class CheckoutService {
       const collected = collectIds.length ? await collectedStatus(tx) : null;
       await lockStatuses(tx, [...before.map((t) => t.statusId), collected?.id], 'share');
       const customerId = before[0]?.customerId ?? data.customerId ?? null;
-      await lockCustomers(tx, [customerId, ...before.map((t) => t.customerId)]);
+      // Level 3: FOR UPDATE when collecting (the customer's counters are refreshed), else KEY SHARE (the invoice and
+      // payments only reference the customer; a concurrent erase waits for the sale, or the sale for the erase).
+      const customers = [customerId, ...before.map((t) => t.customerId)];
+      if (collectIds.length) await lockCustomers(tx, customers);
+      else await lockCustomersKeyShare(tx, customers);
       await lockTickets(tx, ticketIds, 'update');
       const draft = await buildSale(tx, actor, shop, settings, data as CartInput);
       for (const t of draft.tickets) {
@@ -105,7 +109,13 @@ export class CheckoutService {
       if (first) throwProblem(first, shop.prefix);
 
       // E5: the cart the cashier saw (items versions + server total).
-      const stale = draft.tickets.some((t) => data.ticketItemsVersions[t.id] !== undefined && data.ticketItemsVersions[t.id] !== t.itemsVersion);
+      // Every ticket of the sale needs the items version the cashier priced (the contract field defaults to {} for
+      // retail-only carts; with tickets it is required here).
+      const missing = draft.tickets.filter((t) => data.ticketItemsVersions[t.id] === undefined);
+      if (missing.length) {
+        throw validationFailed([{ path: ['ticketItemsVersions'], message: 'Send the items version of every ticket (from the preview)' }]);
+      }
+      const stale = draft.tickets.some((t) => data.ticketItemsVersions[t.id] !== t.itemsVersion);
       if (stale || data.expectedTotalMinor !== draft.preview.totals.totalMinor) {
         throw apiError('TOTALS_CHANGED', undefined, undefined, { preview: draft.preview });
       }
@@ -172,18 +182,27 @@ export class CheckoutService {
       // E31: the receipt is queued in this transaction and sent after the commit (address checked up front).
       if (email) await this.receipts.queueInTx(tx, actor, { invoiceId: issued.invoiceId }, { to: email }, now);
       const invoice = await invoiceDetail(tx, actor, issued.invoiceId, shop, now);
-      return {
-        status: 201,
-        resultId: issued.invoiceId,
-        body: {
-          invoice,
-          changeMinor: tenders.changeMinor,
-          cashRoundingMinor: tenders.roundingMinor,
-          collectedTicketIds: toCollect.map((t) => t.id),
-          emailQueued: email !== null,
-          print: settings.afterCheckoutPrint,
-        },
+      const facts = {
+        changeMinor: tenders.changeMinor,
+        cashRoundingMinor: tenders.roundingMinor,
+        collectedTicketIds: toCollect.map((t) => t.id),
+        emailQueued: email !== null,
+        print: settings.afterCheckoutPrint,
       };
-    });
+      return { status: 201, resultId: issued.invoiceId, body: { invoice, ...facts }, stored: facts };
+    }, (tx, invoiceId, stored) => this.replayCheckout(tx, actor, invoiceId, stored, now));
+  }
+
+  /** R1 replay: the invoice re-rendered for the actor replaying the key (never the first caller's view). */
+  private async replayCheckout(tx: ScopedTx, actor: Actor, invoiceId: string, stored: Record<string, unknown>, now: Date): Promise<CheckoutResponse> {
+    const shop = await loadShopInfo(tx);
+    return {
+      invoice: await invoiceDetail(tx, actor, invoiceId, shop, now),
+      changeMinor: storedValue(stored, 'changeMinor', 0),
+      cashRoundingMinor: storedValue(stored, 'cashRoundingMinor', 0),
+      collectedTicketIds: storedValue<string[]>(stored, 'collectedTicketIds', []),
+      emailQueued: storedValue(stored, 'emailQueued', false),
+      print: storedValue<CheckoutResponse['print']>(stored, 'print', (await salesSettings(tx)).afterCheckoutPrint),
+    };
   }
 }

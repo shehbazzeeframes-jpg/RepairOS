@@ -46,10 +46,10 @@ import { apiError, notFound, validationFailed } from '../common/errors';
 import { insufficientStock, rethrowStockRace } from '../inventory/stock-write';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReceiptEmailService } from '../sales-print/sales-print.module';
-import { lockCustomers, lockInvoices, lockRegisterSession, lockStatuses, lockTickets } from '../repair/locks';
+import { lockCustomers, lockCustomersKeyShare, lockInvoices, lockRegisterSession, lockStatuses, lockTickets } from '../repair/locks';
 import { loadShopInfo, refreshCustomerCounters, type ShopInfo } from '../repair/read';
 import { ticketEvent } from './issue';
-import { businessDay, documentNumber, fmtMoney, type GiveBackIn, methodText, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, salesSettings } from './money';
+import { businessDay, documentNumber, fmtMoney, type GiveBackIn, methodText, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, salesSettings, storedValue } from './money';
 import { invoiceDetail, invoiceListItems, invoiceVersion, loadInvoice, refundDetail, refundedByLine } from './sales-read';
 
 type RefundData = ReturnType<typeof import('@repairos/contracts').CreateRefundInput.parse>;
@@ -121,6 +121,46 @@ async function originalTenders(tx: ScopedTx, invoiceId: string, ticketIds: strin
     }
   }
   return out.filter((t) => t.refundableMinor > 0);
+}
+
+/**
+ * RF2 / SA1.5–SA1.6: what each invoice line can still put back on the shelf, decided from the stock the SALE took —
+ * not from the product's tracking today (an archived or untracked product still accepts its returns, `allowUntracked`).
+ * A retail line: −Σ SALE movements of the line; a ticket part line: the ticket item's net TICKET_USE / TICKET_RETURN.
+ * Minus every SALE_RETURN already written for the line. The return's cost is the sale line's `unitCostMinor`.
+ */
+export async function restockableByLine(
+  tx: ScopedTx,
+  invoiceId: string,
+  lines: readonly { id: string; productId: string | null; ticketItemId: string | null }[],
+): Promise<Map<string, number>> {
+  const stocked = lines.filter((l) => l.productId);
+  if (stocked.length === 0) return new Map();
+  const itemIds = stocked.map((l) => l.ticketItemId).filter((x): x is string => !!x);
+  const [sales, ticketUse] = await Promise.all([
+    tx.stockMovement.findMany({ where: { invoiceId, kind: { in: ['SALE', 'SALE_RETURN'] } }, select: { invoiceLineId: true, kind: true, quantity: true } }),
+    itemIds.length
+      ? tx.stockMovement.findMany({ where: { ticketItemId: { in: itemIds }, kind: { in: ['TICKET_USE', 'TICKET_RETURN'] } }, select: { ticketItemId: true, productId: true, quantity: true } })
+      : [],
+  ]);
+  const out = new Map<string, number>();
+  for (const l of stocked) {
+    const own = sales.filter((m) => m.invoiceLineId === l.id);
+    const sold = -own.filter((m) => m.kind === 'SALE').reduce((s, m) => s + m.quantity, 0);
+    const usedOnTicket = l.ticketItemId ? -ticketUse.filter((m) => m.ticketItemId === l.ticketItemId && m.productId === l.productId).reduce((s, m) => s + m.quantity, 0) : 0;
+    const returned = own.filter((m) => m.kind === 'SALE_RETURN').reduce((s, m) => s + m.quantity, 0);
+    out.set(l.id, Math.max(0, sold + usedOnTicket - returned));
+  }
+  return out;
+}
+
+/**
+ * Did this invoice collect the ticket? Collect at checkout and Collect-unpaid close the ticket in the transaction that
+ * issues the invoice, with the same clock (`closedAt` = `issuedAt`); a ticket collected later (after a payment) or
+ * reopened and collected again has another `closedAt`, and a void leaves it alone.
+ */
+function collectedBy(t: { closedAt: Date | null }, inv: { issuedAt: Date }): boolean {
+  return t.closedAt !== null && t.closedAt.getTime() === inv.issuedAt.getTime();
 }
 
 async function ticketIdsOf(tx: ScopedTx, invoiceId: string): Promise<string[]> {
@@ -214,13 +254,12 @@ export class InvoicesService {
     const lines = await tx.invoiceLine.findMany({ where: { invoiceId: id }, orderBy: { position: 'asc' } });
     const refunded = await refundedByLine(tx, lines.map((l) => l.id));
     const ticketIds = [...new Set(lines.map((l) => l.ticketId).filter((x): x is string => !!x))];
-    const [tickets, products, depositReturns] = await Promise.all([
+    const [tickets, restockable, depositReturns] = await Promise.all([
       ticketIds.length ? tx.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true, number: true } }) : [],
-      tx.product.findMany({ where: { id: { in: lines.map((l) => l.productId).filter((x): x is string => !!x) } }, select: { id: true, trackStock: true } }),
+      restockableByLine(tx, id, lines),
       tx.payment.aggregate({ where: { invoiceId: id, kind: 'DEPOSIT_RETURN' }, _sum: { amountMinor: true } }),
     ]);
     const ticketNo = new Map(tickets.map((t) => [t.id, t.number]));
-    const tracked = new Map(products.map((p) => [p.id, p.trackStock]));
     const today = businessDate(now, shop.timezone);
     const sold = inv.businessDate.toISOString().slice(0, 10);
     const depositEffective = inv.depositsAppliedMinor + (depositReturns._sum.amountMinor ?? 0);
@@ -232,7 +271,9 @@ export class InvoicesService {
       version: await invoiceVersion(tx, inv),
       lines: lines.map((l) => {
         const left = refundableLine(l, refunded.get(l.id) ?? []);
-        const isTracked = !!l.productId && (tracked.get(l.productId) ?? false);
+        // The line took stock when sold (SALE, or the ticket's use of the part), so it can go back — even if the
+        // product was archived or stopped tracking since (story §6.2 edge cases, SA1.6).
+        const isTracked = (restockable.get(l.id) ?? 0) > 0;
         const isTicketPart = !!l.ticketId && !!l.productId;
         return {
           invoiceLineId: l.id,
@@ -267,16 +308,25 @@ export class InvoicesService {
       const session = await lockRegisterSession(tx, pre.sessionId, 'share');
       const shop = await loadShopInfo(tx);
       const ticketIds = await ticketIdsOf(tx, id);
-      const before = ticketIds.length ? await tx.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true, statusId: true, statusIdBeforeClose: true, customerId: true } }) : [];
+      const before = ticketIds.length
+        ? await tx.ticket.findMany({ where: { id: { in: ticketIds } }, select: { id: true, statusId: true, statusIdBeforeClose: true, customerId: true, closedAt: true } })
+        : [];
       await lockStatuses(tx, before.flatMap((t) => [t.statusId, t.statusIdBeforeClose]), 'share');
-      await lockCustomers(tx, [pre.customerId, ...before.map((t) => t.customerId)]);
+      // Level 3: FOR UPDATE when a ticket may be un-collected (its customer's counters are refreshed), else KEY SHARE
+      // (the invoice only needs its customer FK to stay put against a concurrent erase).
+      const mayUncollect = before.some((t) => collectedBy(t, pre));
+      const customers = [pre.customerId, ...before.map((t) => t.customerId)];
+      if (mayUncollect) await lockCustomers(tx, customers);
+      else await lockCustomersKeyShare(tx, customers);
       await lockTickets(tx, ticketIds, 'update');
       await lockInvoices(tx, [id]);
       const inv = await loadInvoice(tx, id);
       const tickets = ticketIds.length ? await tx.ticket.findMany({ where: { id: { in: ticketIds } } }) : [];
       for (const t of tickets) {
         const b = before.find((x) => x.id === t.id);
-        if (!b || b.statusId !== t.statusId) throw new TxRetryError('ticket status changed before its lock');
+        if (!b || b.statusId !== t.statusId || b.customerId !== t.customerId || collectedBy(b, inv) !== collectedBy(t, inv)) {
+          throw new TxRetryError('ticket changed before its lock');
+        }
       }
       const [refunds, payments] = await Promise.all([tx.refund.count({ where: { invoiceId: id } }), tx.payment.findMany({ where: { invoiceId: id } })]);
       const check = voidCheck({
@@ -291,27 +341,39 @@ export class InvoicesService {
       });
       if (!check.ok) throw apiError('VOID_NOT_ALLOWED', undefined, undefined, { reason: check.reason });
 
-      // Un-collect tickets this sale collected (PU1.3): back to the status they were in before.
+      // Un-collect only the tickets THIS invoice collected (PU1.3: collect at checkout, or Collect-unpaid issuing it):
+      // back to the status they were in before, with the status history (`status_changed`) like any status move.
       const collected = new Set((await tx.ticketStatus.findMany({ where: { systemRole: 'COLLECTED' }, select: { id: true } })).map((s) => s.id));
-      const undo = tickets.filter((t) => collected.has(t.statusId) && t.statusIdBeforeClose);
-      for (const t of undo) {
+      const undo: typeof tickets = [];
+      for (const t of tickets.filter((x) => collected.has(x.statusId) && x.statusIdBeforeClose && collectedBy(x, inv))) {
         const back = await tx.ticketStatus.findFirst({ where: { id: t.statusIdBeforeClose! } });
         if (!back) continue;
         await tx.ticket.update({
           where: { id: t.id },
           data: { statusId: back.id, statusCategory: back.category, statusChangedAt: now, closedAt: null, statusIdBeforeClose: null, version: { increment: 1 } },
         });
+        await ticketEvent(tx, actor, t.id, 'status_changed', { fromStatusId: t.statusId, toStatusId: back.id, notifyPending: false });
+        undo.push(t);
       }
 
       // SA1.5: retail stock sold on this invoice goes back (SALE_RETURN, products → levels in the helper).
       const sales = await tx.stockMovement.findMany({ where: { invoiceId: id, kind: { in: ['SALE', 'SALE_RETURN'] } } });
+      const lineCost = new Map((await tx.invoiceLine.findMany({ where: { invoiceId: id }, select: { id: true, unitCostMinor: true } })).map((l) => [l.id, l.unitCostMinor]));
       const net = new Map<string, { productId: string; quantity: number }>();
       for (const m of sales) {
         const cur = net.get(m.invoiceLineId!) ?? { productId: m.productId, quantity: 0 };
         cur.quantity += m.quantity;
         net.set(m.invoiceLineId!, cur);
       }
-      const moves = [...net].filter(([, v]) => v.quantity < 0).map(([lineId, v]) => ({ productId: v.productId, kind: 'SALE_RETURN' as const, quantity: -v.quantity, invoiceId: id, invoiceLineId: lineId }));
+      const moves = [...net].filter(([, v]) => v.quantity < 0).map(([lineId, v]) => ({
+        productId: v.productId,
+        kind: 'SALE_RETURN' as const,
+        quantity: -v.quantity,
+        // SA1.6: the return carries the original sale line's cost (the average is not changed).
+        unitCostMinor: lineCost.get(lineId) ?? null,
+        invoiceId: id,
+        invoiceLineId: lineId,
+      }));
       if (moves.length) {
         try {
           await applyStockMovements(tx, { shopId: actor.shopId, userId: actor.userId, preventNegative: false, allowUntracked: true }, moves);
@@ -349,7 +411,7 @@ export class InvoicesService {
         });
       }
       return { status: 200, resultId: id, body: await invoiceDetail(tx, actor, id, shop, now) };
-    });
+    }, async (tx, invoiceId) => invoiceDetail(tx, actor, invoiceId, await loadShopInfo(tx), now));
   }
 
   // ---------- Refunds (§6.2, RF1–RF3) ----------
@@ -364,7 +426,8 @@ export class InvoicesService {
       const ticketIds = await ticketIdsOf(tx, invoiceId);
       const before = ticketIds.length ? await tx.ticket.findMany({ where: { id: { in: ticketIds } }, select: { statusId: true, customerId: true } }) : [];
       await lockStatuses(tx, before.map((t) => t.statusId), 'share');
-      await lockCustomers(tx, [pre.customerId, ...before.map((t) => t.customerId)]);
+      // Level 3 KEY SHARE: the credit note and payments only reference the customer (erase waits, or goes first).
+      await lockCustomersKeyShare(tx, [pre.customerId, ...before.map((t) => t.customerId)]);
       await lockTickets(tx, ticketIds, 'update');
       await lockInvoices(tx, [invoiceId]);
       const inv = await loadInvoice(tx, invoiceId);
@@ -378,8 +441,8 @@ export class InvoicesService {
       const lines = await tx.invoiceLine.findMany({ where: { invoiceId } });
       const lineBy = new Map(lines.map((l) => [l.id, l]));
       const earlier = await refundedByLine(tx, lines.map((l) => l.id));
-      const products = await tx.product.findMany({ where: { id: { in: lines.map((l) => l.productId).filter((x): x is string => !!x) } }, select: { id: true, trackStock: true, name: true } });
-      const productBy = new Map(products.map((p) => [p.id, p]));
+      const products = await tx.product.findMany({ where: { id: { in: lines.map((l) => l.productId).filter((x): x is string => !!x) } }, select: { id: true, name: true } });
+      const restockable = await restockableByLine(tx, invoiceId, lines);
       const seen = new Set<string>();
       const parts = data.lines.map((req, i) => {
         const l = lineBy.get(req.invoiceLineId);
@@ -395,14 +458,15 @@ export class InvoicesService {
           if (r.code === 'REFUND_EXCEEDS') throw apiError('REFUND_EXCEEDS', undefined, undefined, { path: ['lines', i] });
           throw validationFailed([{ path: ['lines', i], message: 'Check the amount' }]);
         }
-        const p = l.productId ? productBy.get(l.productId) : undefined;
-        if (req.restock && (!p || !p.trackStock || r.quantity === 0)) {
+        // Restock is decided by the stock the sale took (not today's tracking flag); never on an amount-only refund.
+        if (req.restock && (!l.productId || r.quantity === 0 || r.quantity > (restockable.get(l.id) ?? 0))) {
           throw validationFailed([{ path: ['lines', i, 'restock'], message: 'Only stocked items refunded by quantity go back to stock' }]);
         }
         return { line: l, amounts: r, restock: req.restock ? r.quantity : 0 };
       });
       const credit = parts.reduce((s, p) => s + p.amounts.totalMinor, 0);
-      if (credit <= 0) throw validationFailed([{ path: ['lines'], message: 'Choose something to refund' }]);
+      // A 0-price line (an included part) can be refunded for restocking only: a credit note of 0 (story §6.2).
+      if (credit <= 0 && !parts.some((p) => p.restock > 0)) throw validationFailed([{ path: ['lines'], message: 'Choose something to refund' }]);
 
       // E20: the credit reduces the balance due first; the rest goes back, capped at what was received.
       const balanceReduced = Math.min(credit, inv.balanceDueMinor);
@@ -421,8 +485,17 @@ export class InvoicesService {
         try {
           await applyStockMovements(
             tx,
-            { shopId: actor.shopId, userId: actor.userId, preventNegative: false, allowUntracked: false },
-            restock.map((p) => ({ productId: p.line.productId!, kind: 'SALE_RETURN' as const, quantity: p.restock, invoiceId, invoiceLineId: p.line.id, refundId })),
+            // SA1.6: untracked / archived products accept returns; the return carries the sale line's cost.
+            { shopId: actor.shopId, userId: actor.userId, preventNegative: false, allowUntracked: true },
+            restock.map((p) => ({
+              productId: p.line.productId!,
+              kind: 'SALE_RETURN' as const,
+              quantity: p.restock,
+              unitCostMinor: p.line.unitCostMinor,
+              invoiceId,
+              invoiceLineId: p.line.id,
+              refundId,
+            })),
           );
         } catch (e) {
           if (e instanceof InsufficientStockError) insufficientStock(e, new Map(products.map((p) => [p.id, p.name])));
@@ -524,8 +597,13 @@ export class InvoicesService {
       }
       if (emailTo) await this.receipts.queueInTx(tx, actor, { refundId }, { to: emailTo }, now);
       const detail = await refundDetail(tx, refundId, shop);
-      return { status: 201, resultId: refundId, body: { ...detail, emailQueued: emailTo !== null, exceedsExpectedCash } };
-    });
+      const facts = { emailQueued: emailTo !== null, exceedsExpectedCash };
+      return { status: 201, resultId: refundId, body: { ...detail, ...facts }, stored: facts };
+    }, async (tx, refundId, stored) => ({
+      ...(await refundDetail(tx, refundId, await loadShopInfo(tx))),
+      emailQueued: storedValue(stored, 'emailQueued', false),
+      exceedsExpectedCash: storedValue(stored, 'exceedsExpectedCash', false),
+    }));
   }
 
   // ---------- Customer documents (G19, contract ask 7) ----------
@@ -597,7 +675,7 @@ export class InvoicesService {
       });
       const voided = new Set(invoices.filter((i) => i.voidedAt).map((i) => i.id));
       const voidedSales = await tx.payment.aggregate({
-        where: { customerId, kind: 'SALE', invoiceId: { in: [...voided] }, businessDate: { gte: new Date(`${year}-01-01T00:00:00Z`) } },
+        where: { customerId, kind: 'SALE', invoiceId: { in: [...voided] }, businessDate: { gte: new Date(`${year}-01-01T00:00:00Z`), lte: new Date(`${year}-12-31T00:00:00Z`) } },
         _sum: { amountMinor: true },
       });
       return {

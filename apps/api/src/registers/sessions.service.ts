@@ -116,6 +116,11 @@ export class RegisterSessionsService {
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
   }
 
+  private replayDto(tx: ScopedTx, actor: Actor, id: string | null): Promise<RegisterSessionDto> {
+    if (!id) throw new Error('register idempotency key without a result id');
+    return this.dtoOrThrow(tx, actor, id);
+  }
+
   private async dtoOrThrow(tx: ScopedTx, actor: Actor, id: string): Promise<RegisterSessionDto> {
     const dto = await sessionDto(tx, actor, id);
     if (!dto) throw apiError('NOT_FOUND', undefined, SESSION_NOT_FOUND);
@@ -251,9 +256,10 @@ export class RegisterSessionsService {
               resultId: session.id,
             };
           },
+          // A replay answers for the caller (re-rendered from the session id, never the first caller's view).
+          (id) => this.replayDto(tx, actor, id),
         );
-        // A replay answers for the caller (the stored DTO may be another view of the same session).
-        return r.replayed && r.resultId ? this.dtoOrThrow(tx, actor, r.resultId) : r.body;
+        return r.body;
       });
     } catch (err) {
       // Belt and braces: the partial unique index (one OPEN session per register) behind the register lock.
@@ -404,13 +410,24 @@ export class RegisterSessionsService {
             after: { cashMovementId: m.id, amountMinor: m.amountMinor, reason: m.reason },
           });
           const names = await people(tx, [actor.userId]);
-          const res: CashMovementResponse = {
-            movement: cashMovementDto(m, names),
+          const facts = {
             // RG2.3 / G5: a pay-out above the drawer's expected cash is allowed with a warning.
             exceedsExpectedCash: input.kind === 'PAY_OUT' && input.amountMinor > expected,
             expectedCashMinor: expected,
           };
-          return { status: 201, body: res, resultId: m.id };
+          const res: CashMovementResponse = { movement: cashMovementDto(m, names), ...facts };
+          return { status: 201, body: res, resultId: m.id, stored: facts };
+        },
+        // A replay re-renders the movement; `blind` below strips expected cash for the replaying actor.
+        async (id, stored) => {
+          const m = id ? await tx.cashMovement.findFirst({ where: { id } }) : null;
+          if (!m) throw notFound();
+          const names = await people(tx, [m.createdByUserId]);
+          return {
+            movement: cashMovementDto(m, names),
+            exceedsExpectedCash: stored.exceedsExpectedCash === true,
+            ...(typeof stored.expectedCashMinor === 'number' ? { expectedCashMinor: stored.expectedCashMinor } : {}),
+          } as CashMovementResponse;
         },
       );
       return r.body;
@@ -550,6 +567,8 @@ export class RegisterSessionsService {
           };
           const rows = await loadSessionRows(tx, session, close);
           const report = zReportSummary(rows.input);
+          // Stored as computed here; the register_sessions guard trigger recomputes it in SQL at OPEN → CLOSED
+          // (`app_session_expected_cash`, under this FOR UPDATE lock) and refuses a close that disagrees.
           const expected = report.drawer.expectedMinor;
           const overShort = input.countedCashMinor - expected;
           if (
@@ -611,8 +630,9 @@ export class RegisterSessionsService {
             resultId: sessionId,
           };
         },
+        (id) => this.replayDto(tx, actor, id),
       );
-      return r.replayed && r.resultId ? this.dtoOrThrow(tx, actor, r.resultId) : r.body;
+      return r.body;
     });
   }
 

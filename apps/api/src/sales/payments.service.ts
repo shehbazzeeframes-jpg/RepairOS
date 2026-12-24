@@ -17,13 +17,13 @@ import {
   type TakeInvoicePaymentInput,
   type TicketPaymentState,
 } from '@repairos/contracts';
-import { recomputeInvoiceBalance, recomputeTicketPayment, type ScopedTx, type Ticket } from '@repairos/db';
+import { recomputeInvoiceBalance, recomputeTicketPayment, type ScopedTx, type Ticket, TxRetryError } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { apiError, forbidden, notFound } from '../common/errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReceiptEmailService } from '../sales-print/sales-print.module';
-import { lockInvoices, lockTickets } from '../repair/locks';
+import { lockCustomersKeyShare, lockInvoices, lockTickets } from '../repair/locks';
 import { loadShopInfo, type ShopInfo } from '../repair/read';
 import { billToSnapshot, ticketEvent } from './issue';
 import {
@@ -38,6 +38,7 @@ import {
   resolveGiveBack,
   resolveTenders,
   salesSettings,
+  storedValue,
   type TenderIn,
 } from './money';
 import { invoiceDetail, loadInvoice, paymentDtos, refundDetail } from './sales-read';
@@ -51,10 +52,18 @@ async function netDepositOf(tx: ScopedTx, ticketId: string) {
   return { rows, net: rows.reduce((s, p) => s + p.amountMinor, 0) };
 }
 
+/**
+ * Level 3 → 4: KEY SHARE on the ticket's customer (the deposit / deposit refund references it; an erase takes it FOR
+ * UPDATE, so the FK lock must not come after the ticket lock), then the ticket FOR NO KEY UPDATE, re-read.
+ */
 async function lockedTicket(tx: ScopedTx, id: string): Promise<Ticket> {
+  const pre = await tx.ticket.findFirst({ where: { id }, select: { customerId: true } });
+  if (!pre) throw notFound();
+  await lockCustomersKeyShare(tx, [pre.customerId]);
   await lockTickets(tx, [id], 'update');
   const t = await tx.ticket.findFirst({ where: { id } });
   if (!t) throw notFound();
+  if (t.customerId !== pre.customerId) throw new TxRetryError('ticket customer changed before its lock');
   return t;
 }
 
@@ -231,16 +240,24 @@ export class PaymentsService {
       });
       if (emailTo) await this.receipts.queueInTx(tx, actor, { paymentId: payment.id }, { to: emailTo }, now);
       const [dto] = await paymentDtos(tx, [payment]);
+      const facts = {
+        changeMinor: r.changeMinor,
+        depositNetMinor: after.depositMinor,
+        ticketPaymentState: after.paymentState as TicketPaymentState,
+        emailQueued: emailTo !== null,
+      };
+      return { status: 201, resultId: payment.id, body: { payment: dto!, ...facts }, stored: facts };
+    }, async (tx, paymentId, stored) => {
+      const payment = await tx.payment.findFirst({ where: { id: paymentId } });
+      if (!payment) throw notFound();
+      const [dto] = await paymentDtos(tx, [payment]);
+      const t = await tx.ticket.findFirst({ where: { id: ticketId }, select: { depositMinor: true, paymentState: true } });
       return {
-        status: 201,
-        resultId: payment.id,
-        body: {
-          payment: dto!,
-          changeMinor: r.changeMinor,
-          depositNetMinor: after.depositMinor,
-          ticketPaymentState: after.paymentState as TicketPaymentState,
-          emailQueued: emailTo !== null,
-        },
+        payment: dto!,
+        changeMinor: storedValue(stored, 'changeMinor', 0),
+        depositNetMinor: storedValue(stored, 'depositNetMinor', t?.depositMinor ?? 0),
+        ticketPaymentState: storedValue(stored, 'ticketPaymentState', (t?.paymentState ?? 'NONE') as TicketPaymentState),
+        emailQueued: storedValue(stored, 'emailQueued', false),
       };
     });
   }
@@ -252,7 +269,9 @@ export class PaymentsService {
       const session = await requireOpenSession(tx, data.sessionId);
       const shop = await loadShopInfo(tx);
       const settings = await salesSettings(tx);
-      await loadInvoice(tx, invoiceId);
+      const pre = await loadInvoice(tx, invoiceId);
+      // Level 3 KEY SHARE on the invoice's customer (the payments reference it) before the tickets (level 4).
+      await lockCustomersKeyShare(tx, [pre.customerId]);
       const ticketIds = [
         ...new Set(
           (await tx.invoiceLine.findMany({ where: { invoiceId, ticketId: { not: null } }, select: { ticketId: true } })).map((l) => l.ticketId!),
@@ -309,10 +328,23 @@ export class PaymentsService {
       // One receipt per payment request (the first tender row; the receipt shows the invoice's payments).
       if (emailTo) await this.receipts.queueInTx(tx, actor, { paymentId: rows[0]!.id }, { to: emailTo }, now);
       const payments = await tx.payment.findMany({ where: { id: { in: rows.map((x) => x.id) } } });
+      const facts = { paymentIds: rows.map((x) => x.id), changeMinor: r.changeMinor, emailQueued: emailTo !== null };
       return {
         status: 201,
         resultId: rows[0]!.id,
-        body: { payments: await paymentDtos(tx, payments), changeMinor: r.changeMinor, invoice: await invoiceDetail(tx, actor, invoiceId, shop, now), emailQueued: emailTo !== null },
+        body: { payments: await paymentDtos(tx, payments), changeMinor: r.changeMinor, invoice: await invoiceDetail(tx, actor, invoiceId, shop, now), emailQueued: facts.emailQueued },
+        stored: facts,
+      };
+    }, async (tx, firstPaymentId, stored) => {
+      // Older keys stored the whole body: their payment ids are in `payments[].id`.
+      const legacy = Array.isArray(stored.payments) ? (stored.payments as { id: string }[]).map((p) => p.id) : [firstPaymentId];
+      const ids = storedValue<string[]>(stored, 'paymentIds', legacy);
+      const payments = await tx.payment.findMany({ where: { id: { in: ids } } });
+      return {
+        payments: await paymentDtos(tx, payments),
+        changeMinor: storedValue(stored, 'changeMinor', 0),
+        invoice: await invoiceDetail(tx, actor, invoiceId, await loadShopInfo(tx), now),
+        emailQueued: storedValue(stored, 'emailQueued', false),
       };
     });
   }
@@ -335,6 +367,6 @@ export class PaymentsService {
         { full: false, methodCheck: false, now },
       );
       return { status: 201, resultId: done.refundId, body: await refundDetail(tx, done.refundId, shop) };
-    });
+    }, async (tx, refundId) => refundDetail(tx, refundId, await loadShopInfo(tx)));
   }
 }

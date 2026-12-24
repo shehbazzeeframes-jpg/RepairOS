@@ -31,12 +31,15 @@ export interface MoneyResult<T> {
   status: number;
   body: T;
   resultId?: string | null;
+  /** Actor-neutral facts kept with the key for a replay (see `IdempotentWork.stored`). */
+  stored?: Record<string, unknown>;
 }
 
 /**
  * One money transaction with its key: `requireSalesKey` + `runIdempotent` (claim first, replay, 422 on mismatch,
  * complete in-tx) from registers/idempotency.ts. Retried as a whole on deadlock / TxRetryError (the claim rolls back
- * too). `request` is what is hashed: route params plus the parsed body.
+ * too). `request` is what is hashed: route params plus the parsed body. `replay` re-renders a completed key's response
+ * for the current actor from its result id (in the same transaction).
  */
 export async function moneyTx<T>(
   prisma: PrismaService,
@@ -45,11 +48,20 @@ export async function moneyTx<T>(
   header: string | undefined,
   request: unknown,
   fn: (tx: ScopedTx) => Promise<MoneyResult<T>>,
+  replay: (tx: ScopedTx, resultId: string, stored: Record<string, unknown>) => Promise<T>,
 ): Promise<MoneyResult<T>> {
   const key = requireSalesKey(header);
-  return prisma
-    .forShop({ shopId: actor.shopId, userId: actor.userId })
-    .tx((tx) => runIdempotent<T>(tx, { shopId: actor.shopId, userId: actor.userId, scope, key, request }, () => fn(tx)));
+  return prisma.forShop({ shopId: actor.shopId, userId: actor.userId }).tx((tx) =>
+    runIdempotent<T>(tx, { shopId: actor.shopId, userId: actor.userId, scope, key, request }, () => fn(tx), (resultId, stored) => {
+      if (!resultId) throw new Error(`Idempotency key of ${scope} has no result id`);
+      return replay(tx, resultId, stored);
+    }),
+  );
+}
+
+/** Reads an actor-neutral fact stored with a key (`fallback` when an older key lacks it). */
+export function storedValue<V>(stored: Record<string, unknown>, field: string, fallback: V): V {
+  return field in stored ? (stored[field] as V) : fallback;
 }
 
 // ---------- Register session (E8) ----------

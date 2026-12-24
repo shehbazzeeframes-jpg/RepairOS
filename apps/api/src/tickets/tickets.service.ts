@@ -564,6 +564,8 @@ export class TicketsService {
         tx,
         { shopId: actor.shopId, userId: actor.userId, scope: 'ticket.collect_unpaid', key: unpaidKey, request: { ticketId: id, ...input } },
         async () => ({ status: 200, body: await this.changeStatusIn(tx, actor, id, input, now), resultId: id }),
+        // R1: a replay re-renders the ticket for the caller (line costs only for those who may see them).
+        async () => ticketDetail(tx, id, await loadShopInfo(tx), now, lineViewer(actor)),
       );
       return out.body;
     });
@@ -667,6 +669,7 @@ export class TicketsService {
         tx,
         { shopId: actor.shopId, userId: actor.userId, scope: 'ticket.cancel_deposit', key: refundKey, request: { ticketId: id, ...input } },
         async () => ({ status: 200, body: await this.cancelIn(tx, actor, id, input, now), resultId: id }),
+        async () => ticketDetail(tx, id, await loadShopInfo(tx), now, lineViewer(actor)),
       );
       return out.body;
     });

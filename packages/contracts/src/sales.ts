@@ -771,6 +771,8 @@ export const CheckoutInput = z
     buyerTaxId: z.string().trim().max(30, 'Use 30 characters or fewer').nullish().transform((v) => v || null),
     note: optionalNote(300),
     expectedTotalMinor: z.number().int().min(0),
+    /** The preview's `ticketItemsVersions`. Required for every ticket of the sale (400 VALIDATION_FAILED otherwise, E5);
+     *  optional in the schema only so retail-only carts can leave it out. */
     ticketItemsVersions: z.record(z.string(), RecordVersion).default({}),
     tenders: z.array(TenderInput).max(20).default([]),
     depositReturn: z.array(GiveBackTenderInput).max(5).optional(),

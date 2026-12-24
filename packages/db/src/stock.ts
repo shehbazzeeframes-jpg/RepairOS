@@ -50,6 +50,8 @@ export interface StockMove {
   quantity: number;
   /**
    * Receipts: the unit cost entered (null/undefined = no cost entered → the average is kept).
+   * SALE_RETURN: the original sale line's cost (story SA1.6), recorded on the movement; null/undefined = the current
+   * average. It never changes the average (not a costing kind).
    * Other kinds: ignored; the movement records the product's current average as its cost.
    */
   unitCostMinor?: number | null;
@@ -225,6 +227,8 @@ export async function applyStockMovements(tx: RawSqlTx, opts: ApplyStockOptions,
     if (COSTING_KINDS.has(m.kind)) {
       unitCost = m.unitCostMinor ?? null;
       avgAfter = weightedAverageCostDb(before, avgBefore, m.quantity, unitCost);
+    } else if (m.kind === 'SALE_RETURN') {
+      unitCost = m.unitCostMinor ?? avgBefore;
     } else {
       unitCost = avgBefore;
     }

@@ -121,14 +121,14 @@ describe('checkout (CO3–CO5, PY1, SA1)', () => {
     const stale = await team.owner.agent
       .post('/api/sales/checkout')
       .set('Idempotency-Key', key())
-      .send({ sessionId: session, ticketIds: [t.id], expectedTotalMinor: p.totals.totalMinor + 100, tenders: [{ method: 'CASH', amountMinor: p.totals.totalMinor, tenderedMinor: p.totals.totalMinor }] });
+      .send({ sessionId: session, ticketIds: [t.id], expectedTotalMinor: p.totals.totalMinor + 100, ticketItemsVersions: p.ticketItemsVersions, tenders: [{ method: 'CASH', amountMinor: p.totals.totalMinor, tenderedMinor: p.totals.totalMinor }] });
     expect(stale.status).toBe(409);
     expect(stale.body.code).toBe('TOTALS_CHANGED');
     expect(stale.body.details.preview.totals.totalMinor).toBe(p.totals.totalMinor);
     const card = await team.owner.agent
       .post('/api/sales/checkout')
       .set('Idempotency-Key', key())
-      .send({ sessionId: session, ticketIds: [t.id], expectedTotalMinor: p.totals.totalMinor, tenders: [{ method: 'CARD', amountMinor: p.totals.totalMinor, reference: '4111 1111 1111 1111' }] });
+      .send({ sessionId: session, ticketIds: [t.id], expectedTotalMinor: p.totals.totalMinor, ticketItemsVersions: p.ticketItemsVersions, tenders: [{ method: 'CARD', amountMinor: p.totals.totalMinor, reference: '4111 1111 1111 1111' }] });
     expect(card.body.code).toBe('CARD_NUMBER_NOT_ALLOWED');
     // Over-paying by card is refused; cash under the total without allow_unpaid is refused.
     const over = await sell(team.owner.agent, session, { ticketIds: [t.id] }, { pay: (due) => [{ method: 'CARD', amountMinor: due + 100 }] });
@@ -141,7 +141,7 @@ describe('checkout (CO3–CO5, PY1, SA1)', () => {
   it('idempotency: missing key 400, replay returns the same invoice, another body 422, 10 parallel → 1 invoice', async () => {
     const t = await gbTicket(3000);
     const p = await preview(team.owner.agent, { ticketIds: [t.id] });
-    const body = { sessionId: session, ticketIds: [t.id], expectedTotalMinor: p.totals.totalMinor, tenders: [{ method: 'CARD', amountMinor: p.totals.totalMinor }] };
+    const body = { sessionId: session, ticketIds: [t.id], expectedTotalMinor: p.totals.totalMinor, ticketItemsVersions: p.ticketItemsVersions, tenders: [{ method: 'CARD', amountMinor: p.totals.totalMinor }] };
     expect((await team.owner.agent.post('/api/sales/checkout').send(body)).body.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
     const k = key();
     const results = await Promise.all(Array.from({ length: 10 }, () => team.owner.agent.post('/api/sales/checkout').set('Idempotency-Key', k).send(body)));
@@ -152,6 +152,50 @@ describe('checkout (CO3–CO5, PY1, SA1)', () => {
     const reuse = await team.owner.agent.post('/api/sales').set('Idempotency-Key', k).send({ ...body, note: 'different' });
     expect(reuse.status).toBe(422);
     expect(reuse.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+  });
+
+  it('a ticket sale without the items versions is refused (E5): 400 VALIDATION_FAILED, nothing written', async () => {
+    const t = await gbTicket(2500);
+    const p = await preview(team.owner.agent, { ticketIds: [t.id] });
+    const res = await team.owner.agent
+      .post('/api/sales/checkout')
+      .set('Idempotency-Key', key())
+      .send({ sessionId: session, ticketIds: [t.id], expectedTotalMinor: p.totals.totalMinor, tenders: [{ method: 'CARD', amountMinor: p.totals.totalMinor }] });
+    expect(res.status, JSON.stringify(res.body)).toBe(400);
+    expect(res.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(await adminDb.invoiceLine.count({ where: { ticketId: t.id } })).toBe(0);
+  });
+
+  it('replay re-renders for the replaying actor: owner checks out with key K, front desk replays K → no cost fields', async () => {
+    const p0 = await product(3);
+    const t = await gbTicket(2000);
+    const k = key();
+    const cart = { ticketIds: [t.id], lines: [{ kind: 'PRODUCT', productId: p0.id, quantity: 1 }] };
+    const first = await sell(team.owner.agent, session, cart, { key: k, pay: (due) => [{ method: 'CARD', amountMinor: due }], expect: 201 });
+    // The owner sees costs and margins.
+    expect(first.body.invoice.lines.some((l) => typeof l.unitCostMinor === 'number')).toBe(true);
+    const body = {
+      sessionId: session,
+      ...cart,
+      expectedTotalMinor: first.preview.totals.totalMinor,
+      ticketItemsVersions: first.preview.ticketItemsVersions,
+      tenders: [{ method: 'CARD', amountMinor: first.preview.totals.amountToPayMinor }],
+    };
+    const replay = await team.frontDesk.agent.post('/api/sales/checkout').set('Idempotency-Key', k).send(body);
+    expect(replay.status, JSON.stringify(replay.body)).toBe(201);
+    expect(replay.body.invoice.id).toBe(first.body.invoice.id);
+    for (const l of replay.body.invoice.lines as Record<string, unknown>[]) {
+      expect(l.unitCostMinor ?? null).toBeNull();
+      expect(l.marginMinor ?? null).toBeNull();
+    }
+    expect(JSON.stringify(replay.body)).not.toContain('"marginMinor":');
+    // The actor-neutral facts survive the replay; nothing new was written.
+    expect(replay.body).toMatchObject({ changeMinor: first.body.changeMinor, emailQueued: false, print: first.body.print });
+    expect(await adminDb.invoice.count({ where: { id: first.body.invoice.id } })).toBe(1);
+    // The stored key keeps only the result id and neutral facts, never the rendered invoice.
+    const stored = await adminDb.salesIdempotencyKey.findFirstOrThrow({ where: { shopId: team.owner.shopId, scope: 'sales.checkout', key: k } });
+    expect(stored.resultId).toBe(first.body.invoice.id);
+    expect(JSON.stringify(stored.responseJson)).not.toContain('unitCostMinor');
   });
 
   it('numbers stay gapless under parallel checkouts (number taken last)', async () => {

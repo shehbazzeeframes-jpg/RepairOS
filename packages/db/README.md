@@ -405,7 +405,7 @@ id])` and composite FKs only (no Prisma relations). A money row's `(shopId, sess
 | 1c | `registers` | `FOR UPDATE` (`lockRegisters`) | register edit/archive, session open (number = max + 1) |
 | 1d | `register_sessions` | `FOR SHARE` when money is recorded in it; `FOR UPDATE` on close, count attempt, note (`lockRegisterSession`) | checkout, deposit, payment, refund, void, cash movement / close |
 | 2 | `ticket_statuses` | as Sprint 2 | collect on checkout, void with un-collect |
-| 3 | `customers` | `FOR KEY SHARE` (`lockCustomersKeyShare`) for money rows; erase keeps `FOR UPDATE` | every money row with a customer |
+| 3 | `customers` | `FOR KEY SHARE` (`lockCustomersKeyShare`) for money rows; `FOR UPDATE` (`lockCustomers`) only when the path refreshes the customer's counters (checkout that collects, void that may un-collect, ticket status/cancel paths); erase keeps `FOR UPDATE` | every money row with a customer: checkout, deposit, invoice payment, deposit refund, refund, void |
 | 4 / 4b | tickets, ticket items | as Sprint 3 | checkout of tickets, void, warranty lines |
 | 4b-1 | `invoices` | `FOR NO KEY UPDATE`, sorted (`lockInvoices`) | take payment, refund, void |
 | 4b-2 | `invoice_lines`, `payments`, `refunds`, `refund_lines`, `cash_movements`, notes | insert only | — |
@@ -421,6 +421,17 @@ commit). Paths: checkout = key → session (share) → statuses → customer →
 number → invoice/lines/payments → `recomputeInvoiceBalance` → `recomputeTicketPayment`; refund/void = key → session
 (share) → statuses → customer → tickets → items → invoice → products → levels → credit-note number.
 
+**Idempotency storage (R1, review fix):** a completed key stores its `resultId` and only the response's actor-neutral
+facts (`changeMinor`, `emailQueued`, `exceedsExpectedCash`, payment ids, …) in `responseJson.body`, never the rendered
+response. A replay re-renders the response for the CURRENT actor from `resultId` (`runIdempotent(…, replay)` in
+`apps/api/src/registers/idempotency.ts`), so an owner's costs / margins or expected cash are never replayed to someone
+else. A different body under the same key is still `422 IDEMPOTENCY_KEY_REUSED`.
+
+**Returns (SA1.6):** `SALE_RETURN` takes a caller-supplied `unitCostMinor` (the sale line's cost; refund and void pass
+it) and never changes the average. A refund decides restockability from the stock the line took (its SALE movements,
+or the ticket item's net TICKET_USE for a ticket part) minus earlier returns, not from today's `trackStock`, and passes
+`allowUntracked: true`.
+
 **Money records are immutable** (CLAUDE.md rule 4); the app role's grants and the triggers (which bind the owner too):
 
 | Table | App role | Trigger |
@@ -428,7 +439,7 @@ number → invoice/lines/payments → `recomputeInvoiceBalance` → `recomputeTi
 | `invoice_lines`, `refund_lines`, `cash_movements`, `register_session_notes` | SELECT, INSERT | `app_sales_append_only`: any UPDATE refused |
 | `payments`, `refunds` | SELECT, INSERT | `app_sales_unlink_only`: only `customerId → NULL` inside erase |
 | `invoices` | SELECT, INSERT, UPDATE of `paidMinor`, `creditedMinor`, `refundedMinor`, `balanceDueMinor`, `status`, `voidedAt`, `voidedByUserId`, `voidReason`, `voidNote` | `app_invoices_guard` (BEFORE INSERT OR UPDATE): other columns immutable, void columns set once, `customerId` only unlinked by erase, and the cached columns ALWAYS recomputed by `app_invoice_compute` (so a wrong value cannot be written) |
-| `register_sessions` | SELECT, INSERT, UPDATE of the close columns, `countAttempts`, `zReport`, `version` | `app_register_sessions_guard`: opening columns immutable, count attempts append-only, CLOSED never changes; `register_sessions_closed_check` requires every close column at OPEN → CLOSED |
+| `register_sessions` | SELECT, INSERT, UPDATE of the close columns, `countAttempts`, `zReport`, `version` | `app_register_sessions_guard`: opening columns immutable, count attempts append-only, CLOSED never changes, and (migration `20261228093000_sprint5_review_fixes`) a close's `expectedCashMinor` must equal `app_session_expected_cash` (`REGISTER_EXPECTED_CASH_MISMATCH`); `register_sessions_closed_check` requires every close column at OPEN → CLOSED |
 | `registers`, `shop_sales_settings`, `sales_idempotency_keys` | SELECT, INSERT, UPDATE (no DELETE) | settings: invoice/credit-note counters can only go up (`INVOICE_NUMBER_TOO_LOW`) |
 
 Erase (R4): `eraseCustomer` calls `app_erase_customer_sales` (DEFINER) after `app_erase_customer`; it sets the
@@ -445,8 +456,8 @@ register" at the primary location; shop creation + migration backfill), `app_era
 TypeScript (`src/sales.ts`): `ensureSalesDefaults`, `nextInvoiceNumber` / `nextCreditNoteNumber` (gapless,
 `{ number, prefix }`), `nextRegisterSessionNumber`, `recomputeInvoiceBalance` (no-op UPDATE; returns the cached columns),
 `recomputeTicketPayment`, `eraseCustomerSales`, `salesRequestHash` (canonical JSON → sha256), `claimSalesIdempotencyKey`
-(`claimed` / `replay` / `mismatch`), `completeSalesIdempotencyKey`, `sessionExpectedCash` (SQL mirror of contracts
-`expectedCash`). `applyStockMovements` moves gain `invoiceId`, `invoiceLineId`, `refundId` (required for SALE /
+(`claimed` / `replay` / `mismatch`), `completeSalesIdempotencyKey`, `sessionExpectedCash` (calls `app_session_expected_cash`, the SQL
+mirror of contracts `expectedCash`). `applyStockMovements` moves gain `invoiceId`, `invoiceLineId`, `refundId` (required for SALE /
 SALE_RETURN by `stock_movements_sale_check`).
 
 Seed (`src/seed-sales.ts`): every demo shop gets a closed session #1 with a Z-report (cash sale with change, split

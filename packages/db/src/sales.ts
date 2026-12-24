@@ -195,18 +195,15 @@ export async function completeSalesIdempotencyKey(
      WHERE "id" = ${claimId} AND "shopId" = app_current_shop_id()`;
 }
 
-/** Drawer cash of a session (contracts `expectedCash` mirror in SQL; voided SALE cash excluded) for reports/tests. */
+/**
+ * Drawer cash of a session (contracts `expectedCash` mirror in SQL; voided SALE cash excluded) for reports/tests. The
+ * SQL is `app_session_expected_cash`, which the register_sessions guard also uses to check a close's stored value.
+ */
 export async function sessionExpectedCash(tx: RawSqlTx, sessionId: string): Promise<number> {
-  const rows = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
-    SELECT (s."openingFloatMinor"
-      + coalesce((SELECT sum(CASE m."kind" WHEN 'PAY_IN' THEN m."amountMinor" ELSE -m."amountMinor" END)
-                    FROM "cash_movements" m WHERE m."shopId" = s."shopId" AND m."sessionId" = s."id"), 0)
-      + coalesce((SELECT sum(p."amountMinor" + p."roundingMinor") FROM "payments" p
-                   LEFT JOIN "invoices" i ON i."shopId" = p."shopId" AND i."id" = p."invoiceId"
-                   WHERE p."shopId" = s."shopId" AND p."sessionId" = s."id" AND p."method" = 'CASH'
-                     AND NOT (p."kind" = 'SALE' AND i."voidedAt" IS NOT NULL)), 0))::int AS n
-      FROM "register_sessions" s WHERE s."id" = ${sessionId} AND s."shopId" = app_current_shop_id()`);
+  const rows = await tx.$queryRaw<{ n: number | null }[]>(
+    Prisma.sql`SELECT app_session_expected_cash(app_current_shop_id(), ${sessionId}) AS n`,
+  );
   const n = rows[0]?.n;
-  if (n === undefined) throw new Error(`Register session ${sessionId} not found`);
+  if (n === undefined || n === null) throw new Error(`Register session ${sessionId} not found`);
   return Number(n);
 }

@@ -698,7 +698,7 @@ export type StockCountDetail = z.infer<typeof StockCountDetail>;
 /** GET /api/stock-counts?status&cursor · `inventory.adjust` → 200 `StockCountListResponse` (newest first). */
 export const StockCountListQuery = z.object({ status: StockCountStatus.optional(), cursor: CursorQuery, limit: z.coerce.number().int().min(1).max(100).default(25) });
 export type StockCountListQuery = z.infer<typeof StockCountListQuery>;
-export const StockCountListResponse = z.object({ items: z.array(StockCountSummary), nextCursor: z.string().nullable() });
+export const StockCountListResponse = z.object({ items: z.array(StockCountSummary), nextCursor: z.string().nullable(), hasAny: z.boolean().optional() });
 export type StockCountListResponse = z.infer<typeof StockCountListResponse>;
 
 /**

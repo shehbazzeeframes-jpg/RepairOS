@@ -1,5 +1,5 @@
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
-import { toApiError } from './api-error.filter';
+import { sendApiError, toApiError } from './api-error.filter';
 
 /**
  * express.json() that answers parse errors itself with a fixed ApiError message.
@@ -11,8 +11,7 @@ export function jsonBody(limit: string): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     parse(req, res, (err?: unknown) => {
       if (!err) return next();
-      const body = toApiError(err);
-      res.status(body.statusCode).json(body);
+      sendApiError(res, toApiError(err));
     });
   };
 }

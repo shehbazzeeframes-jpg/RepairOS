@@ -104,6 +104,8 @@ export const ShopProfile = Shop.extend({
   region: z.string().nullable(),
   postcode: z.string().nullable(),
   updatedAt: IsoDateTime,
+  /** Sprint 6 (G16): see `TaxSettings.taxReviewedAt` (the Tax page shows "Checked on …"). Optional for older responses. */
+  taxReviewedAt: IsoDateTime.nullable().optional(),
 });
 export type ShopProfile = z.infer<typeof ShopProfile>;
 

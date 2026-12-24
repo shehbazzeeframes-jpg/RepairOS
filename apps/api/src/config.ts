@@ -41,6 +41,8 @@ export interface AppConfig {
   /** express "trust proxy" setting (TRUST_PROXY), used for client IPs in logs and rate limits. */
   trustProxy: boolean | number | string;
   logLevel: string;
+  /** Sprint 6 (P4.3): statements slower than this log `ALERT slow-query` (normalised SQL, no parameters). SLOW_QUERY_MS, default 200; 0 = off. */
+  slowQueryMs: number;
   version: string;
   /** Email provider settings (D6: production requires RESEND_API_KEY and EMAIL_FROM). */
   email: EmailConfig;
@@ -232,6 +234,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     authRateLimitMax: Number(env.AUTH_RATE_LIMIT_MAX ?? 10),
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     logLevel: env.LOG_LEVEL ?? 'info',
+    slowQueryMs: Math.max(0, Number(env.SLOW_QUERY_MS ?? 200) || 0),
     version: readVersion(),
     email: loadEmailConfig(env),
     emailDelivery: parseEmailDelivery(env.EMAIL_DELIVERY, nodeEnv),

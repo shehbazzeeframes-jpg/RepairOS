@@ -502,5 +502,10 @@ export const ApiError = z.object({
    * `SEATS_IN_USE { used, newLimit, mustRemove }`, `EXPORT_TOO_LARGE { limit }`.
    */
   details: z.record(z.unknown()).optional(),
+  /**
+   * Sprint 6 (P3.2, G18): the request id, the same value as the `x-request-id` response header, so "Page could not
+   * load" can show it for support even when the header is not readable.
+   */
+  requestId: z.string().optional(),
 });
 export type ApiError = z.infer<typeof ApiError>;

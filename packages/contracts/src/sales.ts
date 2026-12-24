@@ -525,7 +525,12 @@ export const RegisterSessionListItem = z.object({
   closeNote: z.string().nullable().optional(),
   noteCount: z.number().int().min(0),
 });
-export const RegisterSessionListResponse = z.object({ items: z.array(RegisterSessionListItem), nextCursor: z.string().nullable() });
+export const RegisterSessionListResponse = z.object({
+  items: z.array(RegisterSessionListItem),
+  nextCursor: z.string().nullable(),
+  /** Sprint 6 (G17): anything exists in this shop, ignoring filters — tells "nothing yet" from "no results". */
+  hasAny: z.boolean().optional(),
+});
 export type RegisterSessionListResponse = z.infer<typeof RegisterSessionListResponse>;
 
 // ---------- Cart, preview and checkout (CO1–CO4, PY1–PY4) ----------

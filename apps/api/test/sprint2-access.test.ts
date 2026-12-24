@@ -196,7 +196,7 @@ describe('A13: X-Shop-Id', () => {
         issues: [{ code: 'BATTERY' }],
       });
     expect(res.status).toBe(409);
-    expect(res.body).toEqual({ statusCode: 409, code: 'ACTIVE_SHOP_CHANGED', message: 'You switched shop in another tab.' });
+    expect(res.body).toEqual({ statusCode: 409, code: 'ACTIVE_SHOP_CHANGED', message: 'You switched shop in another tab.', requestId: expect.any(String) });
     expect(await adminDb.customer.count({ where: { shopId: owner.shopId } })).toBe(customers);
     expect((await adminDb.shopTicketSettings.findFirstOrThrow({ where: { shopId: owner.shopId } })).nextNumber).toBe(settings.nextNumber);
 

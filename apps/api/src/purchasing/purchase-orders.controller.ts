@@ -5,6 +5,8 @@ import {
   FromLowStockInput,
   type FromLowStockResponse,
   type PurchaseOrderDetail,
+  type PurchaseOrderPrefill,
+  PurchaseOrderPrefillQuery,
   PurchaseOrderListQuery,
   type PurchaseOrderListResponse,
   type PurchaseOrderPrintData,
@@ -58,6 +60,13 @@ export class PurchaseOrdersController {
     const { response, created } = await this.pos.fromLowStock(actor, input, key);
     res.status(created ? 201 : 200);
     return response;
+  }
+
+  /** Sprint 6 (IR2.3, G21): new-PO form prefill from Low stock. Declared before `:id`. */
+  @RequirePermission('purchasing.manage')
+  @Get('prefill')
+  prefill(@CurrentActor() actor: Actor, @ZodQuery(PurchaseOrderPrefillQuery) q: PurchaseOrderPrefillQuery): Promise<PurchaseOrderPrefill> {
+    return this.pos.prefill(actor, q);
   }
 
   @RequirePermission('purchasing.receive')

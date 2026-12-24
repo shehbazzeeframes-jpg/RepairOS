@@ -16,6 +16,7 @@ import type { Actor } from '../auth/auth-context';
 import { notFound, validationFailed } from '../common/errors';
 import { localRange } from '../common/time';
 import { PrismaService } from '../prisma/prisma.service';
+import { hasAnyRows } from '../common/has-any';
 
 type Row = AuditLog & { actor: { id: string; name: string } | null };
 
@@ -72,6 +73,10 @@ export class AuditService {
       return {
         items: page.map((r) => this.summary(r, labels)),
         nextCursor: rows.length > q.limit ? encodeCursor(page[page.length - 1]!) : null,
+        // Sprint 6 (G17): any event of a known action, in any period.
+        hasAny: await hasAnyRows({ itemCount: page.length, cursor: q.cursor }, () =>
+          tx.auditLog.findFirst({ where: { action: { in: [...AUDIT_ACTIONS] } }, select: { id: true } }),
+        ),
       };
     });
   }

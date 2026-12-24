@@ -836,6 +836,8 @@ model Ticket {
   //   (and GROUP BY "firstReadyAssigneeUserId" over the period)
   @@index([shopId, firstReadyAssigneeUserId, firstReadyAt], map: "tickets_first_ready_assignee_idx")
   // Partial index (raw SQL in the migration): tickets_warranty_idx.
+  // Partial index (raw SQL, Sprint 6 polish migration): tickets_ready_first_ready_idx (shopId, firstReadyAt, id)
+  //   WHERE statusCategory = 'READY' — dashboard "Waiting for pickup over 3 days" and the ticket list sort=ready_asc.
   @@map("tickets")
 }
 
@@ -1092,6 +1094,8 @@ model Product {
 
   @@unique([shopId, id])
   @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "products_search_trgm_idx")
+  // Expression index (raw SQL, Sprint 6 polish migration): products_active_name_idx (shopId, lower(name), sku, id)
+  //   WHERE archivedAt IS NULL — product list default sort, keyset pages.
   @@map("products")
 }
 

@@ -33,6 +33,17 @@ async function main() {
   try {
     for (const shopId of [PERF_SHOP_ID, NOISE_SHOP_ID]) {
       // Children first (RESTRICT FKs), then the shop's Sprint 2 data, memberships and the shop itself.
+      // Sprint 6 perf rows (scripts/seed-perf-s6.ts), children first. FK triggers are skipped for this bulk delete
+      // (dev/scratch only): nothing indexes tickets."invoiceId", so each invoice delete would scan every ticket.
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`);
+          for (const t of ['refunds', 'invoices', 'register_sessions', 'registers', 'stock_movements', 'stock_levels', 'stock_counts', 'locations']) {
+            await tx.$executeRawUnsafe(`DELETE FROM ${t} WHERE "shopId" = $1`, shopId);
+          }
+        },
+        { timeout: 120_000 },
+      );
       // Sprint 3 A rows
       for (const t of ['quote_decisions', 'quote_revisions', 'ticket_items', 'attachments', 'service_parts', 'services', 'products', 'shop_print_settings', 'terms_versions', 'shop_counters']) {
         await prisma.$executeRawUnsafe(`DELETE FROM ${t} WHERE "shopId" = $1`, shopId);

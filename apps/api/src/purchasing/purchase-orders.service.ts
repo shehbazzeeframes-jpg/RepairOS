@@ -11,6 +11,8 @@ import {
   MAX_STOCK_QUANTITY,
   PO_PRINT_TAX_NOTE,
   type PurchaseOrderDetail,
+  type PurchaseOrderPrefill,
+  type PurchaseOrderPrefillQuery,
   type PurchaseOrderListQuery,
   type PurchaseOrderListResponse,
   type PurchaseOrderPrintData,
@@ -42,6 +44,7 @@ import {
   shareProducts,
   shareSuppliers,
 } from './po-locks';
+import { hasAnyRows } from '../common/has-any';
 
 export type CreatePurchaseOrderData = ReturnType<typeof CreateSchema.parse>;
 export type UpdatePurchaseOrderData = ReturnType<typeof UpdateSchema.parse>;
@@ -101,7 +104,9 @@ export class PurchaseOrdersService {
         q.status === 'open' ? ['DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED'] : q.status === 'all' ? ['DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'] : [q.status];
       // R1: receive-only users never see DRAFTs.
       const visible = viewer.canManage ? statuses : statuses.filter((s) => s !== 'DRAFT');
-      if (visible.length === 0) return { items: [], nextCursor: null };
+      // Sprint 6 (G17): what this viewer may see at all (receive-only users: no DRAFTs).
+      const probe = () => tx.purchaseOrder.findFirst({ where: viewer.canManage ? {} : { status: { not: 'DRAFT' } }, select: { id: true } });
+      if (visible.length === 0) return { items: [], nextCursor: null, hasAny: await hasAnyRows({ itemCount: 0 }, probe) };
       where.push(Prisma.sql`po."status" = ANY(${visible}::text[])`);
       if (q.supplierId) where.push(Prisma.sql`po."supplierId" = ${q.supplierId}`);
       if (q.productId) {
@@ -126,7 +131,42 @@ export class PurchaseOrdersService {
       const ordered = page.map((id) => byId.get(id)!).filter(Boolean);
       const items = await poSummaries(tx, ordered, shop, viewer);
       const last = ordered[ordered.length - 1];
-      return { items, nextCursor: ids.length > q.limit && last ? encodeKeyset([last.createdAt.toISOString(), last.id]) : null };
+      return {
+        items,
+        nextCursor: ids.length > q.limit && last ? encodeKeyset([last.createdAt.toISOString(), last.id]) : null,
+        hasAny: await hasAnyRows({ itemCount: items.length, cursor: q.cursor }, probe),
+      };
+    });
+  }
+
+  /** Sprint 6 (IR2.3, G21): the new-PO form prefill. Reads only; one product read + the default-cost read. */
+  async prefill(actor: Actor, q: PurchaseOrderPrefillQuery): Promise<PurchaseOrderPrefill> {
+    const viewer = poViewer(actor.role);
+    return this.db(actor).tx(async (tx) => {
+      const shop = await loadShopInfo(tx);
+      const supplierRow = q.supplierId ? await tx.supplier.findFirst({ where: { id: q.supplierId, archivedAt: null }, select: { id: true, name: true } }) : null;
+      const ids = q.lines.map((l) => l.productId);
+      const products = ids.length
+        ? await tx.product.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true, name: true, sku: true, supplierSku: true, costMinor: true } })
+        : [];
+      const byId = new Map(products.map((p) => [p.id, p]));
+      const costs = supplierRow && viewer.canViewCost ? await defaultUnitCosts(tx, supplierRow.id, products) : new Map<string, number>();
+      const lines = q.lines.flatMap((l) => {
+        const p = byId.get(l.productId);
+        if (!p) return [];
+        const cost = viewer.canViewCost ? (costs.get(p.id) ?? p.costMinor ?? 0) : null;
+        return [
+          {
+            productId: p.id,
+            name: p.name,
+            sku: p.sku,
+            supplierSku: p.supplierSku,
+            quantity: l.quantity,
+            ...(cost !== null ? { unitCost: { amountMinor: cost, currency: shop.currency } } : {}),
+          },
+        ];
+      });
+      return { supplier: supplierRow ? { id: supplierRow.id, name: supplierRow.name, archived: false } : null, lines, skipped: q.lines.length - lines.length };
     });
   }
 

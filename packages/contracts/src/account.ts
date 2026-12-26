@@ -106,6 +106,22 @@ export const TWO_FACTOR_PROMPT_REPEAT_DAYS = 14;
 export const TwoFactorDisableInput = z.object({ password: z.string().min(1).max(128), code: z.string().trim().min(6).max(32) });
 export type TwoFactorDisableInput = z.infer<typeof TwoFactorDisableInput>;
 
+/**
+ * POST /api/auth/two-factor/generate-backup-codes body (review B1). New backup codes need the password and a current
+ * authenticator code: a backup code is refused here, so a password alone can never mint codes that turn 2FA off.
+ * Missing or wrong → 400 VALIDATION_FAILED; 5 wrong codes (shared with the sign-in step and disable) → 429.
+ */
+export const TwoFactorBackupCodesInput = z.object({
+  password: z.string().min(1).max(128),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.'),
+});
+export type TwoFactorBackupCodesInput = z.infer<typeof TwoFactorBackupCodesInput>;
+
+/** Review S7: wrong passwords on the session re-check (revoke sessions) per user / per IP, per 15 minutes. */
+export const PASSWORD_RECHECK_MAX_FAILURES = 5;
+export const PASSWORD_RECHECK_IP_MAX_FAILURES = 20;
+export const PASSWORD_RECHECK_WINDOW_SECONDS = 15 * 60;
+
 /** POST /api/me/2fa-prompt-dismiss → 204 (sets `users.twoFactorPromptDismissedAt = now`). */
 export const TWO_FACTOR_PROMPT_DISMISS_PATH = '/api/me/2fa-prompt-dismiss';
 

@@ -298,7 +298,8 @@ describe('AS1: two-step verification (TOTP + backup codes)', () => {
     expect((await fourth.post('/api/auth/two-factor/verify-backup-code').send({ code })).status).not.toBe(200);
 
     // New backup codes: emailed notice (no codes in it).
-    const regen = await agent.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD }).expect(200);
+    // Review B1: new codes need a current authenticator code too.
+    const regen = await agent.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: totp(secret) }).expect(200);
     expect(regen.body.backupCodes).toHaveLength(10);
     const regenMail = await lastEmailTo(email);
     expect(regenMail?.subject).toBe('New backup codes created');

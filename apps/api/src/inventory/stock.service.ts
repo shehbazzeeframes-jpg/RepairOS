@@ -386,9 +386,14 @@ export class StockService {
   /**
    * SL2.2 `stock-integrity-check`: Σ movements vs on-hand for one shop or (null) every shop. Logs an ERROR per
    * mismatch with shop and product ids and never fixes anything. For the daily job (`runDaily` / worker step).
+   * One shop runs inside that shop's tenant transaction (review S8: the single-shop function refuses the app role
+   * without a tenant context); every shop uses the all-shops scan, which refuses a tenant transaction.
    */
   async integrityCheck(shopId: string | null = null): Promise<StockIntegrityProblem[]> {
-    const problems = await stockIntegrityCheck(this.prisma.base, shopId);
+    const problems =
+      shopId === null
+        ? await stockIntegrityCheck(this.prisma.base, null)
+        : await this.prisma.forShop({ shopId }).tx((tx) => stockIntegrityCheck(tx, shopId));
     for (const p of problems) {
       this.logger.error(`Stock ledger mismatch shop=${p.shopId} product=${p.productId} location=${p.locationId} onHand=${p.onHand} ledger=${p.ledger}`);
     }

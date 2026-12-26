@@ -6,7 +6,7 @@ Prisma schema, migrations, seed and the tenant-scoped client for RepairOS.
 
 | From the repo root | What it does |
 |---|---|
-| `pnpm db:migrate` | `prisma migrate deploy` + `prisma generate` + set the `repairos_app` password from `APP_DATABASE_URL` |
+| `pnpm db:migrate` | `prisma migrate deploy` + `prisma generate` + `app_secure_schema()` (SEC-11 owners and FORCE RLS) + set the `repairos_app` password from `APP_DATABASE_URL` |
 | `pnpm db:seed` | Idempotent dev seed (see below) |
 | `pnpm db:seed:perf` | Perf dataset (50k customers, 100k tickets) in the dev/scratch DB; NOT part of `db:seed` (see `PERF.md`) |
 | `pnpm --filter @repairos/db seed:perf:s6` | Sprint 6 perf rows on top of `db:seed:perf` (invoices, sessions, parts, stock); `perf:explain:s6` prints the plans (see `PERF-S6.md`) |
@@ -46,12 +46,46 @@ VAT / Rs 24,999), parts with costs and linked default parts, quote and print set
 its first open tickets (amounts from the contracts tax engine, as the API stores them). The US shop also has one quote
 (Q1, copied link) awaiting approval. Re-running replaces the price list, parts and lines of these shops.
 
-## Two database roles
+## Database roles
 
 | Env var | Role | Used by | RLS |
 |---|---|---|---|
-| `DATABASE_URL` | `repairos` (table owner) | migrations, seed | bypassed (table owner) |
-| `APP_DATABASE_URL` | `repairos_app` | API (and later the worker) | **enforced** |
+| `DATABASE_URL` | migrating login (`repairos` locally, `neondb_owner` on Neon) | migrations, seed | bypassed only if the login itself is superuser/`BYPASSRLS`; otherwise enforced (it reaches the tables as a member of `repairos_owner`) |
+| `APP_DATABASE_URL` | `repairos_app` | API, worker, support CLIs | **enforced** |
+| none (`NOLOGIN`) | `repairos_owner` | owns every table in `public` except `_prisma_migrations` | **enforced** (FORCE, no `BYPASSRLS`) |
+| none (`NOLOGIN`) | `repairos_definer` | owns every `SECURITY DEFINER` function in `public` | bypassed (`BYPASSRLS`): the functions filter by shop themselves |
+
+**SEC-11 (review S6).** Every tenant table and `shops` has `FORCE ROW LEVEL SECURITY`, and its owner is
+`repairos_owner` (`NOLOGIN NOSUPERUSER NOBYPASSRLS`), so the table owner sees no tenant row without `app.shop_id`
+(and only that shop's rows with it). The SECURITY DEFINER functions (cross-shop jobs, token lookups, search, erase)
+need every shop, so they belong to `repairos_definer` (`NOLOGIN BYPASSRLS`); the allow-list with reasons is in
+`apps/api/test/schema.test.ts`, which also proves that `repairos_owner`, and a non-bypass login that is a member of it,
+read zero rows of every tenant table. Migration `20270104090000_sec11_force_rls_roles` creates both roles if missing,
+grants the migrating login membership (`INHERIT` on `repairos_owner`, `SET` only on `repairos_definer`; role
+attributes such as `BYPASSRLS` are never inherited), and creates `app_secure_schema()`. `scripts/sync-app-role.ts`
+calls `app_secure_schema()` after every `prisma migrate deploy`, so tables and DEFINER functions added by later
+migrations get the same owners and FORCE. A new tenant table still needs its own `ENABLE ROW LEVEL SECURITY` and
+policy in its migration.
+
+A **superuser or `BYPASSRLS` login always bypasses RLS**, FORCE or not (local Docker's `repairos`). That is why the
+API, the worker and the support CLIs use `repairos_app`, and why the owner URL is for migrations and the seed only.
+
+**Hosted Postgres (Neon and similar).** Creating a `BYPASSRLS` role needs a superuser or, on PostgreSQL 16+, a
+`CREATEROLE` role that has `BYPASSRLS` itself. Check the migrating login first:
+`SELECT rolsuper, rolbypassrls, rolcreaterole FROM pg_roles WHERE rolname = current_user;`
+- `rolbypassrls` or `rolsuper` true: nothing to do, the migration creates the roles.
+- otherwise: create `repairos_definer` once from a role that has `BYPASSRLS` (on Neon, the SQL editor as a
+  `neon_superuser` member that has it, or ask Neon support):
+  `CREATE ROLE repairos_definer NOLOGIN NOSUPERUSER BYPASSRLS; GRANT repairos_definer TO <migrating login>;`
+  Without it the migration stops with `SEC-11: role … cannot create repairos_definer with BYPASSRLS` (error 42501)
+  instead of leaving FORCE off. Re-run `pnpm db:migrate` afterwards.
+- A migrating login without `BYPASSRLS` is subject to RLS on the tenant tables. The dev/staging seed then needs a
+  bypass login (or `SET ROLE repairos_definer` in its session); migrations that backfill tenant rows must
+  `SET LOCAL ROLE repairos_definer` around the backfill.
+- **Backups** (`scripts/ops/backup.sh`, `BACKUP_DATABASE_URL`) need a login with `BYPASSRLS` (or superuser): FORCE
+  now binds every other login, and `pg_dump` stops with "query would be affected by row-level security policy"
+  rather than write a partial dump. A restore with `--no-owner` is followed by `pnpm db:migrate`, whose
+  `app_secure_schema()` step puts the owners back.
 
 The migration `*_rls_app_role` creates `repairos_app` (`LOGIN NOSUPERUSER NOBYPASSRLS`, no password),
 grants it `SELECT/INSERT/UPDATE/DELETE` on all tables (plus default privileges for tables created by later

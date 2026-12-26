@@ -464,8 +464,8 @@ describe('review S4-4 / S4-9: movement export cap, integrity check scope, on-han
         tenantDb(appDb, { shopId: a.shopId, userId: a.userId }).tx((tx) => tx.$queryRaw<{ shopId: string }[]>`SELECT "shopId" FROM app_stock_integrity_check(${shopId}::text)`);
       expect(await asA(b.shopId)).toEqual([]);
       expect((await asA(null)).filter((r) => r.shopId === b.shopId)).toEqual([]);
-      // Without a tenant context (the nightly worker) the requested shop, or every shop, is checked.
-      expect(await appDb.$queryRaw<{ productId: string }[]>`SELECT "productId" FROM app_stock_integrity_check(${b.shopId}::text)`).toEqual([{ productId: pb.id }]);
+      // Review S8: the app role without a tenant context is refused (the nightly job uses app_stock_integrity_check_all).
+      await expect(appDb.$queryRaw`SELECT "productId" FROM app_stock_integrity_check(${b.shopId}::text)`).rejects.toThrow(/needs a tenant transaction/);
     } finally {
       await adminDb.stockLevel.delete({ where: { id: level.id } });
     }

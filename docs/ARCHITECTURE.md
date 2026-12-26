@@ -217,19 +217,20 @@ caller that sends a session cookie must also send `Origin: <APP_URL>`.
 
 ## Row-Level Security: FORCE and SECURITY DEFINER (Sprint 7, SEC-11)
 Every tenant table (every table with `shopId`) and `shops` has RLS policies on `app_current_shop_id()`, and the app
-role `repairos_app` is never the table owner (`assertAppRole`). Sprint 7 also sets **`FORCE ROW LEVEL SECURITY`**,
-which makes the policies apply to the table owner too. FORCE is applied by the migration **only when the migrating
-role bypasses RLS** (superuser or `BYPASSRLS`, as in local Docker and CI). The SECURITY DEFINER functions (cross-shop
-jobs, token lookups, search, erase) run as the owner, and under FORCE an owner that does not bypass RLS would see zero
-tenant rows. When the owner does not bypass RLS, the migration skips FORCE with a NOTICE and the policies still bind the
-app role.
-
-**Hosted Postgres:** on hosts where the owner role is not superuser/BYPASSRLS (check Neon's `neondb_owner`), FORCE is
-not applied today. To get it there, give the SECURITY DEFINER functions a dedicated `BYPASSRLS` owner role, then apply
-FORCE. `apps/api/test/schema.test.ts` asserts FORCE on every tenant table (on the test database, whose owner is the
-Docker superuser), the list of platform tables without `shopId` (each with a reason) and the allow-list of SECURITY
-DEFINER functions (each with a reason, all with `search_path` pinned and `pg_temp` last). Support CLIs connect as
-`repairos_app`, so RLS applies to them too.
+role `repairos_app` is never the table owner (`assertAppRole`). Every one of these tables also has **`FORCE ROW LEVEL
+SECURITY`**, applied unconditionally (migration `20270104090000_sec11_force_rls_roles`, re-applied after every
+migration by `app_secure_schema()`; review S6). For FORCE to bind, the owner must not bypass RLS, so:
+- the tables are owned by **`repairos_owner`** (`NOLOGIN`, no superuser, no `BYPASSRLS`): without `app.shop_id` the
+  owner sees no tenant row, with it only that shop's rows;
+- the SECURITY DEFINER functions (cross-shop jobs, token lookups, search, erase) are owned by **`repairos_definer`**
+  (`NOLOGIN`, `BYPASSRLS`), because they must see every shop for their one job; each filters by shop itself
+  (`app_stock_integrity_check` answers only for the current tenant context, review S8).
+A superuser or `BYPASSRLS` login always bypasses RLS, FORCE or not; the migration/seed login on local Docker is one.
+The API, the worker and the support CLIs connect as `repairos_app`. `apps/api/test/schema.test.ts` asserts the owners,
+FORCE, the platform-table list and the SECURITY DEFINER allow-list (each with a reason, `search_path` pinned with
+`pg_temp` last), and proves that `repairos_owner` (and a non-bypass member of it) reads zero rows of every tenant
+table without a shop context. Hosted Postgres needs a login that can create a `BYPASSRLS` role, or the role created
+once by hand: `packages/db/README.md` ("Database roles") and `docs/DEPLOY.md` (step 2).
 
 ## Feature flags (Sprint 7, PB6)
 Flags are declared in contracts `FEATURE_FLAGS` (key, description, default, owner, `removeBy`; a contracts test fails

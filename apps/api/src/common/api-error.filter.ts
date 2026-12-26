@@ -29,8 +29,10 @@ const TX_START_TIMEOUT = /Unable to start a transaction in the given time/i;
 /**
  * PERF-02: the request could not get a database connection or start its transaction in time (overload, not a bug):
  * P2024 "Timed out fetching a new connection from the connection pool", and P2028 "Unable to start a transaction in
- * the given time" (interactive `tx()` and the batch transaction of a scoped call). Nothing ran, so the client may
- * retry. Other P2028 errors (a transaction that expired while running) stay 500.
+ * the given time" (interactive `tx()` and the batch transaction of a scoped call). The transaction that hit the
+ * timeout did not run, but an earlier one in the same request may have committed (review N4), so the message says the
+ * request "may not have finished" rather than "nothing was done". Other P2028 errors (a transaction that expired while
+ * running) stay 500.
  */
 export function isDbOverloaded(e: unknown): boolean {
   if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return false;

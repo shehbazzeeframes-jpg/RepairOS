@@ -1,15 +1,18 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
 import {
   AnnouncementId,
   RevokeSessionsInput,
   type RevokeOtherSessionsResponse,
   type SessionListResponse,
 } from '@repairos/contracts';
+import type { Request, Response } from 'express';
 import { type AuthContext, CurrentAuth, ShopScoped, SignedIn } from '../auth/auth-context';
 import { AllowedWhenReadOnly } from '../billing/read-only.guard';
+import { clientIp } from '../common/client-ip';
 import { validationFailed } from '../common/errors';
 import { ZodValidationPipe } from '../common/zod';
-import { AccountService } from './account.service';
+import { CONFIG, type AppConfig } from '../config';
+import { AccountService, type RequestOrigin } from './account.service';
 
 /** The body is optional (`{}` when the session is fresh). */
 const revokeBody = (body: unknown): RevokeSessionsInput => new ZodValidationPipe(RevokeSessionsInput).transform(body ?? {});
@@ -20,7 +23,15 @@ const revokeBody = (body: unknown): RevokeSessionsInput => new ZodValidationPipe
  */
 @Controller('me')
 export class AccountController {
-  constructor(@Inject(AccountService) private readonly account: AccountService) {}
+  constructor(
+    @Inject(AccountService) private readonly account: AccountService,
+    @Inject(CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  private origin(req: Request): RequestOrigin {
+    const ua = req.headers['user-agent'];
+    return { ip: clientIp(req, this.config.internalSsrSecret), userAgent: typeof ua === 'string' ? ua : null };
+  }
 
   @SignedIn()
   @Get('sessions')
@@ -34,9 +45,10 @@ export class AccountController {
   revokeOthers(
     @CurrentAuth() auth: AuthContext,
     @Body() body: unknown,
-    @Headers('user-agent') ua?: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<RevokeOtherSessionsResponse> {
-    return this.account.revokeOthers(auth, revokeBody(body).password, ua ?? null);
+    return this.account.revokeOthers(auth, revokeBody(body).password, this.origin(req), res);
   }
 
   @SignedIn()
@@ -46,9 +58,10 @@ export class AccountController {
     @CurrentAuth() auth: AuthContext,
     @Param('id') id: string,
     @Body() body: unknown,
-    @Headers('user-agent') ua?: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    await this.account.revoke(auth, id, revokeBody(body).password, ua ?? null);
+    await this.account.revoke(auth, id, revokeBody(body).password, this.origin(req), res);
   }
 
   @SignedIn()

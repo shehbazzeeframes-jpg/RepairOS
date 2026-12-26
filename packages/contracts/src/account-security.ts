@@ -20,7 +20,10 @@ export const TWO_FACTOR_PROMPT_SNOOZE_DAYS = 14;
 
 /** Better Auth (basePath /api/auth) plus the RepairOS additions. */
 export const ACCOUNT_SECURITY_PATHS = {
-  /** POST `{ password }` → `TwoFactorEnableResponse`. The secret stays unverified until verifyTotp. */
+  /**
+   * POST `{ password }` → `TwoFactorEnableResponse`. The secret stays unverified until verifyTotp. 409 CONFLICT while
+   * 2FA is already on (review B1: turn it off first; new codes come from twoFactorBackupCodes).
+   */
   twoFactorEnable: '/api/auth/two-factor/enable',
   /** POST `{ code, trustDevice? }`: enrolment (signed in) and the sign-in step (half session). */
   twoFactorVerifyTotp: '/api/auth/two-factor/verify-totp',
@@ -28,7 +31,10 @@ export const ACCOUNT_SECURITY_PATHS = {
   twoFactorVerifyBackupCode: '/api/auth/two-factor/verify-backup-code',
   /** POST `{ password }` (RepairOS also requires a fresh TOTP/backup code: `code`, contract ask). */
   twoFactorDisable: '/api/auth/two-factor/disable',
-  /** POST `{ password }` → `BackupCodesResponse` (the old codes stop working). */
+  /**
+   * POST `TwoFactorBackupCodesInput` `{ password, code }` → `BackupCodesResponse` (the old codes stop working). `code`
+   * must be a current authenticator code; backup codes are refused (review B1).
+   */
   twoFactorBackupCodes: '/api/auth/two-factor/generate-backup-codes',
   /** POST `ChangePasswordInput` → 200. */
   changePassword: '/api/auth/change-password',

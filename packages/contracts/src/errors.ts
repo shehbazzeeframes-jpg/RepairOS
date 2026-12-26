@@ -14,9 +14,11 @@ export const ApiErrorCode = z.enum([
   'RATE_LIMITED',
   'INTERNAL',
   /**
-   * PERF-02: the server is overloaded (no database connection or transaction slot in time). Nothing was done; the
-   * response carries `Retry-After` (seconds, `SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS`). Safe to retry; writes with an
-   * Idempotency-Key replay as usual.
+   * PERF-02: the server is overloaded (no database connection or transaction slot in time). The step that failed did
+   * not run, but a handler that had already committed an earlier transaction (e.g. import resume/undo, then the
+   * follow-up read) may have done part of the work, so the message says it "may not have finished" (review N4). The
+   * response carries `Retry-After` (seconds, `SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS`); writes with an
+   * Idempotency-Key replay as usual, others should be re-read before they are retried.
    */
   'SERVICE_UNAVAILABLE',
   // shops (§7)
@@ -383,7 +385,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
 export const BALANCE_DUE_COVERED_MESSAGE = '{ticket} is fully covered by deposits. Check out to issue the invoice.';
 
 export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
-  SERVICE_UNAVAILABLE: 'RepairOS is busy right now. Try again in a few seconds.',
+  SERVICE_UNAVAILABLE: 'RepairOS is busy right now, so this may not have finished. Check, then try again in a few seconds.',
   FORBIDDEN: 'Your role does not allow this action',
   SHOP_LIMIT_REACHED: 'You can own up to 10 shops. Contact support if you need more.',
   SEAT_LIMIT_REACHED:

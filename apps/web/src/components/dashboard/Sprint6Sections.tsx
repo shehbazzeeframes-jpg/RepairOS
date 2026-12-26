@@ -13,6 +13,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { Link } from '@astryxdesign/core/Link';
 import { List, ListItem } from '@astryxdesign/core/List';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
@@ -27,10 +28,10 @@ import {
   ChartBarIcon,
   CheckBadgeIcon,
   CheckCircleIcon,
-  ChevronRightIcon,
   ClockIcon,
   DocumentTextIcon,
   EllipsisHorizontalCircleIcon,
+  MinusCircleIcon,
   ScaleIcon,
   ShoppingCartIcon,
 } from '@heroicons/react/24/outline';
@@ -39,7 +40,8 @@ import {
   formatTurnaround,
   type DashboardBusiness,
   type GettingStarted,
-  type GettingStartedItemKey,
+  type AnyGettingStartedItemKey,
+  type DashboardSummary,
   type TicketPaymentState,
   type WaitingForPickup,
 } from '@repairos/contracts';
@@ -50,12 +52,15 @@ import { useMoney } from '@/components/quote/QuotePanel';
 import { useCan } from '@/components/RequirePermission';
 import { PaymentStateBadge } from '@/components/sales/Badges';
 import { apiFetch } from '@/lib/api';
-import { useBilling } from '@/lib/billing';
+import { useBilling, useCanWrite } from '@/lib/billing';
+import { useFlag } from '@/lib/flags';
+import { helpHref } from '@/lib/help';
+import { ITEM_COPY, isSettled, isSkippable, orderItems, skipItem, unskipItem } from '@/lib/onboarding';
 import { errorMessage } from '@/lib/errors';
 import { qk } from '@/lib/queries';
 import { MINUS } from '@/lib/sales-display';
 import { useSession } from '@/lib/shop-context';
-import type { ComponentType, ReactNode, SVGProps } from 'react';
+import type { ComponentType, ReactNode, Ref, SVGProps } from 'react';
 
 export type TileComponent = ComponentType<{
   label: string;
@@ -228,19 +233,8 @@ export function WaitingForPickupCard({ data }: { data: WaitingForPickup }) {
   );
 }
 
-const ITEM_COPY: Record<GettingStartedItemKey, { label: string; href: string }> = {
-  shop_details: { label: 'Shop details and logo', href: '/settings/general' },
-  tax_rates: { label: 'Tax rates checked', href: '/settings/tax' },
-  price_list: { label: 'Price list', href: '/settings/price-list' },
-  invite_team: { label: 'Invite your team', href: '/settings/staff' },
-  products: { label: 'Add products', href: '/inventory/products' },
-  open_register: { label: 'Open the register', href: '/sales/register' },
-  first_ticket: { label: 'Check in your first device', href: '/tickets/new' },
-  subscribe: { label: 'Subscribe', href: '/settings/billing' },
-};
-
 export function gettingStartedDescription(
-  key: GettingStartedItemKey,
+  key: AnyGettingStartedItemKey,
   ctx: { country: string; progress?: { value: number; max: number }; trialDaysLeft: number | null },
 ): string {
   switch (key) {
@@ -264,14 +258,28 @@ export function gettingStartedDescription(
       return ctx.trialDaysLeft !== null && ctx.trialDaysLeft > 0
         ? `${ctx.trialDaysLeft} day${ctx.trialDaysLeft === 1 ? '' : 's'} left in your trial.`
         : 'Your trial has ended.';
+    // Sprint 7 (spec sprint7 §7.2)
+    case 'watch_tour':
+      return 'See the counter, tickets and checkout.';
+    case 'import_customers':
+      return 'Bring your customer list from your old system or a spreadsheet.';
+    case 'import_tickets':
+      return 'Add the repairs that are in your shop right now.';
+    case 'print_test':
+      return 'Check your printer before the first customer arrives.';
+    case 'two_factor':
+      return 'Protect your shop with a code from your phone.';
   }
 }
 
-export function GettingStartedCard({ data }: { data: GettingStarted }) {
+export function GettingStartedCard({ data, onWatchTour, headingRef }: { data: GettingStarted; onWatchTour?: () => void; headingRef?: Ref<HTMLHeadingElement> }) {
   const { shop } = useSession();
   const billing = useBilling();
   const showToast = useToast();
   const qc = useQueryClient();
+  const write = useCanWrite();
+  const showImportTickets = useFlag('import.openTickets');
+  const show2fa = useFlag('security.2faPrompt');
   const set = useMutation({
     mutationFn: (dismiss: boolean) => apiFetch(DASHBOARD_GETTING_STARTED_DISMISS_PATH, z.unknown(), { method: dismiss ? 'POST' : 'DELETE' }),
     onSuccess: (_d, dismiss) => {
@@ -285,50 +293,111 @@ export function GettingStartedCard({ data }: { data: GettingStarted }) {
     onError: (err) => showToast({ body: errorMessage(err), type: 'error' }),
     onSettled: () => qc.invalidateQueries({ queryKey: qk.dashboard(shop.id) }),
   });
-  const done = data.items.filter((i) => i.done).length;
-  if (data.dismissed || done === data.items.length) return null;
+  // Skip / Undo skip (OB1.2): optimistic on the dashboard cache, toast with Undo.
+  const skip = useMutation({
+    mutationFn: ({ key, skipped }: { key: string; skipped: boolean }) => (skipped ? skipItem(key) : unskipItem(key)),
+    onMutate: async ({ key, skipped }) => {
+      await qc.cancelQueries({ queryKey: qk.dashboard(shop.id) });
+      const prev = qc.getQueryData<DashboardSummary>(qk.dashboard(shop.id));
+      if (prev?.gettingStarted)
+        qc.setQueryData<DashboardSummary>(qk.dashboard(shop.id), {
+          ...prev,
+          gettingStarted: { ...prev.gettingStarted, items: prev.gettingStarted.items.map((i) => (i.key === key ? { ...i, skipped } : i)) },
+        });
+      return { prev };
+    },
+    onSuccess: (_d, { key, skipped }) => {
+      if (skipped)
+        showToast({
+          body: `Skipped ${ITEM_COPY[key as AnyGettingStartedItemKey]?.label ?? key}`,
+          endContent: <Button label="Undo" size="sm" variant="ghost" onClick={() => skip.mutate({ key, skipped: false })} />,
+        });
+    },
+    onError: (err, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(qk.dashboard(shop.id), ctx.prev);
+      showToast({ body: errorMessage(err), type: 'error' });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.dashboard(shop.id) }),
+  });
+  const items = orderItems(data.items).filter((i) => (i.key === 'import_tickets' ? showImportTickets : i.key === 'two_factor' ? show2fa : true));
+  const settled = items.filter(isSettled);
+  const todo = items.filter((i) => !isSettled(i));
+  if (data.dismissed || todo.length === 0) return null;
+  const row = (i: (typeof items)[number]) => {
+    const c = ITEM_COPY[i.key];
+    const skipped = !i.done && i.skipped === true;
+    const how = (
+      <Link href={helpHref(c.help, shop.country)} target="_blank" aria-label={`How to: ${c.label}`} type="supporting">
+        How?
+      </Link>
+    );
+    return (
+      <ListItem
+        key={i.key}
+        href={i.key === 'watch_tour' && onWatchTour ? undefined : c.href}
+        onClick={i.key === 'watch_tour' && onWatchTour ? onWatchTour : undefined}
+        startContent={
+          i.done ? (
+            <>
+              <Icon icon={CheckCircleIcon} size="sm" color="success" />
+              <VisuallyHidden>Done</VisuallyHidden>
+            </>
+          ) : skipped ? (
+            <>
+              <Icon icon={MinusCircleIcon} size="sm" color="secondary" />
+              <VisuallyHidden>Skipped</VisuallyHidden>
+            </>
+          ) : (
+            <Icon icon={EllipsisHorizontalCircleIcon} size="sm" color="secondary" />
+          )
+        }
+        label={i.done || skipped ? <Text color="secondary">{c.label}</Text> : c.label}
+        description={i.done ? undefined : skipped ? 'Skipped' : gettingStartedDescription(i.key, { country: shop.country, progress: i.progress, trialDaysLeft: billing?.trialDaysLeft ?? null })}
+        endContent={
+          <HStack gap={2} vAlign="center">
+            {i.done ? (
+              <Text type="supporting" color="secondary">
+                Done
+              </Text>
+            ) : (
+              <>
+                {how}
+                {skipped ? (
+                  <WriteButton label="Undo skip" size="sm" variant="ghost" aria-label={`Undo skip ${c.label}`} onClick={() => skip.mutate({ key: i.key, skipped: false })} />
+                ) : isSkippable(i.key) ? (
+                  <Button
+                    label="Skip"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Skip ${c.label}`}
+                    isDisabled={!write.canWrite}
+                    tooltip={write.canWrite ? 'Not needed' : write.tooltip}
+                    onClick={() => skip.mutate({ key: i.key, skipped: true })}
+                  />
+                ) : null}
+              </>
+            )}
+          </HStack>
+        }
+      />
+    );
+  };
   return (
     <Card padding={5}>
       <VStack gap={4} as="section" aria-labelledby="gs-title">
         <HStack gap={3} hAlign="between" vAlign="center">
-          <Heading level={2} id="gs-title">
+          <Heading level={2} id="gs-title" ref={headingRef} tabIndex={-1}>
             Getting started
           </Heading>
           <MoreMenu label="Getting started options" alignment="end" items={[{ label: 'Hide this list', onClick: () => set.mutate(true) }]} />
         </HStack>
-        <ProgressBar label="Setup progress" value={done} max={data.items.length} hasValueLabel formatValueLabel={() => `${done} of ${data.items.length} done`} />
-        <List hasDividers>
-          {data.items.map((i) => {
-            const c = ITEM_COPY[i.key];
-            return (
-              <ListItem
-                key={i.key}
-                href={c.href}
-                startContent={
-                  i.done ? (
-                    <>
-                      <Icon icon={CheckCircleIcon} size="sm" color="success" />
-                      <VisuallyHidden>Done</VisuallyHidden>
-                    </>
-                  ) : (
-                    <Icon icon={EllipsisHorizontalCircleIcon} size="sm" color="secondary" />
-                  )
-                }
-                label={i.done ? <Text color="secondary">{c.label}</Text> : c.label}
-                description={i.done ? undefined : gettingStartedDescription(i.key, { country: shop.country, progress: i.progress, trialDaysLeft: billing?.trialDaysLeft ?? null })}
-                endContent={
-                  i.done ? (
-                    <Text type="supporting" color="secondary">
-                      Done
-                    </Text>
-                  ) : (
-                    <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
-                  )
-                }
-              />
-            );
-          })}
-        </List>
+        <ProgressBar label="Setup progress" value={settled.length} max={items.length} hasValueLabel formatValueLabel={() => `${settled.length} of ${items.length} done`} />
+        <List hasDividers aria-label="To do">{todo.map(row)}</List>
+        {settled.length ? (
+          <Collapsible defaultIsOpen={false} trigger={<Text weight="medium">{`Done and skipped (${settled.length})`}</Text>}>
+            <List hasDividers aria-label="Done and skipped">{settled.map(row)}</List>
+          </Collapsible>
+        ) : null}
       </VStack>
     </Card>
   );

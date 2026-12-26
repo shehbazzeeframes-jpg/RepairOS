@@ -51,14 +51,14 @@ test.describe('sign-up form', () => {
 
     await expect(form.getByText('Enter your name')).toBeVisible();
     await expect(form.getByText('Enter your email address')).toBeVisible();
-    await expect(form.getByText('Use at least 8 characters')).toBeVisible();
+    await expect(form.getByText('Use at least 10 characters.')).toBeVisible();
 
     await page.getByLabel('Your name').fill('Alex Morgan');
     await page.getByLabel('Work email').fill('alex@');
     await page.getByLabel('Password').fill('short');
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(form.getByText('Enter a valid email address')).toBeVisible();
-    await expect(form.getByText('Use at least 8 characters')).toBeVisible();
+    await expect(form.getByText('Use at least 10 characters.')).toBeVisible();
     await expect(form.getByText('Enter your name')).toHaveCount(0);
 
     expect(api.calls.filter((c) => c.path.startsWith('/api/auth/'))).toHaveLength(0);

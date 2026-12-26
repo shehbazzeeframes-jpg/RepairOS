@@ -56,6 +56,7 @@ import {
 } from './ticket-items';
 import { StatusCategory, StatusRef } from './ticket-statuses';
 import { optionalText } from './validators';
+import { ImportedTicketShape } from './imports';
 
 /**
  * Tickets (Sprint 2 story §5). One device per ticket (A21). Every change writes a timeline event (§5.8, A12);
@@ -256,6 +257,8 @@ export const TicketListItem = z.object({
    * role (technicians see "Balance due $40.00"), never tender details.
    */
   payment: z.object({ state: TicketPaymentState, depositMinor: z.number().int(), balanceDueMinor: z.number().int().nullable() }).optional(),
+  /** Sprint 7 (contract ask 14): imported open repairs. */
+  ...ImportedTicketShape,
 });
 export type TicketListItem = z.infer<typeof TicketListItem>;
 
@@ -264,6 +267,8 @@ export type TicketListItem = z.infer<typeof TicketListItem>;
  * Also the response of every ticket mutation (create, PATCH, status, assign, cancel, reopen).
  */
 export const TicketDetail = z.object({
+  /** Sprint 7 (contract ask 14): imported open repairs ("Previous system: #4512", deposit badge). */
+  ...ImportedTicketShape,
   id: z.string(),
   number: z.number().int(),
   numberLabel: z.string(),

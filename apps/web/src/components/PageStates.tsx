@@ -11,22 +11,32 @@ import { IconButton } from '@astryxdesign/core/IconButton';
 import { useToast } from '@astryxdesign/core/Toast';
 import { DocumentDuplicateIcon, LockClosedIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
+import { useRouter } from 'next/navigation';
 import { isApiRequestError } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
+import { noteErrorRequestId, openSupport } from '@/lib/support';
+import { PageHelpButton } from '@/components/help/HelpUi';
 
 /** h1 + one-line intro + optional actions on the right. */
 export function PageIntro({
   title,
   description,
   actions,
+  helpButton = true,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
+  /** Off for pages that place the "?" in their own header. */
+  helpButton?: boolean;
 }) {
   return (
     <VStack gap={1}>
-      <Heading level={1}>{title}</Heading>
+      <HStack gap={2} vAlign="center" hAlign="between">
+        <Heading level={1}>{title}</Heading>
+        {/* Spec sprint7 §5.1: the "?" when a published article maps to this route (after the h1 in tab order). */}
+        {helpButton ? <PageHelpButton /> : null}
+      </HStack>
       {description ? <Text color="secondary">{description}</Text> : null}
       {actions}
     </VStack>
@@ -171,6 +181,8 @@ export function PageLoadError({
 }) {
   const status = isApiRequestError(error) ? error.status : null;
   const id = requestIdOf(error);
+  // Spec sprint7 §6 (U27): the request id travels with Contact support ("Last error").
+  useEffect(() => noteErrorRequestId(id), [id]);
   const t = title ?? (status === 429 ? 'Too many requests' : "We couldn't load this page");
   const d =
     description ??
@@ -190,11 +202,26 @@ export function PageLoadError({
           <HStack gap={2} hAlign="center" wrap="wrap">
             <Button label="Try again" variant="primary" onClick={onRetry} />
             {extraActions}
+            <ContactSupportButton requestId={id} />
           </HStack>
         }
       />
       {id ? <RequestId id={id} /> : null}
     </VStack>
+  );
+}
+
+/** U27: "Contact support" beside Try again (topic Something's broken, request id in the message); hidden outside the app frame. */
+function ContactSupportButton({ requestId }: { requestId: string | null }) {
+  const router = useRouter();
+  return (
+    <Button
+      label="Contact support"
+      variant="ghost"
+      onClick={() => {
+        if (!openSupport({ topic: 'BROKEN', message: requestId ? `Request ID: ${requestId}\n\n` : undefined })) router.push('/?support=1');
+      }}
+    />
   );
 }
 

@@ -4,6 +4,9 @@ import { IsoDateTime } from './common';
 import { CountryCode, CurrencyCode } from './markets';
 import { Permission } from './permissions';
 import { Role } from './roles';
+import { MeUserSecurityShape } from './account-security';
+import { MeRunningImport } from './imports';
+import { MeActiveMembership, MeFlags, ShopUsageAnalyticsShape } from './onboarding';
 import {
   checkCountryFields,
   normalizePhone,
@@ -106,6 +109,8 @@ export const ShopProfile = Shop.extend({
   updatedAt: IsoDateTime,
   /** Sprint 6 (G16): see `TaxSettings.taxReviewedAt` (the Tax page shows "Checked on …"). Optional for older responses. */
   taxReviewedAt: IsoDateTime.nullable().optional(),
+  /** Sprint 7 (PB4.4, contract ask 19): Settings → General "Share anonymous usage data". */
+  ...ShopUsageAnalyticsShape,
 });
 export type ShopProfile = z.infer<typeof ShopProfile>;
 
@@ -138,6 +143,7 @@ export const UpdateShopProfileInput = z
     region: clearableText(80),
     postcode: clearableText(20),
     timezone: z.string().min(1).max(64).optional(),
+    ...ShopUsageAnalyticsShape,
   })
   .strict();
 export type UpdateShopProfileInput = z.infer<typeof UpdateShopProfileInput>;
@@ -260,7 +266,8 @@ export type Membership = z.infer<typeof Membership>;
  * - `/invite/*` is never redirected to onboarding.
  */
 export const MeResponse = z.object({
-  user: z.object({ id: z.string(), name: z.string(), email: z.string().email() }),
+  /** Sprint 7 adds the security fields (account-security.ts, contract asks 1 and 6). */
+  user: z.object({ id: z.string(), name: z.string(), email: z.string().email(), ...MeUserSecurityShape }),
   /** ACTIVE memberships only, oldest first. */
   memberships: z.array(Membership),
   /** null until onboarding creates a shop, or when every membership is deactivated */
@@ -285,6 +292,15 @@ export const MeResponse = z.object({
   billing: MeBilling.optional(),
   /** Sprint 6 (B8, contract ask 2): whether "Create a new shop" will succeed, and why not. */
   shopCreation: ShopCreation.optional(),
+  // ---- Sprint 7 (contract asks 1, 11, 17; onboarding.ts / imports.ts). Optional so older responses still parse.
+  /** The active shop's membership: welcome dialog and the owner 2FA prompt. */
+  membership: MeActiveMembership.optional(),
+  /** Resolved feature flags (PB6.4); a missing key is off. */
+  flags: MeFlags.optional(),
+  /** Announcements this user dismissed (active window only). */
+  dismissedAnnouncementIds: z.array(z.string()).optional(),
+  /** A customer/ticket import running in the active shop (U21). */
+  runningImport: MeRunningImport.nullable().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

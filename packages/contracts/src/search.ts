@@ -40,6 +40,8 @@ export const SearchTicketResult = z.object({
   customerDisplayName: z.string(),
   deviceLabel: z.string(),
   status: StatusRef,
+  /** Sprint 7 (contract ask 14): an imported ticket's old number ("Previous system #4512"); search matches it exactly. */
+  externalRef: z.string().nullable().optional(),
 });
 export type SearchTicketResult = z.infer<typeof SearchTicketResult>;
 

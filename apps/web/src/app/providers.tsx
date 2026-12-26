@@ -18,6 +18,9 @@ function makeQueryClient() {
     if (
       isApiRequestError(error) &&
       (error.status === 403 ||
+        // Sprint 7 (AS2.4): a 401 mid-session (revoked elsewhere, expired): re-read /me, and the session gate sends
+        // the user to "You were signed out." (the /me 401 itself resolves to null, so this can't loop).
+        error.status === 401 ||
         error.body.code === 'ACTIVE_SHOP_CHANGED' ||
         // Sprint 6 §8.3: the shop became read-only between requests; me.billing turns the banner and every
         // WriteButton on at once.

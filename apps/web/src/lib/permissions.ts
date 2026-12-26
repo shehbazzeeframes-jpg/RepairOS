@@ -27,6 +27,7 @@ export const SETTINGS_NAV: readonly SettingsNavItem[] = [
   { href: '/settings/printing', label: 'Receipts & printing', permission: 'settings.view' },
   { href: '/settings/notifications', label: 'Notifications', permission: 'notifications.manage' },
   { href: '/settings/staff', label: 'Staff', permission: 'staff.view' },
+  { href: '/settings/imports', label: 'Imports', permission: 'data.import' },
   // Sprint 6 §1.1: owners get the full page, managers the status-only page.
   { href: '/settings/billing', label: 'Billing', permission: 'billing.manage', orPermissions: ['settings.view'] },
   { href: '/settings/timesheets', label: 'Timesheets', permission: 'timesheet.view' },

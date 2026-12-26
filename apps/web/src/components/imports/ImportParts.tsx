@@ -1,0 +1,386 @@
+'use client';
+
+/*
+ * Shared import pieces (spec sprint7 §0.1, §8.7, §8.8, §8.11): status badge, progress card, done view, undo dialog.
+ */
+
+import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Banner } from '@astryxdesign/core/Banner';
+import { Button } from '@astryxdesign/core/Button';
+import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
+import { HStack } from '@astryxdesign/core/HStack';
+import { Icon } from '@astryxdesign/core/Icon';
+import { Link } from '@astryxdesign/core/Link';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Heading, Text } from '@astryxdesign/core/Text';
+import { useToast } from '@astryxdesign/core/Toast';
+import { VStack } from '@astryxdesign/core/VStack';
+import { CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import {
+  IMPORT_PATHS,
+  ImportUndoBlockedDetails,
+  type ImportBatch,
+  type ImportBatchStatus,
+  type ImportUndo,
+} from '@repairos/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type Ref } from 'react';
+import { WriteButton } from '@/components/billing/BillingBanner';
+import { isApiRequestError } from '@/lib/api';
+import { downloadFile } from '@/lib/download';
+import { errorMessage } from '@/lib/errors';
+import { fetchBatch, importsKeys, n, resumeBatch, undoBatch } from '@/lib/imports-api';
+import { useSession } from '@/lib/shop-context';
+import { apiPath } from '@/lib/sprint3-queries';
+import { openSupport } from '@/lib/support';
+
+type BadgeVariant = 'info' | 'success' | 'warning' | 'error' | 'neutral';
+
+export const BATCH_STATUS: Record<ImportBatchStatus, { label: string; variant: BadgeVariant }> = {
+  QUEUED: { label: 'Waiting', variant: 'neutral' },
+  RUNNING: { label: 'Importing', variant: 'info' },
+  COMPLETED: { label: 'Imported', variant: 'success' },
+  COMPLETED_WITH_ERRORS: { label: 'Imported with errors', variant: 'warning' },
+  FAILED: { label: 'Stopped', variant: 'error' },
+  UNDOING: { label: 'Undoing…', variant: 'info' },
+};
+
+export function ImportBatchStatusBadge({ batch }: { batch: Pick<ImportBatch, 'status' | 'undoneAt'> }) {
+  if (batch.undoneAt) return <Badge variant="neutral" label="Undone" />;
+  const s = BATCH_STATUS[batch.status];
+  return <Badge variant={s.variant} label={s.label} />;
+}
+
+export const kindNoun = (b: Pick<ImportBatch, 'kind'>, count = 2) =>
+  b.kind === 'CUSTOMERS' ? (count === 1 ? 'customer' : 'customers') : count === 1 ? 'open repair' : 'open repairs';
+
+/** "2 Jan 2027" in the shop's zone. */
+export function shopDate(iso: string, locale: string, timeZone: string, withYear = true): string {
+  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone }).format(new Date(iso));
+}
+
+export function ImportProgressCard({ batch }: { batch: ImportBatch }) {
+  const { shop } = useSession();
+  const loc = shop.locale;
+  // Screen readers hear at most one update every 10 s.
+  const [spoken, setSpoken] = useState(batch.progressRows);
+  const last = useRef(0);
+  useEffect(() => {
+    if (Date.now() - last.current >= 10_000) {
+      last.current = Date.now();
+      setSpoken(batch.progressRows);
+    }
+  }, [batch.progressRows]);
+  const undoing = batch.status === 'UNDOING';
+  return (
+    <VStack gap={4}>
+      <HStack gap={2} vAlign="center">
+        <Heading level={2}>{undoing ? 'Undoing the import' : `Importing ${kindNoun(batch)}`}</Heading>
+        <ImportBatchStatusBadge batch={batch} />
+      </HStack>
+      {batch.status === 'QUEUED' || undoing ? (
+        <ProgressBar label={undoing ? 'Undoing…' : 'Waiting to start…'} isIndeterminate />
+      ) : (
+        <ProgressBar
+          label="Import progress"
+          value={batch.progressRows}
+          max={Math.max(batch.rowCount, 1)}
+          hasValueLabel
+          formatValueLabel={(v, m) => `${n(v, loc)} of ${n(m, loc)} rows`}
+        />
+      )}
+      {undoing ? null : (
+        <Text aria-live="polite">{`${n(spoken, loc)} of ${n(batch.rowCount, loc)} rows imported.`}</Text>
+      )}
+      <Text type="supporting" color="secondary">
+        You can leave this page. The import keeps running, and we&apos;ll email you when it&apos;s done. <Link href="/settings/imports">Imports history</Link>
+      </Text>
+    </VStack>
+  );
+}
+
+function useResume(batch: ImportBatch) {
+  const { shop } = useSession();
+  const qc = useQueryClient();
+  const showToast = useToast();
+  return useMutation({
+    mutationFn: () => resumeBatch(batch.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: importsKeys.all(shop.id) }),
+    onError: (e) => showToast({ body: errorMessage(e), type: 'error' }),
+  });
+}
+
+export function ResumeButton({ batch }: { batch: ImportBatch }) {
+  const resume = useResume(batch);
+  return <WriteButton label="Resume" variant="primary" isLoading={resume.isPending} onClick={() => resume.mutate()} />;
+}
+
+export function DownloadErrorsButton({ batch, label }: { batch: ImportBatch; label?: string }) {
+  const showToast = useToast();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      label={busy ? 'Preparing CSV…' : (label ?? 'Download errors')}
+      variant="secondary"
+      isLoading={busy}
+      onClick={() => {
+        setBusy(true);
+        void downloadFile(apiPath(IMPORT_PATHS.errors, { batchId: batch.id }), `repairos-import-errors-${batch.id}.csv`)
+          .then((name) => showToast({ body: `Downloaded ${name}` }))
+          .catch((e) => showToast({ body: errorMessage(e), type: 'error' }))
+          .finally(() => setBusy(false));
+      }}
+    />
+  );
+}
+
+export function undoUntilText(batch: ImportBatch, locale: string, timeZone: string): string | null {
+  return batch.undo.allowed && batch.undo.until ? `You can undo this import until ${shopDate(batch.undo.until, locale, timeZone)} in Settings → Imports.` : null;
+}
+
+export function ImportDone({ batch, headingRef, onImportAnother }: { batch: ImportBatch; headingRef?: Ref<HTMLHeadingElement>; onImportAnother?: () => void }) {
+  const { shop } = useSession();
+  const loc = shop.locale;
+  const isTickets = batch.kind === 'TICKETS';
+  const undo = undoUntilText(batch, loc, shop.timezone);
+  if (batch.status === 'FAILED') {
+    const at = batch.failedAtRow ?? batch.progressRows;
+    return (
+      <VStack gap={4}>
+        <Heading level={2} ref={headingRef} tabIndex={-1}>
+          The import stopped
+        </Heading>
+        <Banner
+          status="error"
+          title={`The import stopped at row ${n(at, loc)}`}
+          description={`The first ${n(at, loc)} rows are imported. Resume to continue from there.`}
+          endContent={
+            <HStack gap={2}>
+              <ResumeButton batch={batch} />
+              <Button label="Contact support" variant="ghost" onClick={() => openSupport({ topic: 'BROKEN', message: `Import ${batch.id} stopped at row ${at}.\n\n` })} />
+            </HStack>
+          }
+        />
+      </VStack>
+    );
+  }
+  const withErrors = batch.status === 'COMPLETED_WITH_ERRORS' && batch.errorCount > 0;
+  const imported = batch.createdCount;
+  const title = isTickets
+    ? `${n(imported, loc)} open repair${imported === 1 ? '' : 's'} imported${withErrors ? `, ${n(batch.errorCount, loc)} rows left out` : ''}`
+    : `${n(imported + batch.updatedCount, loc)} customers imported${withErrors ? `, ${n(batch.errorCount, loc)} rows left out` : ''}`;
+  return (
+    <VStack gap={4} hAlign="start">
+      <HStack gap={2} vAlign="center">
+        <Icon icon={withErrors ? ExclamationTriangleIcon : CheckCircleIcon} size="lg" color={withErrors ? 'warning' : 'success'} />
+        <Heading level={2} ref={headingRef} tabIndex={-1}>
+          {title}
+        </Heading>
+      </HStack>
+      <BatchCounts batch={batch} />
+      {withErrors ? (
+        <Text type="supporting" color="secondary">
+          Fix them in the file and import it again. Rows already imported are skipped.
+        </Text>
+      ) : null}
+      {isTickets ? (
+        <Text type="supporting" color="secondary">
+          Deposits paid before RepairOS show on each ticket. Record them at checkout as “Paid before RepairOS”.
+        </Text>
+      ) : null}
+      <HStack gap={2} wrap="wrap">
+        <Button
+          label={isTickets ? 'View imported repairs' : 'View customers'}
+          variant="primary"
+          href={`${isTickets ? '/tickets' : '/customers'}?importBatchId=${encodeURIComponent(batch.id)}`}
+        />
+        {withErrors ? <DownloadErrorsButton batch={batch} label={`Download ${n(batch.errorCount, loc)} rows with errors`} /> : null}
+        {onImportAnother ? <Button label="Import another file" variant="secondary" onClick={onImportAnother} /> : null}
+        <Button label="Imports history" variant="ghost" href="/settings/imports" />
+      </HStack>
+      {undo ? (
+        <Text type="supporting" color="secondary">
+          {undo}
+        </Text>
+      ) : null}
+    </VStack>
+  );
+}
+
+export function BatchCounts({ batch }: { batch: ImportBatch }) {
+  const { shop } = useSession();
+  const loc = shop.locale;
+  if (batch.kind === 'TICKETS') {
+    return (
+      <MetadataList label={{ position: 'start', width: 200 }}>
+        {batch.ticketNumberFrom && batch.ticketNumberTo ? <MetadataListItem label="Tickets">{`${batch.ticketNumberFrom} to ${batch.ticketNumberTo}`}</MetadataListItem> : null}
+        <MetadataListItem label="New customers">{n(batch.customersCreatedCount, loc)}</MetadataListItem>
+        <MetadataListItem label="Skipped">{n(batch.skippedCount, loc)}</MetadataListItem>
+        <MetadataListItem label="Errors">{n(batch.errorCount, loc)}</MetadataListItem>
+      </MetadataList>
+    );
+  }
+  return (
+    <MetadataList label={{ position: 'start', width: 200 }}>
+      <MetadataListItem label="Customers created">{n(batch.createdCount, loc)}</MetadataListItem>
+      <MetadataListItem label="Devices added">{n(batch.devicesCount, loc)}</MetadataListItem>
+      <MetadataListItem label="Filled in">{n(batch.updatedCount, loc)}</MetadataListItem>
+      <MetadataListItem label="Skipped (already in RepairOS)">{n(batch.skippedCount, loc)}</MetadataListItem>
+      <MetadataListItem label="Errors">{n(batch.errorCount, loc)}</MetadataListItem>
+    </MetadataList>
+  );
+}
+
+// ---------- Undo (§8.11) ----------
+
+function undoDescription(b: ImportBatch, loc: string): string {
+  if (b.kind === 'TICKETS') {
+    const range = b.ticketNumberFrom && b.ticketNumberTo ? ` (${b.ticketNumberFrom} to ${b.ticketNumberTo})` : '';
+    return `This permanently deletes the ${n(b.createdCount, loc)} tickets${range} and the ${n(b.customersCreatedCount, loc)} customers this import created.${b.ticketNumberFrom ? ` The next new ticket will be ${b.ticketNumberFrom} again.` : ''} Nothing else in your shop changes. This can't be reversed.`;
+  }
+  return `This permanently deletes the ${n(b.createdCount, loc)} customers and ${n(b.devicesCount, loc)} devices this import created. Details it filled in on existing customers stay as they are. Nothing else in your shop changes. This can't be reversed.`;
+}
+
+/**
+ * Opens on a fresh `GET /api/imports/:id` (the undo block can change any minute). Allowed → AlertDialog; blocked →
+ * info Dialog with the reasons; a race (`IMPORT_UNDO_BLOCKED`) switches to the blocked view.
+ */
+export function UndoImportDialog({ batchId, onClose }: { batchId: string; onClose: () => void }) {
+  const { shop } = useSession();
+  const qc = useQueryClient();
+  const showToast = useToast();
+  const check = useQuery({
+    queryKey: [...importsKeys.all(shop.id), 'undo-check', batchId],
+    queryFn: () => fetchBatch(batchId),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const batch = check.data ?? null;
+  const [raceBlocked, setRaceBlocked] = useState<ImportUndo | null>(null);
+  const [stale, setStale] = useState(false);
+  const loadError = check.error;
+  const load = () => {
+    setStale(false);
+    setRaceBlocked(null);
+    void check.refetch();
+  };
+  const blocked = raceBlocked ?? (batch && !batch.undo.allowed ? batch.undo : null);
+  const undo = useMutation({
+    mutationFn: (b: ImportBatch) => undoBatch(b.id, b.version),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: importsKeys.all(shop.id) });
+      onClose();
+    },
+    onError: (e) => {
+      if (isApiRequestError(e) && (e.body.code === 'IMPORT_UNDO_BLOCKED' || e.body.code === 'IMPORT_UNDO_EXPIRED')) {
+        const d = ImportUndoBlockedDetails.safeParse(e.body.details);
+        setRaceBlocked(
+          d.success
+            ? d.data.undo
+            : { allowed: false, until: batch?.undo.until ?? null, blockers: [{ code: 'EXPIRED', count: 1, text: e.body.message, examples: [] }] },
+        );
+      } else if (isApiRequestError(e) && e.body.code === 'STALE_RECORD') setStale(true);
+      else showToast({ body: errorMessage(e), type: 'error' });
+    },
+  });
+
+  if (loadError) {
+    return (
+      <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="info" width={520}>
+        <DialogHeader title="Couldn't check this import" onOpenChange={(o) => !o && onClose()} />
+        <VStack gap={4} padding={6}>
+          <Text>{errorMessage(loadError)}</Text>
+          <HStack gap={2} hAlign="end">
+            <Button label="Close" variant="ghost" onClick={onClose} />
+            <Button label="Try again" variant="primary" onClick={load} />
+          </HStack>
+        </VStack>
+      </Dialog>
+    );
+  }
+  if (!batch) return null;
+  if (blocked) {
+    const expired = blocked.blockers.some((b) => b.code === 'EXPIRED');
+    return (
+      <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="info" width={520}>
+        <DialogHeader title="This import can't be undone" onOpenChange={(o) => !o && onClose()} />
+        <VStack gap={4} padding={6}>
+          <Text>
+            {expired
+              ? `Undo was available until ${blocked.until ? shopDate(blocked.until, shop.locale, shop.timezone) : 'seven days after the import'}.`
+              : 'Some of what it created has been used since, so undoing it would delete real work.'}
+          </Text>
+          <List hasDividers aria-label="Reasons">
+            {blocked.blockers.map((r) => (
+              <ListItem
+                key={r.code}
+                label={r.text}
+                description={
+                  r.examples.length ? (
+                    <HStack gap={2} wrap="wrap">
+                      {r.examples.map((x) => (
+                        <Link key={x.id} href={x.href} target="_blank">
+                          {x.label}
+                        </Link>
+                      ))}
+                    </HStack>
+                  ) : undefined
+                }
+              />
+            ))}
+          </List>
+          <Text type="supporting" color="secondary">
+            You can still archive or erase customers one by one on their pages.
+          </Text>
+          <HStack hAlign="end">
+            <Button label="Close" variant="primary" onClick={onClose} />
+          </HStack>
+        </VStack>
+      </Dialog>
+    );
+  }
+  if (stale && !check.isFetching) {
+    return (
+      <Dialog isOpen onOpenChange={(o) => !o && onClose()} purpose="info" width={520}>
+        <DialogHeader title="This import changed" onOpenChange={(o) => !o && onClose()} />
+        <VStack gap={4} padding={6}>
+          <Text>This import changed. Check it again.</Text>
+          <HStack gap={2} hAlign="end">
+            <Button label="Close" variant="ghost" onClick={onClose} />
+            <Button label="Reload" variant="primary" onClick={load} />
+          </HStack>
+        </VStack>
+      </Dialog>
+    );
+  }
+  return (
+    <AlertDialog
+      isOpen
+      onOpenChange={(o) => !o && onClose()}
+      title="Undo this import?"
+      description={undoDescription(batch, shop.locale)}
+      actionLabel={undo.isPending ? 'Starting…' : 'Undo import'}
+      actionVariant="destructive"
+      isActionLoading={undo.isPending}
+      onAction={() => undo.mutate(batch)}
+    />
+  );
+}
+
+/** Toasts once when a batch goes UNDOING → undone (§8.11). */
+export function useUndoneToast(batch: ImportBatch | undefined) {
+  const showToast = useToast();
+  const { shop } = useSession();
+  const prev = useRef<ImportBatch | undefined>(undefined);
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = batch;
+    if (p && batch && p.status === 'UNDOING' && !p.undoneAt && batch.undoneAt) {
+      showToast({ body: `Import undone: ${n(batch.createdCount, shop.locale)} ${kindNoun(batch, batch.createdCount)} removed` });
+    }
+  }, [batch, shop.locale, showToast]);
+}

@@ -51,7 +51,7 @@ test.describe('forgot / reset password', () => {
     await page.goto('/reset-password?token=reset123');
     await page.getByLabel('New password', { exact: true }).fill('short');
     await page.getByRole('button', { name: 'Save new password' }).click();
-    await expect(page.getByRole('form').getByText('Use at least 8 characters')).toBeVisible();
+    await expect(page.getByRole('form').getByText('Use at least 10 characters.')).toBeVisible();
     await page.getByLabel('New password', { exact: true }).fill('correct-horse-battery');
     await page.getByLabel('Confirm new password').fill('correct-horse-batter');
     await page.getByRole('button', { name: 'Save new password' }).click();

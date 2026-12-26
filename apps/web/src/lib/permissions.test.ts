@@ -25,6 +25,8 @@ describe('settings nav by permission', () => {
       'Receipts & printing',
       'Notifications',
       'Staff',
+      // Sprint 7: customer and open-repair import history (data.import).
+      'Imports',
       // Sprint 6: owners (billing.manage) and managers (settings.view, status-only page).
       'Billing',
       'Timesheets',

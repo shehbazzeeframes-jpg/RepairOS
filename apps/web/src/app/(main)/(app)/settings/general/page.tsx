@@ -7,6 +7,8 @@ import { WriteButton } from '@/components/billing/BillingBanner';
 import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Link } from '@astryxdesign/core/Link';
+import { Switch } from '@astryxdesign/core/Switch';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { useToast } from '@astryxdesign/core/Toast';
@@ -190,6 +192,11 @@ function ProfileEditor({ shop }: { shop: ShopProfile }) {
   const schema = useMemo(() => shopProfileSchema(shop.country), [shop.country]);
   const [pending, setPending] = useState<UpdateShopProfileInput | null>(null);
 
+  // Spec sprint7 §9.11 (contract ask 19): the usage-data switch saves with the form; shown when the DTO carries it.
+  const storedUsage = shop.usageAnalytics;
+  const [usage, setUsage] = useState<boolean>(storedUsage ?? true);
+  const usageDirty = storedUsage !== undefined && usage !== storedUsage;
+
   const form = useForm<ProfileForm, unknown, Normalised>({
     resolver: zodResolver(schema) as unknown as Resolver<ProfileForm, unknown, Normalised>,
     defaultValues: toForm(shop),
@@ -199,8 +206,13 @@ function ProfileEditor({ shop }: { shop: ShopProfile }) {
     handleSubmit,
     reset,
     setError,
-    formState: { isDirty },
+    formState: { isDirty: fieldsDirty },
   } = form;
+  const isDirty = fieldsDirty || usageDirty;
+  const discard = () => {
+    reset(toForm(shop));
+    setUsage(storedUsage ?? true);
+  };
 
   useEffect(() => {
     if (!isDirty) return;
@@ -215,6 +227,7 @@ function ProfileEditor({ shop }: { shop: ShopProfile }) {
     onSuccess: async (updated) => {
       setPending(null);
       reset(toForm(updated));
+      setUsage(updated.usageAnalytics ?? true);
       showToast({ body: 'Shop details saved' });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: qk.shopSettings(shop.id) }),
@@ -228,9 +241,9 @@ function ProfileEditor({ shop }: { shop: ShopProfile }) {
   });
 
   const onSubmit = handleSubmit((values) => {
-    const input = changedFields(shop, values);
+    const input: UpdateShopProfileInput = { ...changedFields(shop, values), ...(usageDirty ? { usageAnalytics: usage } : {}) };
     if (Object.keys(input).length === 0) {
-      reset(toForm(shop));
+      discard();
       return;
     }
     if (input.timezone !== undefined && input.timezone !== shop.timezone) setPending(input);
@@ -354,6 +367,25 @@ function ProfileEditor({ shop }: { shop: ShopProfile }) {
           </Text>
         </VStack>
 
+        {storedUsage !== undefined ? (
+          <VStack gap={4}>
+            <Heading level={2}>Product improvement</Heading>
+            <Switch
+              label="Share anonymous usage data with RepairOS to improve the product"
+              description="Counts and timings, like how long a check-in takes. Never names, phone numbers, ticket text or sale amounts. Applies to everyone in this shop."
+              value={usage}
+              onChange={setUsage}
+              isDisabled={isReadOnly || save.isPending}
+              disabledMessage={isReadOnly ? 'Your role can see this setting but not change it.' : undefined}
+            />
+            <HStack>
+              <Link href="/legal/privacy#analytics" target="_blank">
+                What we collect
+              </Link>
+            </HStack>
+          </VStack>
+        ) : null}
+
         {canManage ? (
           <HStack gap={2}>
             <WriteButton
@@ -367,7 +399,7 @@ function ProfileEditor({ shop }: { shop: ShopProfile }) {
               label="Discard"
               variant="ghost"
               isDisabled={!isDirty || save.isPending}
-              onClick={() => reset(toForm(shop))}
+              onClick={discard}
             />
           </HStack>
         ) : null}

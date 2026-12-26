@@ -36,6 +36,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import {
   ArrowRightStartOnRectangleIcon,
   BuildingStorefrontIcon,
+  ShieldCheckIcon,
   Cog6ToothIcon,
   CreditCardIcon,
   UserCircleIcon,
@@ -49,11 +50,15 @@ import { resolveScanAnywhere, ticketIdFromPath } from '@/lib/scan';
 import { lookupDocument } from '@/lib/sales-api';
 import { isScanCaptureActive } from '@/lib/use-scan-capture';
 import { lookupProduct } from '@/components/inventory/scan-lookup';
-import { useBarcodeScanner } from '@/lib/use-barcode-scanner';
+import { defaultIsModalOpen, useBarcodeScanner } from '@/lib/use-barcode-scanner';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { BillingBanner, WriteButton } from './billing/BillingBanner';
 import { OfflineBanner } from './OfflineBanner';
+import { AnnouncementBanner, EmailVerifyBanner, useActiveAnnouncements, useBillingBannerShown } from './FrameBanners';
+import { FrameWatchers } from './FrameWatchers';
+import { HelpMenu, HelpUiProvider, isNonHelpModalOpen, useHelpUi } from './help/HelpUi';
+import { emailVerified } from '@/lib/account-security';
 import { ClockControl } from './ClockControl';
 import { READ_ONLY_TOAST, billingBadge, useCanWrite } from '@/lib/billing';
 import { shopCreationCopy } from '@/lib/shop-creation';
@@ -136,6 +141,12 @@ function UserMenu() {
       }
     >
       <DropdownMenuItem label="My profile" icon={UserCircleIcon} href="/profile" />
+      <DropdownMenuItem
+        label="Security"
+        icon={ShieldCheckIcon}
+        href="/profile/security"
+        description={me.user.twoFactorEnabled === false ? '2-step: off' : undefined}
+      />
       {showSettings ? (
         <DropdownMenuItem label="Settings" icon={Cog6ToothIcon} href="/settings" />
       ) : null}
@@ -236,8 +247,31 @@ function StagingBanner() {
 /** Pages with their own search box: "/" focuses that box instead of the palette (spec §0.3). */
 const OWN_SEARCH = ['/tickets', '/tickets/new', '/customers'];
 
+/** Spec sprint7 §0.5 slots 3–4: at most two of Billing / Announcement / Email verify at once (U31). */
+function Sprint7Banners() {
+  const { me } = useSession();
+  const billingShown = useBillingBannerShown();
+  const announcements = useActiveAnnouncements();
+  const showEmail = !emailVerified(me) && !(billingShown && announcements.length > 0);
+  return (
+    <>
+      {announcements.length ? <AnnouncementBanner entries={announcements} /> : null}
+      {showEmail ? <EmailVerifyBanner /> : null}
+    </>
+  );
+}
+
 export function AppFrame({ children }: { children: ReactNode }) {
+  return (
+    <HelpUiProvider>
+      <AppFrameInner>{children}</AppFrameInner>
+    </HelpUiProvider>
+  );
+}
+
+function AppFrameInner({ children }: { children: ReactNode }) {
   const { me, shop } = useSession();
+  const helpUi = useHelpUi();
   const pathname = usePathname();
   const selected = activeNavHref(pathname);
   const isNarrow = useMediaQuery(NARROW_QUERY);
@@ -257,9 +291,12 @@ export function AppFrame({ children }: { children: ReactNode }) {
   const canInvoices = can(me.permissions, 'pos.sell');
   useBarcodeScanner({
     isEnabled: canTickets || canProducts || canInvoices,
+    // Spec sprint7 §0.6 / U35: a scan while only the help panel or What's new is open closes it and runs as usual.
+    isModalOpen: () => (helpUi?.isHelpDrawerOpen ? isNonHelpModalOpen() : defaultIsModalOpen()),
     onScan: (value) => {
       // Count sheet / receive page capture scans themselves and suspend scan-anywhere (spec sprint4 §10.3).
       if (isScanCaptureActive()) return;
+      helpUi?.closeForScan();
       void resolveScanAnywhere(
         value,
         {
@@ -370,6 +407,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
                   href="/tickets/new"
                 />
               ) : null}
+              <HelpMenu />
               <UserMenu />
             </>
           }
@@ -407,12 +445,14 @@ export function AppFrame({ children }: { children: ReactNode }) {
         <OfflineBanner />
         <VStack gap={6} aria-live="polite" data-print-hide="">
           <BillingBanner />
+          <Sprint7Banners />
         </VStack>
         <StagingBanner />
         <AccessRemovedBanner />
         <ShopChangedBanner />
         {children}
         <CommandSearch isOpen={searchOpen} onOpenChange={setSearchOpen} />
+        <FrameWatchers />
       </VStack>
     </AppShell>
     </>

@@ -61,6 +61,7 @@ import { ChangeDue } from './Badges';
 import { EmailReceiptDialog, SalesPrintFrame } from './SalesPrint';
 import { RequireSession } from './RegisterBar';
 import { TenderPanel } from './TenderPanel';
+import { AddPaidBeforeButton, ImportedDepositBanner, paidBeforeMethod } from '@/components/imports/ImportedDeposit';
 
 const TotalsChangedDetails = z.object({ preview: SalesPreviewResponse });
 
@@ -217,6 +218,11 @@ export function PaymentDialog({
 
   if (done) return <SaleComplete r={done} onNewSale={onClose} />;
   const handedBack = preview.tickets.filter((tk) => collect.includes(tk.id));
+  // Spec sprint7 §8.12 / U37: one click adds the imported deposit as a "Paid before RepairOS" tender (editable).
+  const paidBefore = paidBeforeMethod(methods);
+  const importedDeposits = preview.tickets.filter((tk) => tk.importedDeposit && tk.importedDeposit.amountMinor > 0);
+  const importedTotal = importedDeposits.reduce((sum, tk) => sum + (tk.importedDeposit?.amountMinor ?? 0), 0);
+  const alreadyAdded = !!paidBefore && tenders.some((x) => x.method === 'OTHER' && x.otherMethodId === paidBefore.id);
 
   const completeLabel = busy
     ? 'Completing…'
@@ -247,6 +253,23 @@ export function PaymentDialog({
           ) : (
             <Banner status="error" title={errorMessage(complete.error)} />
           )
+        ) : null}
+        {importedTotal > 0 && returnDue === 0 && due > 0 ? (
+          <ImportedDepositBanner
+            deposit={{ amountMinor: importedTotal, currency: importedDeposits[0]!.importedDeposit!.currency }}
+            endContent={
+              paidBefore ? (
+                <AddPaidBeforeButton
+                  isDisabled={busy || alreadyAdded || remaining === 0}
+                  onAdd={() =>
+                    change_(() =>
+                      setTenders((ts) => [...ts, { method: 'OTHER', otherMethodId: paidBefore.id, label: paidBefore.label, amountMinor: Math.min(importedTotal, remaining), reference: null }]),
+                    )
+                  }
+                />
+              ) : undefined
+            }
+          />
         ) : null}
         <HStack gap={6} vAlign="start" wrap="wrap">
           <VStack gap={4} width={380}>

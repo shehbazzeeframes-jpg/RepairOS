@@ -1,10 +1,10 @@
 'use client';
 
 import type { MeResponse } from '@repairos/contracts';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useMe } from './me';
-import { type GateMode, type GateOptions, redirectFor } from './redirects';
+import { type GateMode, type GateOptions, redirectFor, clearDeliberateSignOut, hadSessionInTab, noteHadSession, signedOutTarget, wasDeliberateSignOut } from './redirects';
 
 export type { GateMode };
 
@@ -17,7 +17,17 @@ export type GateState =
 export function useSessionGate(mode: GateMode, options: GateOptions = {}): GateState {
   const router = useRouter();
   const query = useMe();
-  const target = query.isSuccess ? redirectFor(mode, query.data, options) : null;
+  const pathname = usePathname();
+  // Sprint 7 (AS2.4): a session that ends while the app is open (revoked elsewhere, expired) lands on
+  // "You were signed out." with the page to come back to; a deliberate Sign out does not.
+  useEffect(() => {
+    if (query.data) {
+      noteHadSession();
+      clearDeliberateSignOut();
+    }
+  }, [query.data]);
+  const base = query.isSuccess ? redirectFor(mode, query.data, options) : null;
+  const target = base === '/sign-in' && mode === 'app' && hadSessionInTab() && !query.data && !wasDeliberateSignOut() ? signedOutTarget(pathname) : base;
 
   useEffect(() => {
     if (target) router.replace(target);

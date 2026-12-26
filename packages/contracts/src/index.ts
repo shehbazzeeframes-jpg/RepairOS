@@ -49,3 +49,7 @@ export * from './report-helpers';
 export * from './report-csv';
 export * from './reports';
 export * from './billing';
+// Sprint 7: account security, imports, onboarding/help/support (web-first shapes, reconciled at merge)
+export * from './account-security';
+export * from './imports';
+export * from './onboarding';

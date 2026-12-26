@@ -39,7 +39,7 @@ import {
   type TicketListItem,
 } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
+import { useRef, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 import { FromLowStockDialog } from './inventory/FromLowStockDialog';
 import { useCan } from './RequirePermission';
 import { TicketTable } from './tickets/TicketTable';
@@ -54,6 +54,7 @@ import { formatTime, todayInZone } from '@/lib/timezone';
 import { useMoney } from '@/components/quote/QuotePanel';
 import { WriteButton } from '@/components/billing/BillingBanner';
 import { BusinessRow, GettingStartedCard, WaitingForPickupCard } from './dashboard/Sprint6Sections';
+import { TwoFactorPrompt, WelcomeDialog, shouldShowWelcome } from './onboarding/DashboardSprint7';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 
 function firstName(name: string): string {
@@ -289,6 +290,9 @@ export function Dashboard() {
   const today = todayInZone(shop.timezone);
   const counts = query.data?.counts;
   const sales = query.data?.sales;
+  // Spec sprint7 §7.1: the owner's welcome dialog, once per shop (the checklist's tour item reopens it).
+  const [welcomeOpen, setWelcomeOpen] = useState(() => shouldShowWelcome(me));
+  const gsHeading = useRef<HTMLHeadingElement>(null);
 
   const take = useMutation({
     mutationFn: (t: TicketListItem) =>
@@ -349,7 +353,21 @@ export function Dashboard() {
     <VStack gap={6}>
       <title>Dashboard · RepairOS</title>
       {header}
-      {query.data?.gettingStarted && me.role === 'OWNER' ? <GettingStartedCard data={query.data.gettingStarted} /> : null}
+      {query.data?.gettingStarted && me.role === 'OWNER' ? (
+        <GettingStartedCard data={query.data.gettingStarted} onWatchTour={() => setWelcomeOpen(true)} headingRef={gsHeading} />
+      ) : null}
+      <TwoFactorPrompt />
+      {welcomeOpen ? (
+        <WelcomeDialog
+          onClose={() => setWelcomeOpen(false)}
+          onStartSetup={() =>
+            window.setTimeout(() => {
+              gsHeading.current?.scrollIntoView({ block: 'start' });
+              gsHeading.current?.focus();
+            }, 0)
+          }
+        />
+      ) : null}
       <DashboardUsageBanner />
       <VStack as="section" aria-labelledby="today-title" gap={3}>
       <VisuallyHidden>

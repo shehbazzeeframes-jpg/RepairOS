@@ -49,6 +49,9 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadError, RowsSkeleton } from '@/components/PageStates';
 import { useCan } from '@/components/RequirePermission';
+import { MoreMenu } from '@astryxdesign/core/MoreMenu';
+import { gateWriteItem, useCanWrite } from '@/lib/billing';
+import { useFlag } from '@/lib/flags';
 import { ShortcutHint } from '@/components/ui/ShortcutHint';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { apiFetch } from '@/lib/api';
@@ -118,6 +121,8 @@ const toRange = (from: string | null, to: string | null) =>
 export function TicketListPage() {
   const { me, shop } = useSession();
   const can = useCan();
+  const importFlag = useFlag('import.openTickets');
+  const canWriteNow = useCanWrite();
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -253,17 +258,23 @@ export function TicketListPage() {
       <title>Tickets · RepairOS</title>
       <HStack gap={4} hAlign="between" vAlign="center" wrap="wrap">
         <Heading level={1}>Tickets</Heading>
-        {can('tickets.create') ? (
-          <HStack gap={2} vAlign="center">
-            <ShortcutHint keys="n" label="New ticket" />
-            <WriteButton
-              label="New ticket"
-              variant="primary"
-              icon={<Icon icon={PlusIcon} />}
-              href="/tickets/new"
-            />
-          </HStack>
-        ) : null}
+        <HStack gap={2} vAlign="center">
+          {can('tickets.create') ? (
+            <>
+              <ShortcutHint keys="n" label="New ticket" />
+              <WriteButton
+                label="New ticket"
+                variant="primary"
+                icon={<Icon icon={PlusIcon} />}
+                href="/tickets/new"
+              />
+            </>
+          ) : null}
+          {/* Spec sprint7 §8.1 (U23): More → Import open repairs (data.import + flag import.openTickets). */}
+          {can('data.import') && importFlag ? (
+            <MoreMenu label="More ticket actions" alignment="end" items={[gateWriteItem(canWriteNow, { label: 'Import open repairs', href: '/tickets/import' })]} />
+          ) : null}
+        </HStack>
       </HStack>
 
       <TabList value={filters.view} onChange={selectView} hasDivider aria-label="Ticket views">

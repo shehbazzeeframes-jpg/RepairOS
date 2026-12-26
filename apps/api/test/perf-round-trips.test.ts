@@ -167,7 +167,9 @@ describe('PERF-02 pool / transaction-start timeouts answer 503 SERVICE_UNAVAILAB
     const txExpired = known('P2028', 'Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction.');
     for (const e of [poolTimeout, txStart]) {
       expect(isDbOverloaded(e)).toBe(true);
-      expect(toApiError(e)).toEqual({ statusCode: 503, code: 'SERVICE_UNAVAILABLE', message: 'RepairOS is busy right now. Try again in a few seconds.' });
+      expect(toApiError(e)).toEqual({ statusCode: 503, code: 'SERVICE_UNAVAILABLE', message: 'RepairOS is busy right now, so this may not have finished. Check, then try again in a few seconds.' });
+      // Review N4: a handler may have committed one transaction before the one that timed out.
+      expect(toApiError(e).message).not.toMatch(/nothing (was|has been) (done|changed|saved)/i);
     }
     expect(isDbOverloaded(txExpired)).toBe(false);
     expect(toApiError(txExpired).statusCode).toBe(500);

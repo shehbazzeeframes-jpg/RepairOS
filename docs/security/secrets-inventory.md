@@ -20,7 +20,7 @@ Rules:
 
 | Secret | Used by | Stored in (production) | Account | Owner | Rotation impact | Last rotated |
 |---|---|---|---|---|---|---|
-| `BETTER_AUTH_SECRET` | API (sessions, tokens) | Vercel `repairos-api`, Production env, Sensitive | Vercel | Tech lead | Signs everyone out; outstanding reset/invite links stop working | – (create at launch) |
+| `BETTER_AUTH_SECRET` | API (sessions, tokens) | Vercel `repairos-api`, Production env, Sensitive | Vercel | Tech lead | Signs everyone out; outstanding reset/invite links stop working; **every stored 2FA secret and backup code becomes unreadable**, so users with 2FA on cannot sign in until support resets their 2FA. Follow [Rotating `BETTER_AUTH_SECRET`](#rotating-better_auth_secret-2fa-secrets-and-backup-codes) | – (create at launch) |
 | `FIELD_ENCRYPTION_KEY` | API (device passcodes, AES-256-GCM) | Vercel API, Sensitive | Vercel | Tech lead | Rotate by **adding** a key: `FIELD_ENCRYPTION_KEY="v2:<new>,v1:<old>"` (new first). Never drop the old entry until a re-encryption script has moved every value (`needsReencryption`), or stored passcodes become unreadable | – |
 | `INTERNAL_SSR_SECRET` | Web SSR → API (public pages, internal health version) | Vercel API **and** web, same value | Vercel | Tech lead | Change both at once and redeploy both; public pages 401 in between | – |
 | `CRON_SECRET` | Vercel Cron → API `/api/cron/*` | Vercel API (Vercel sends it as Bearer) | Vercel | Tech lead | Next cron run 401s if only one side changed | – |
@@ -40,6 +40,32 @@ Rules:
 | `NEXT_PUBLIC_SENTRY_DSN` | Browser | Vercel web (public by design) | Sentry | Tech lead | Rebuild the web app | – |
 | `NEXT_PUBLIC_POSTHOG_KEY` | Browser (app pages) | Vercel web (public by design, write-only key) | PostHog | Product owner | Rebuild the web app | – |
 | `DEMO_PASSWORD` | Staging seed only | Vercel API **Preview/staging only**. Never in production | Vercel | Tech lead | Re-seed staging | n/a |
+
+### Rotating `BETTER_AUTH_SECRET` (2FA secrets and backup codes)
+
+Better Auth encrypts each user's TOTP secret and backup codes (`two_factors.secret`, `two_factors.backupCodes`) with
+`BETTER_AUTH_SECRET` (story AS1.6: "encrypted at rest"; they are encrypted, not hashed). After a rotation nothing can
+decrypt them:
+
+- the sign-in code step answers "That code didn't work" for every user with 2FA on, so **those users are locked out**;
+- the Security page shows 0 backup codes left (`backupCodesLeftOf` cannot read the list), and turning 2FA off or
+  creating new codes fails, because both need a code that can be checked.
+
+RepairOS does not use Better Auth's versioned `BETTER_AUTH_SECRETS` yet, and has no re-encryption script, so rotation
+always costs a 2FA reset. Rotate only after a suspected leak (rule 2's yearly rotation does not apply to this secret
+until versioned keys are wired). Procedure:
+
+1. **Before.** List the affected users, with the owner `DATABASE_URL`:
+   `SELECT u."id", u."email" FROM "users" u WHERE u."twoFactorEnabled"`. Keep the list out of tickets and chat.
+2. **Rotate.** Generate a new value (`openssl rand -base64 32`), set it in Vercel `repairos-api` (Production,
+   Sensitive), redeploy. Everyone is signed out (expected).
+3. **Reset 2FA for the listed users** in one transaction, as the owner role:
+   `DELETE FROM "two_factors" WHERE "userId" = ANY($1); UPDATE "users" SET "twoFactorEnabled" = false WHERE "id" = ANY($1);`
+   and add one `platform_audit_logs` row per user (`action = 'auth.2fa_disabled'`, `data = {"via":"secret_rotation"}`).
+4. **Tell them.** Email each listed user: two-step verification was turned off because of a security key change; sign
+   in with the password and set it up again on the Security page. Owners see the 2FA prompt again.
+5. **After.** Update "Last rotated" above. Old 2FA secrets in backups stay encrypted with the old value: if a backup is
+   restored, restore the matching `BETTER_AUTH_SECRET` with it, or repeat step 3 for the restored users.
 
 ## Operations secrets (GitHub)
 

@@ -96,6 +96,19 @@ Paste secrets only into Vercel's env var screen. Never into chat, email, GitHub 
 2. **Connect** it to the **repairos-api** project (Production and Preview). Vercel then adds `DATABASE_URL`
    (pooled), `DATABASE_URL_UNPOOLED` (direct) and a few more `PG…` variables to that project by itself.
 3. Do not connect Neon to the web project; the web app never talks to the database.
+4. **Check the database roles once (SEC-11, review S6).** The migrations create two `NOLOGIN` roles: `repairos_owner`
+   (owns the tables, cannot bypass row-level security) and `repairos_definer` (owns the SECURITY DEFINER functions,
+   `BYPASSRLS`). Creating a `BYPASSRLS` role needs a login that has `BYPASSRLS` itself. In the Neon console → **SQL
+   Editor**, as the owner role that `DATABASE_URL` uses (usually `neondb_owner`), run
+   `SELECT rolsuper, rolbypassrls, rolcreaterole FROM pg_roles WHERE rolname = current_user;`
+   - `rolbypassrls` is `t`: nothing to do.
+   - `rolbypassrls` is `f`: from a role that has it, run once
+     `CREATE ROLE repairos_definer NOLOGIN NOSUPERUSER BYPASSRLS; GRANT repairos_definer TO neondb_owner;`
+     (use your owner role's name). If no role in the project has `BYPASSRLS`, ask Neon support before the first
+     production deploy. Without the role the migration stops with
+     `SEC-11: role … cannot create repairos_definer with BYPASSRLS` rather than deploy without the protection.
+   The backup job's `BACKUP_DATABASE_URL` must be a login with `BYPASSRLS` too (`pg_dump` refuses a dump that RLS
+   would filter). Details: `packages/db/README.md`, "Database roles".
 
 ### 3. Add Redis
 
@@ -148,7 +161,8 @@ Do **not** set `RESEND_API_KEY`, `TWILIO_*`, `S3_*`, `R2_*`, `QUEUE_TRANSPORT` (
 
 1. repairos-api → **Deployments** → newest → **⋯ → Redeploy**.
 2. The build log should show, in order: the turbo build, `prisma migrate deploy` ("All migrations have been
-   successfully applied"), `[sync-app-role] repairos_app password set`, then the seed lines ending with
+   successfully applied"), `[sync-app-role] SEC-11 owners and FORCE RLS in place`, `[sync-app-role] repairos_app
+   password set`, then the seed lines ending with
    `[seed] done. Every demo user signs in with DEMO_PASSWORD.`
 3. Open `https://<your-api-address>/api/health`. You should see `{"status":"ok","db":"up","version":"0.1.0"}`.
 4. Settings → Environment Variables → **delete `DEMO_SEED`** (keep `DEMO_PASSWORD` or delete it too; it is only read
@@ -243,6 +257,8 @@ has passed. CI itself needs no Vercel token: Vercel deploys from GitHub by itsel
 | Log: `Missing required environment variable BLOB_READ_WRITE_TOKEN` / `STORAGE_SIGNING_SECRET` | Blob store not connected, or secret missing | Step 4 / step 5 |
 | Log: `Refusing to start: Redis rejected EXPIRE NX` or a Redis connection error | Wrong `REDIS_URL` or the Redis database is paused | Reconnect the Redis integration; it must be Redis 7 or later |
 | Log: `password authentication failed for user "repairos_app"` | `APP_DB_PASSWORD` changed but the API was not rebuilt on production | Redeploy the API (production): the build sets the new password |
+| Build log: `SEC-11: role … cannot create repairos_definer with BYPASSRLS` | The migrating login cannot create a `BYPASSRLS` role | Step 2.4: create `repairos_definer` once, then redeploy |
+| Build log (seed): `new row violates row-level security policy` | The migrating login has no `BYPASSRLS`, so the demo seed is subject to RLS like everyone else | Seed from a login with `BYPASSRLS`, or leave `DEMO_SEED` unset (packages/db/README.md, "Database roles") |
 | Build log: `Migrations need a direct (unpooled) connection` | `DATABASE_URL_UNPOOLED` missing | Reconnect Neon to the API project |
 | Build log: `SeedRefusedError: …` | `DEMO_SEED=1` without `REPAIROS_ENV=staging` or with a short `DEMO_PASSWORD` | Fix the variable named in the message |
 | Sign-in fails with "Invalid origin" / cookies not kept | You are on a preview URL, or `APP_URL` is not exactly the address in the browser | Use the production URL; fix `APP_URL` (no `/` at the end) and redeploy the API |

@@ -308,8 +308,9 @@ export interface StockIntegrityProblem {
 
 /**
  * SL2 integrity check: rows where Σ movements ≠ stock_levels.onHand (empty = healthy). `shopId` null checks every shop
- * through `app_stock_integrity_check_all()` (nightly job only: it refuses inside a tenant transaction, SEC-12); both
- * functions are SECURITY DEFINER, so they need no tenant context.
+ * through `app_stock_integrity_check_all()` (nightly job only: it refuses inside a tenant transaction, SEC-12). One
+ * shop needs that shop's tenant transaction (`tx` with `app.shop_id`): without one, the function raises 42501 unless
+ * the connection is a maintenance login (superuser / BYPASSRLS), and a different shop's id returns nothing (review S8).
  */
 export async function stockIntegrityCheck(tx: RawSqlTx, shopId: string | null): Promise<StockIntegrityProblem[]> {
   const rows = await tx.$queryRaw<{ shopId: string; productId: string; locationId: string; onHand: number; ledger: bigint }[]>(

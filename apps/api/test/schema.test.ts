@@ -2,9 +2,13 @@
  * Guards the database schema itself (runs against the migrated test database):
  * every tenant table must have RLS enabled and at least one policy.
  */
-import { PrismaClient, TENANT_MODELS } from '@repairos/db';
+import { randomUUID } from 'node:crypto';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { type Prisma, PrismaClient, TENANT_MODELS, tenantDb } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { toApiError } from '../src/common/api-error.filter';
+import { ownerWithShop } from './fixtures';
+import { createTestApp } from './helpers';
 
 let admin: PrismaClient;
 beforeAll(() => {
@@ -46,6 +50,30 @@ describe('schema: row-level security', () => {
           SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'shopId' AND NOT a.attisdropped))
       ORDER BY 1`;
     expect(rows.filter((r) => !r.forced).map((r) => r.table)).toEqual([]);
+  });
+
+  it('SEC-11 (review S6): tenant tables are owned by repairos_owner, which cannot bypass RLS; DEFINER functions by repairos_definer', async () => {
+    const roles = await admin.$queryRaw<{ rolname: string; rolsuper: boolean; rolbypassrls: boolean; rolcanlogin: boolean }[]>`
+      SELECT rolname, rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname IN ('repairos_owner', 'repairos_definer') ORDER BY 1`;
+    expect(roles).toEqual([
+      { rolname: 'repairos_definer', rolsuper: false, rolbypassrls: true, rolcanlogin: false },
+      { rolname: 'repairos_owner', rolsuper: false, rolbypassrls: false, rolcanlogin: false },
+    ]);
+    const owners = await admin.$queryRaw<{ table: string; owner: string }[]>`
+      SELECT c.relname AS "table", pg_get_userbyid(c.relowner) AS owner FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+        AND (c.relname = 'shops' OR EXISTS (
+          SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'shopId' AND NOT a.attisdropped))`;
+    expect(owners.length).toBe(TENANT_MODELS.length + 1);
+    expect(owners.filter((r) => r.owner !== 'repairos_owner')).toEqual([]);
+    const definers = await admin.$queryRaw<{ name: string; owner: string }[]>`
+      SELECT p.proname AS name, pg_get_userbyid(p.proowner) AS owner FROM pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef`;
+    expect(definers.filter((r) => r.owner !== 'repairos_definer')).toEqual([]);
+    // The app role is neither, and is a member of neither.
+    const [app] = await admin.$queryRaw<{ owner: boolean; definer: boolean }[]>`
+      SELECT pg_has_role('repairos_app', 'repairos_owner', 'MEMBER') AS owner, pg_has_role('repairos_app', 'repairos_definer', 'MEMBER') AS definer`;
+    expect(app).toEqual({ owner: false, definer: false });
   });
 
   it('SEC-11: every table without shopId is on the platform allow-list', async () => {
@@ -124,10 +152,11 @@ describe('schema: SECURITY DEFINER allow-list (SEC-11, SEC-12)', () => {
     expect(rows.map((r) => r.name)).toEqual(Object.keys(SECURITY_DEFINER_FUNCTIONS).sort());
   });
 
-  it('SEC-12: app_stock_integrity_check(NULL) without a shop returns nothing; the all-shops scan refuses a tenant tx', async () => {
+  it('SEC-12 / review S8: app_stock_integrity_check refuses the app role without a tenant context; the all-shops scan refuses a tenant tx', async () => {
     const app = new PrismaClient({ datasourceUrl: process.env.APP_DATABASE_URL_TEST });
     try {
-      expect(await app.$queryRaw<unknown[]>`SELECT * FROM app_stock_integrity_check(NULL)`).toEqual([]);
+      await expect(app.$queryRaw<unknown[]>`SELECT * FROM app_stock_integrity_check(NULL)`).rejects.toThrow(/needs a tenant transaction/);
+      await expect(app.$queryRaw<unknown[]>`SELECT * FROM app_stock_integrity_check(${'shop_other'}::text)`).rejects.toThrow(/needs a tenant transaction/);
       await expect(
         app.$transaction(async (tx) => {
           await tx.$executeRaw`SELECT set_config('app.shop_id', 'shop_x', true)`;
@@ -184,6 +213,108 @@ describe('error mapping', () => {
     });
     for (const e of [modelErr, rawErr]) {
       expect(toApiError(e)).toEqual({ statusCode: 404, code: 'NOT_FOUND', message: 'Not found' });
+    }
+  });
+});
+
+describe('SEC-11 / SEC-12 behaviour (review S6, S8): FORCE binds a non-bypass owner', () => {
+  let app: NestExpressApplication;
+  beforeAll(async () => {
+    app = await createTestApp();
+  });
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  const tenantTables = async () =>
+    (
+      await admin.$queryRaw<{ table: string }[]>`
+        SELECT c.relname AS "table" FROM pg_class c
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+          AND (c.relname = 'shops' OR EXISTS (
+            SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'shopId' AND NOT a.attisdropped))
+        ORDER BY 1`
+    ).map((r) => r.table);
+
+  /** Runs `fn` on the owner connection after SET LOCAL ROLE `role` (and app.shop_id when given). */
+  const asRole = <T>(role: string, shopId: string | null, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+    admin.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL ROLE "${role.replace(/"/g, '')}"`);
+      if (shopId) await tx.$executeRaw`SELECT set_config('app.shop_id', ${shopId}, true)`;
+      return fn(tx);
+    });
+
+  const countAll = async (tx: Prisma.TransactionClient, tables: string[]) => {
+    const out: Record<string, number> = {};
+    for (const t of tables) {
+      const [row] = await tx.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM "${t}"`);
+      out[t] = row!.n;
+    }
+    return out;
+  };
+
+  it('the table owner (repairos_owner), and a migrating login that is a non-bypass member of it, read no rows of any tenant table without app.shop_id', async () => {
+    const a = await ownerWithShop(app, { shopName: 'Force A' });
+    const b = await ownerWithShop(app, { shopName: 'Force B' });
+    await a.agent.post('/api/customers').send({ firstName: 'Force Alice', phones: [{ number: '+12025550171' }] }).expect(201);
+    await b.agent.post('/api/customers').send({ firstName: 'Force Bob', phones: [{ number: '+12025550172' }] }).expect(201);
+    const tables = await tenantTables();
+
+    // Sanity: the data is there (the superuser test connection bypasses RLS).
+    expect(await admin.customer.count({ where: { shopId: { in: [a.shopId, b.shopId] } } })).toBe(2);
+    expect(await admin.shop.count({ where: { id: { in: [a.shopId, b.shopId] } } })).toBe(2);
+
+    const zero = Object.fromEntries(tables.map((t) => [t, 0]));
+    expect(await asRole('repairos_owner', null, (tx) => countAll(tx, tables))).toEqual(zero);
+
+    // A hosted migrating login: not superuser, no BYPASSRLS, member of repairos_owner (as the migration grants it).
+    const probe = `rls_probe_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    await admin.$executeRawUnsafe(`CREATE ROLE ${probe} NOLOGIN NOSUPERUSER NOBYPASSRLS INHERIT`);
+    try {
+      await admin.$executeRawUnsafe(`GRANT repairos_owner TO ${probe}`);
+      expect(await asRole(probe, null, (tx) => countAll(tx, tables))).toEqual(zero);
+    } finally {
+      await admin.$executeRawUnsafe(`DROP ROLE ${probe}`);
+    }
+  });
+
+  it('with app.shop_id the owner sees and changes only that shop', async () => {
+    const a = await ownerWithShop(app, { shopName: 'Force C' });
+    const b = await ownerWithShop(app, { shopName: 'Force D' });
+    await a.agent.post('/api/customers').send({ firstName: 'Force Carol', phones: [{ number: '+12025550173' }] }).expect(201);
+    await b.agent.post('/api/customers').send({ firstName: 'Force Dan', phones: [{ number: '+12025550174' }] }).expect(201);
+    const seen = await asRole('repairos_owner', a.shopId, (tx) => tx.$queryRaw<{ shopId: string }[]>`SELECT DISTINCT "shopId" FROM "customers"`);
+    expect(seen).toEqual([{ shopId: a.shopId }]);
+    const shops = await asRole('repairos_owner', a.shopId, (tx) => tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "shops"`);
+    expect(shops).toEqual([{ id: a.shopId }]);
+    const changed = await asRole('repairos_owner', a.shopId, (tx) => tx.$executeRaw`UPDATE "customers" SET "notes" = 'x' WHERE "shopId" = ${b.shopId}`);
+    expect(changed).toBe(0);
+    await expect(
+      asRole('repairos_owner', a.shopId, (tx) => tx.$executeRaw`UPDATE "customers" SET "shopId" = ${b.shopId} WHERE "shopId" = ${a.shopId}`),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it('S8: a tenant transaction with a foreign shop id gets nothing; the owner connection (maintenance) may name a shop', async () => {
+    const a = await ownerWithShop(app, { shopName: 'Integrity S8 A' });
+    const b = await ownerWithShop(app, { shopName: 'Integrity S8 B' });
+    const appDb = new PrismaClient({ datasourceUrl: process.env.APP_DATABASE_URL_TEST });
+    const [loc] = await admin.$queryRaw<{ id: string }[]>`SELECT "id" FROM "locations" WHERE "shopId" = ${b.shopId} AND "isPrimary"`;
+    const sku = `S8-${randomUUID().slice(0, 8)}`;
+    const product = await admin.product.create({
+      data: { shopId: b.shopId, name: 'S8 probe', sku, priceMinor: 100, createdByUserId: b.userId, searchText: 's8 probe', trackStock: true },
+    });
+    const level = await admin.stockLevel.create({ data: { shopId: b.shopId, productId: product.id, locationId: loc!.id, onHand: 7 } });
+    try {
+      const inA = await tenantDb(appDb, { shopId: a.shopId, userId: a.userId }).tx((tx) => tx.$queryRaw<unknown[]>`SELECT * FROM app_stock_integrity_check(${b.shopId}::text)`);
+      expect(inA).toEqual([]);
+      await expect(appDb.$queryRaw`SELECT * FROM app_stock_integrity_check(${b.shopId}::text)`).rejects.toThrow(/needs a tenant transaction/);
+      const inB = await tenantDb(appDb, { shopId: b.shopId, userId: b.userId }).tx((tx) => tx.$queryRaw<{ productId: string }[]>`SELECT "productId" FROM app_stock_integrity_check(${b.shopId}::text)`);
+      expect(inB).toEqual([{ productId: product.id }]);
+      const maintenance = await admin.$queryRaw<{ productId: string }[]>`SELECT "productId" FROM app_stock_integrity_check(${b.shopId}::text)`;
+      expect(maintenance).toEqual([{ productId: product.id }]);
+    } finally {
+      await admin.stockLevel.delete({ where: { id: level.id } });
+      await appDb.$disconnect();
     }
   });
 });

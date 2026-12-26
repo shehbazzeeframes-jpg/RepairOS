@@ -256,6 +256,9 @@ export const TicketListItem = z.object({
    * role (technicians see "Balance due $40.00"), never tender details.
    */
   payment: z.object({ state: TicketPaymentState, depositMinor: z.number().int(), balanceDueMinor: z.number().int().nullable() }).optional(),
+  /** Sprint 7 (contract ask 14): imported open repairs (list badge / search). */
+  externalRef: z.string().nullable().optional(),
+  importBatchId: z.string().nullable().optional(),
 });
 export type TicketListItem = z.infer<typeof TicketListItem>;
 

@@ -16,6 +16,7 @@ import { useInventorySettings } from '@/lib/inventory-queries';
 import { meQueryKey, useMe } from '@/lib/me';
 import { useCan } from '@/components/RequirePermission';
 import { apiPath } from '@/lib/sprint3-queries';
+import { ProfileTabs } from '@/components/security/SecurityPage';
 
 const DIGEST_ROLES = new Set(['OWNER', 'MANAGER']);
 
@@ -48,6 +49,7 @@ export function ProfilePage() {
     <VStack gap={5}>
       <title>My profile · RepairOS</title>
       <PageIntro title="My profile" description={`${me.data.user.name} · ${me.data.user.email}`} />
+      <ProfileTabs />
       <Card padding={5}>
         <VStack gap={4}>
           <Heading level={2}>Email</Heading>

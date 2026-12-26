@@ -1,6 +1,8 @@
 'use client';
 
 import { WriteButton } from '@/components/billing/BillingBanner';
+import { InfoTip } from '@astryxdesign/core/InfoTip';
+import { useEmailVerified } from '@/lib/email-verified';
 import { seatLimitCopy } from '@/lib/shop-creation';
 import { can } from '@/lib/permissions';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
@@ -192,13 +194,16 @@ function StaffPageContent() {
     seats ? { limit: seats.limit, canAddSeats: isOwnerBilling && me.billing?.status !== 'TRIALING', isTrial: me.billing?.status === 'TRIALING' } : null,
     isOwnerBilling,
   );
+  // Spec sprint7 §9.10 (G5): an unverified owner can't invite yet; the seat banner isn't affected.
+  const verify = useEmailVerified();
+  const show2fa = rows.some((r) => r.twoFactorEnabled !== undefined);
   const inviteButton = canManage ? (
     <WriteButton
       label="Invite staff"
       variant="primary"
       icon={<Icon icon={UserPlusIcon} />}
-      isDisabled={atLimit}
-      tooltip={atLimit ? seatCopy.description : undefined}
+      isDisabled={atLimit || !verify.verified}
+      tooltip={!verify.verified ? verify.gateTooltip : atLimit ? seatCopy.description : undefined}
       onClick={() => setInviting(true)}
     />
   ) : null;
@@ -301,6 +306,22 @@ function StaffPageContent() {
                 width: pixel(104),
                 renderCell: (r) => ROLE_LABELS[r.role],
               },
+              ...(show2fa
+                ? [
+                    {
+                      key: 'twoFactor',
+                      header: (
+                        <HStack gap={1} vAlign="center">
+                          <Text weight="semibold">2-step</Text>
+                          <InfoTip content="Each person turns this on in their own Profile → Security. You can't change it for them." label="About 2-step" />
+                        </HStack>
+                      ),
+                      width: pixel(96),
+                      renderCell: (r: (typeof rows)[number]) =>
+                        r.kind === 'INVITE' || r.twoFactorEnabled === undefined ? null : r.twoFactorEnabled ? <Badge variant="success" label="On" /> : <Badge label="Off" />,
+                    },
+                  ]
+                : []),
               {
                 key: 'status',
                 header: 'Status',

@@ -35,17 +35,16 @@ export async function mockSite(page: Page, o: SiteMockOptions = {}): Promise<Moc
           ? json(r, 200, { market: 'GB', complimentaryDays: 60 })
           : json(r, 400, apiError(400, 'PILOT_CODE_INVALID', 'This code is not valid'));
       },
+      // SEC-06: sign-up answers `{ user }` without signing in; the page then calls sign-in/email.
       'POST /api/auth/sign-up/email': (r) =>
         o.signUp === 'code_invalid'
           ? json(r, 400, { code: 'PILOT_CODE_INVALID', message: 'This code is not valid' })
-          : (() => {
-              // Signed in from now on, with no shop yet (onboarding is next).
-              if (holder.state) holder.state.me = ME_NO_SHOP;
-              return json(r, 200, {
-                token: 't',
-                user: { id: 'usr_1', email: 'alex@fixitphones.co.uk', name: 'Alex Morgan' },
-              });
-            })(),
+          : json(r, 200, { user: { id: 'usr_1', email: 'alex@fixitphones.co.uk', name: 'Alex Morgan' } }),
+      'POST /api/auth/sign-in/email': (r) => {
+        // Signed in from now on, with no shop yet (onboarding is next).
+        if (holder.state) holder.state.me = ME_NO_SHOP;
+        return json(r, 200, { redirect: false, user: { id: 'usr_1', email: 'alex@fixitphones.co.uk', name: 'Alex Morgan' } });
+      },
       'POST /api/early-access': (r) =>
         o.earlyAccess === 'rate'
           ? json(r, 429, apiError(429, 'RATE_LIMITED', 'Too many'), { 'Retry-After': '3600' })

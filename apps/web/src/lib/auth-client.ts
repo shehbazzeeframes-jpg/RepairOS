@@ -20,7 +20,9 @@ export function authErrorMessage(
     case 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL':
       return 'An account with this email already exists. Sign in instead.';
     case 'PASSWORD_TOO_SHORT':
-      return 'Password is too short.';
+      return 'Use at least 10 characters.';
+    case 'PASSWORD_TOO_WEAK':
+      return 'Choose a less common password.';
   }
   if (error.status === 429) return 'Too many attempts. Wait a minute and try again.';
   if (error.status !== undefined && error.status >= 500)

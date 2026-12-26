@@ -8,6 +8,7 @@ import { authClient } from './auth-client';
 import { noteMe } from './access-removed';
 import { meQueryKey } from './me';
 import { clearRecentForUser } from './recent-items';
+import { noteDeliberateSignOut } from './redirects';
 
 /**
  * Sprint 6 F28: a person may own up to 10 shops (the safety-net cap, an API env value), and a new shop needs every
@@ -61,6 +62,7 @@ export function useSignOut(redirectTo: string | null = '/sign-in') {
   const router = useRouter();
   return async () => {
     const userId = (queryClient.getQueryData(meQueryKey) as MeResponse | null | undefined)?.user.id;
+    noteDeliberateSignOut();
     await authClient.signOut();
     // A19: recent items are per user + shop in this browser and go with the session.
     if (userId) clearRecentForUser(userId);

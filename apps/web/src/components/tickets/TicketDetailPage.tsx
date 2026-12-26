@@ -9,6 +9,8 @@
 import { Avatar } from '@astryxdesign/core/Avatar';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Banner } from '@astryxdesign/core/Banner';
+import { Code } from '@astryxdesign/core/Code';
+import { ImportedDepositBanner } from '@/components/imports/ImportedDeposit';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import {
@@ -388,6 +390,11 @@ export function TicketDetailPage({ id }: { id: string }) {
           {ticket.createdBy ? `${ticket.createdBy.name}, ` : ''}
           {formatDateTime(ticket.createdAt, shop)}
         </MetadataListItem>
+        {ticket.externalRef ? (
+          <MetadataListItem label="Previous system">
+            <Code>{`#${ticket.externalRef.replace(/^#/, '')}`}</Code>
+          </MetadataListItem>
+        ) : null}
         {ticket.warrantyOf ? (
           <MetadataListItem label="Checked in from">
             <Link href={`/tickets/${ticket.warrantyOf.id}`}>{ticket.warrantyOf.numberLabel}</Link>
@@ -487,6 +494,9 @@ export function TicketDetailPage({ id }: { id: string }) {
         }
       >
         <VStack gap={4}>
+          {ticket.intakeRecorded === false ? (
+            <Text color="secondary">Intake checklist and signature: not recorded (imported)</Text>
+          ) : null}
           {ticket.issues.length ? (
             <HStack gap={2} wrap="wrap">
               {ticket.issues.map((i) => (
@@ -581,6 +591,7 @@ export function TicketDetailPage({ id }: { id: string }) {
         <HStack gap={3} vAlign="center" wrap="wrap">
           <Heading level={1}>{ticket.numberLabel}</Heading>
           <StatusBadge {...ticket.status} />
+          {ticket.importBatchId ? <Badge variant="neutral" label="Imported" /> : null}
           <TicketPaymentBadge ticket={ticket} />
           {ticket.priority === 'URGENT' ? <Badge variant="warning" label="Urgent" /> : null}
           {ticket.hasUnreadReply ? <Badge variant="info" label="New reply" /> : null}
@@ -657,6 +668,7 @@ export function TicketDetailPage({ id }: { id: string }) {
             </HStack>
           ) : null}
         </HStack>
+        {ticket.importedDeposit ? <ImportedDepositBanner deposit={ticket.importedDeposit} /> : null}
         {canEdit && !c0.erased && ticket.notificationsMuted !== undefined ? (
           <Switch
             label="Customer updates"

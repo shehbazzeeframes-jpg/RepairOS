@@ -1,4 +1,4 @@
-import type { MeBilling, SupportRequestContext } from '@repairos/contracts';
+import type { MeBilling, SupportRequestContext, SupportTopic } from '@repairos/contracts';
 
 /**
  * Contact support helpers (CS1, spec §6). The context the browser sends is limited to the path (never the query
@@ -102,4 +102,39 @@ export function retryAtLabel(
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+// ---------- Sprint 7 in-app (feat/s7-app) ----------
+
+/** The route template for a path ("/tickets/tkt_123" → "/tickets/[id]") so help lookups match the route map. */
+export function routeTemplate(pathname: string): string {
+  const path = pathname.split('?')[0]!.split('#')[0]!;
+  const fixed = new Set(['new', 'import', 'edit', 'receive', 'movements', 'products', 'suppliers', 'purchase-orders', 'stock-take', 'register', 'sessions', 'invoices', 'credit-notes', 'security', 'imports']);
+  const parts = path.split('/').map((seg, i, all) => {
+    if (i === 0 || !seg) return seg;
+    const parent = all[i - 1];
+    if (parent === 'reports') return '[key]';
+    if (parent === 'imports' && all[i - 2] === 'settings') return '[batchId]';
+    if (fixed.has(seg) || /^[a-z-]+$/.test(seg)) return seg;
+    return '[id]';
+  });
+  return parts.join('/') || '/';
+}
+
+export interface SupportOpenOptions {
+  topic?: SupportTopic;
+}
+
+let opener: ((o: SupportOpenOptions) => void) | null = null;
+
+/** The app frame registers its Contact support dialog (Help menu, help panel, error page, import pages, banners). */
+export function registerSupportOpener(fn: ((o: SupportOpenOptions) => void) | null): void {
+  opener = fn;
+}
+
+/** Opens the frame's Contact support dialog; false when no frame is mounted (signed-out pages). */
+export function openSupport(o: SupportOpenOptions = {}): boolean {
+  if (!opener) return false;
+  opener(o);
+  return true;
 }

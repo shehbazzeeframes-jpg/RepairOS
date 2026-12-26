@@ -51,10 +51,10 @@ export * from './reports';
 export * from './billing';
 // Sprint 7: product analytics allow-list (PB4.3)
 export * from './analytics';
-// Sprint 7: account security, beta operations
+// Sprint 7: account security, beta operations (API), web-side account/onboarding helpers, imports, public site/help/support
 export * from './account';
 export * from './beta';
-// Sprint 7: imports
+export * from './account-security';
 export * from './imports';
-// Sprint 7: public site, help center, pilot codes, support
+export * from './onboarding';
 export * from './site';

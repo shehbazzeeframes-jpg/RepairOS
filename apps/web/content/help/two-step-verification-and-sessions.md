@@ -5,7 +5,7 @@ area: account
 roles: []
 markets: [all]
 routes: ["/profile/security"]
-status: draft
+status: published
 updated: 2026-12-20
 order: 2
 related: [invite-your-team-and-roles]

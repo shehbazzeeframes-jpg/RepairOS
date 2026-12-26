@@ -7,6 +7,7 @@ import { sprint4Screenshots } from './screenshots-sprint4';
 import { sprint5Screenshots } from './screenshots-sprint5';
 import { sprint6Screenshots } from './screenshots-sprint6';
 import { sprint7Screenshots } from './screenshots-sprint7';
+import { sprint7AppScreenshots } from './screenshots-sprint7-app';
 import { selectOption } from './support/select';
 import { ME_NO_SHOP, ME_WITH_SHOP, mockApi } from './support/mock-api';
 
@@ -66,3 +67,4 @@ sprint4Screenshots();
 sprint5Screenshots();
 sprint6Screenshots();
 sprint7Screenshots();
+sprint7AppScreenshots();

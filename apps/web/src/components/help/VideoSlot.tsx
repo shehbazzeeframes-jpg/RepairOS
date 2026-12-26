@@ -36,9 +36,12 @@ function durationLabel(sec: number | undefined): string {
 export function VideoSlot({
   video,
   isEnabled = true,
+  onPlay,
 }: {
   video: HelpVideo | undefined;
   isEnabled?: boolean;
+  /** Called when the user presses Play (the app records "watched the tour"). */
+  onPlay?: () => void;
 }) {
   const [playing, setPlaying] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -98,7 +101,10 @@ export function VideoSlot({
                     variant="primary"
                     size="lg"
                     icon={<Icon icon={PlayIcon} />}
-                    onClick={() => setPlaying(true)}
+                    onClick={() => {
+                      setPlaying(true);
+                      onPlay?.();
+                    }}
                   />
                 </VStack>
               </Center>

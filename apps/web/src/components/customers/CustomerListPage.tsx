@@ -34,6 +34,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadError, RowsSkeleton } from '@/components/PageStates';
 import { WriteButton } from '@/components/billing/BillingBanner';
+import { ArrowUpTrayIcon } from '@heroicons/react/24/outline';
 import { useCan } from '@/components/RequirePermission';
 import { PhoneText } from '@/components/ui/PhoneText';
 import { isTypingTarget, onRowLinkKeyDown } from '@/lib/focus';
@@ -197,14 +198,18 @@ export function CustomerListPage() {
       <title>Customers · RepairOS</title>
       <HStack gap={4} hAlign="between" vAlign="center" wrap="wrap">
         <Heading level={1}>Customers</Heading>
-        {can('customers.manage') ? (
-          <WriteButton
-            label="New customer"
-            variant="primary"
-            icon={<Icon icon={PlusIcon} />}
-            href="/customers/new"
-          />
-        ) : null}
+        <HStack gap={2} vAlign="center">
+          {/* Spec sprint7 §8.1: Customers → Import (permission data.import). */}
+          {can('data.import') ? <WriteButton label="Import" variant="secondary" icon={<Icon icon={ArrowUpTrayIcon} />} href="/customers/import" /> : null}
+          {can('customers.manage') ? (
+            <WriteButton
+              label="New customer"
+              variant="primary"
+              icon={<Icon icon={PlusIcon} />}
+              href="/customers/new"
+            />
+          ) : null}
+        </HStack>
       </HStack>
       <HStack gap={3} wrap="wrap" vAlign="end" role="search" aria-label="Filter customers">
         <VStack ref={searchRef}>

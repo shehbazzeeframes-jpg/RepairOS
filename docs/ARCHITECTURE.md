@@ -13,7 +13,7 @@
 | Database | **PostgreSQL 16** | Relational data (tickets, stock, money) |
 | ORM | **Prisma** | Typed queries, migrations |
 | Multi-tenancy | Shared DB, `shop_id` on every tenant row, Prisma client extension that scopes queries + Postgres **Row-Level Security** as a backstop | Cheap to run, safe |
-| Auth | **Better Auth** (email/password, magic link, organizations, roles), sessions in Postgres | Self-hosted, no per-user fees |
+| Auth | **Better Auth** (email/password + the `twoFactor` TOTP plugin), sessions in Postgres; shops, memberships and roles are our own tables. A RepairOS "auth front" sits in front of it (see Auth front) | Self-hosted, no per-user fees |
 | Background jobs | **BullMQ + Redis** (Redis **7 or later**: the shared rate limits use `EXPIRE NX`; the API refuses to start on an older Redis) | SMS/email sending, reminders, low-stock alerts, report exports |
 | SMS | **Twilio** (abstracted behind a `MessagingProvider` interface) | Swap providers per market later |
 | Email | **Resend** (React Email templates) | |
@@ -26,7 +26,7 @@
 | Quality | ESLint, Prettier, `tsc --noEmit`, Astryx `is-my-code-good` review, axe accessibility checks | |
 | CI/CD | GitHub Actions: lint → typecheck → test → build → preview deploy | |
 | Hosting (MVP) | Staging: everything on **Vercel** (web project + API project on Vercel Functions, Vercel Queues + Cron instead of the worker, Neon Postgres, Marketplace Redis, private Vercel Blob; see `docs/DEPLOY.md`). Alternative: API, worker, Postgres, Redis on Railway. Move to AWS (ECS + RDS) after product-market fit | Low cost, fast setup |
-| Observability | Sentry (errors), PostHog (product analytics, feature flags), structured logs (pino) | |
+| Observability | Sentry (errors), PostHog (product analytics), structured logs (pino). Feature flags are our own (`shop_feature_flags`, see Feature flags) | |
 
 ## Repository layout
 ```
@@ -47,7 +47,7 @@ repair-shop-mvp/
 ```
 
 ## API modules (NestJS) → owner
-`auth`, `shops` (settings, tax, statuses), `users` (roles, clock-in), `customers`, `devices`, `tickets` (items, status history, notes, attachments, checklist, signatures, approvals), `catalog` (products, services/price list), `inventory` (stock levels, movements, adjustments, purchase orders, suppliers), `sales` (invoices, payments, refunds, registers), `notifications` (templates, message log), `reports`, `billing` (Stripe), `public` (status page, estimate approval; token-based, no session), `audit`.
+`auth` (Better Auth + the auth front), `account` (sessions, 2FA prompt, support CLIs), `beta` (sign-up config, pilot codes, early access, Contact support, feature flags, onboarding), `imports` (customer + device and open-ticket imports), `shops` (settings, tax, statuses), `users` (roles, clock-in), `customers`, `devices`, `tickets` (items, status history, notes, attachments, checklist, signatures, approvals), `catalog` (products, services/price list), `inventory` (stock levels, movements, adjustments, purchase orders, suppliers), `sales` (invoices, payments, refunds, registers), `notifications` (templates, message log), `reports`, `billing` (Stripe), `public` (status page, estimate approval; token-based, no session), `audit`.
 
 ## Core data model (first cut)
 - **Shop** (tenant) → **Location** (1 in MVP, ready for many)
@@ -132,12 +132,22 @@ the month's allowance a send spends **SMS credits** (bundles of 1,000 segments; 
 `shop_sms_credits` balance, lock level 11, see `packages/db/README.md`). Owners still get the 80 % / 100 % emails
 (once per month per threshold, `sms_usage_months.warnedAt` / `usedUpAt`).
 
-`BILLING_PROVIDER` (`stripe` | `fake` | `none`) chooses the billing provider: `fake` is the default in
-development/test and on staging, `none` turns billing off (every shop complimentary, FULL access, plan allowance)
-and is only accepted in development/test/staging. The provider `parseBillingEnv` resolves is the only source of
-truth (API, worker and notification engine all read it). The old `BILLING_ASSUME_PAID=1` means `BILLING_PROVIDER=none`
-only when `BILLING_PROVIDER` is unset in development/test/staging (a warning is logged); with `BILLING_PROVIDER` set it
-is ignored (warning); production refuses to start while it is set. Remove it.
+## Billing provider (Sprint 6, updated Sprint 7 BF6)
+`BILLING_PROVIDER` (`stripe` | `fake` | `none`) chooses the billing provider, resolved by `parseBillingEnv`
+(`packages/contracts/src/billing.ts`). That result is the only source of truth: the API reads it in
+`loadBillingConfig` (`config.billing.provider`, and `createApp` copies it over `config.notify.billingProvider`), and the
+notification engine's `loadNotifyConfig` (used by the worker) calls the same function.
+
+| Where | Unset | Allowed values |
+|---|---|---|
+| development / test | `fake` | `stripe`, `fake`, `none` |
+| staging (`REPAIROS_ENV=staging`) | `fake` | `stripe` (test-mode key only), `fake`, `none` |
+| production | the API refuses to start (`BILLING_PROVIDER=stripe is required`); the notification engine assumes `stripe` | `stripe` only, with a live key (PB8.3 refuses `sk_test_`/`rk_test_`) |
+
+`none` turns billing off (every shop complimentary, FULL access, plan allowance). **`BILLING_ASSUME_PAID` is removed
+(BF6):** it has no effect anywhere. In development/test and on staging it is tolerated with a startup warning;
+production refuses to start while it is set. Delete it from every environment and use `BILLING_PROVIDER=none`
+instead.
 
 ## Read-only mode (Sprint 6, F20)
 `ReadOnlyGuard` (global, after `AuthGuard` and `PermissionGuard`, `apps/api/src/billing/read-only.guard.ts`) answers
@@ -156,3 +166,115 @@ The dev outbox API (`/api/dev/outbox`) is served only with `DEV_OUTBOX=1`, the f
 `NODE_ENV` development/test; it is a 404 otherwise. `REPAIROS_ENV=staging` marks a tester deployment of a production
 build: it alone allows `EMAIL_PROVIDER=disabled` (emails recorded, shown on `/dev/outbox` to signed-in addressees and
 shop owners/managers) and the demo seed; `GET /api/me` reports it and the web app shows a staging banner.
+
+## Auth front (Sprint 7)
+Everything in front of Better Auth on `/api/auth/*` is `apps/api/src/auth/auth-front.ts`:
+- **Route allow-list.** Only the routes the apps use are reachable (`ALLOWED_AUTH_ROUTES`: sign-up, sign-in, sign-out,
+  password reset and change, send/verify email, the five 2FA routes). Every other Better Auth route (`get-session`,
+  `list-sessions`, `update-user`, `revoke-*`, `change-email`, `delete-user`, …) answers 404. JSON bodies only (415
+  otherwise), at most 64 KB. Session tokens are removed from Better Auth's JSON answers.
+- **Rate limits** in the shared Redis store (see Rate limits and Redis), all answering the same `429 RATE_LIMITED`:
+  sign-in per IP (5 × `AUTH_RATE_LIMIT_MAX`/min), per IP + email (`AUTH_RATE_LIMIT_MAX`/min) and **per account from any
+  IP** (`SIGN_IN_ACCOUNT_MAX` failures, default 20, per `SIGN_IN_ACCOUNT_WINDOW_SECONDS`, default 900; SEC-01).
+  Successful sign-ins are not counted. The per-account limit logs `ALERT auth-account-throttled user=<id>` (the user
+  id, never the email): alert on it. Sign-up, reset/change/verification email and the 2FA routes have their own
+  per-IP or per-IP + email buckets.
+- **Password policy** (sign-up, reset, change): 10–128 characters (contracts `PASSWORD_MIN_LENGTH` /
+  `PASSWORD_MAX_LENGTH`) and not on the common-password list (`apps/api/src/auth/common-passwords.ts`, checked
+  case-insensitively); otherwise `400 PASSWORD_TOO_WEAK { details.reason }`. Sign-in never checks the policy, so
+  older shorter passwords keep working until they are changed.
+- **Sign-up** never signs in (`autoSignIn: false`, SEC-06): a new and an existing email get the same answer, and the
+  web signs in afterwards. `SIGNUP_MODE` (`code` by default in production, `open` in development/test and on staging)
+  requires a pilot code or a pending invite for the same email.
+- **Email verification.** A verification email is sent on sign-up (link valid 24 h; resend through
+  `send-verification-email`, whose callback is forced to the web app). `@RequireVerifiedEmail()` answers
+  `403 EMAIL_NOT_VERIFIED` on billing checkout / plan change / SMS bundle checkout and on sending or re-sending staff
+  invites. Accounts that existed before Sprint 7 were marked verified.
+- **Two-step verification** (Better Auth `twoFactor`, TOTP + 10 single-use backup codes). 2FA turns on only after the
+  first correct code. Turning it off needs the password **and** a current code or backup code. 5 wrong codes lock the
+  2FA step for 15 minutes (Better Auth's per-user `accountLockout`, stored in `two_factors`, so every instance sees it;
+  429 with `Retry-After`), plus a per-IP Redis limit. "Trust this device" lasts 30 days and is off unless the client
+  asks for it. Support can reset a user's 2FA with `pnpm auth:reset-2fa` (audited).
+- **Sessions** are Better Auth rows in Postgres (30 days). `GET /api/me/sessions` lists them (never a token);
+  `DELETE /api/me/sessions/:id` and `POST /api/me/sessions/revoke-others` revoke them and need the password when the
+  current session is older than 1 hour (`403 SESSION_NOT_FRESH`). Changing the password always revokes the other
+  sessions; a password reset revokes all of them. Account events (2FA, sessions, password, pilot codes) go to the
+  append-only `platform_audit_logs`; 2FA on/off, new backup codes, a password change and a support 2FA reset also
+  email the user (the email never holds codes).
+
+## Origin check on API writes (Sprint 7, SEC-04)
+`originGuard` (`apps/api/src/common/origin-guard.ts`, mounted in `app.factory.ts`) is CSRF defence in depth on top of
+SameSite=Lax cookies. Every non-GET/HEAD/OPTIONS request under `/api/` must come from the web app, except the prefixes
+that authenticate requests another way (`/api/auth` (Better Auth's own origin check), `/api/webhooks`,
+`/api/billing/webhooks`, `/api/cron`, `/api/public`):
+- `Origin` present: it must equal the origin of `APP_URL`;
+- `Origin` absent: `Sec-Fetch-Site` must be `same-origin` or `none`; with neither header, only requests without a
+  cookie pass (scripts and health checks without a session);
+- otherwise `403 FORBIDDEN`. A body that is not JSON or multipart gets `415`.
+
+The web app calls the API through its same-origin `/api` proxy, so its requests carry the right `Origin`. A server-side
+caller that sends a session cookie must also send `Origin: <APP_URL>`.
+
+## Row-Level Security: FORCE and SECURITY DEFINER (Sprint 7, SEC-11)
+Every tenant table (every table with `shopId`) and `shops` has RLS policies on `app_current_shop_id()`, and the app
+role `repairos_app` is never the table owner (`assertAppRole`). Sprint 7 also sets **`FORCE ROW LEVEL SECURITY`**,
+which makes the policies apply to the table owner too. FORCE is applied by the migration **only when the migrating
+role bypasses RLS** (superuser or `BYPASSRLS`, as in local Docker and CI). The SECURITY DEFINER functions (cross-shop
+jobs, token lookups, search, erase) run as the owner, and under FORCE an owner that does not bypass RLS would see zero
+tenant rows. When the owner does not bypass RLS, the migration skips FORCE with a NOTICE and the policies still bind the
+app role.
+
+**Hosted Postgres:** on hosts where the owner role is not superuser/BYPASSRLS (check Neon's `neondb_owner`), FORCE is
+not applied today. To get it there, give the SECURITY DEFINER functions a dedicated `BYPASSRLS` owner role, then apply
+FORCE. `apps/api/test/schema.test.ts` asserts FORCE on every tenant table (on the test database, whose owner is the
+Docker superuser), the list of platform tables without `shopId` (each with a reason) and the allow-list of SECURITY
+DEFINER functions (each with a reason, all with `search_path` pinned and `pg_temp` last). Support CLIs connect as
+`repairos_app`, so RLS applies to them too.
+
+## Feature flags (Sprint 7, PB6)
+Flags are declared in contracts `FEATURE_FLAGS` (key, description, default, owner, `removeBy`; a contracts test fails
+once a flag passes its `removeBy` date). A flag's value is the first of these that applies:
+1. env `FLAGS_FORCE_OFF` (comma-separated keys; needs a redeploy, "off everywhere"; wins over ON);
+2. env `FLAGS_FORCE_ON`;
+3. the shop's row in `shop_feature_flags` (tenant table), set with
+   `pnpm flags:set (--shop <id> | --all-pilots) --flag <key> (--on | --off | --clear) --note "…"` (audited
+   `flags.changed` in the shop; takes effect on the next request);
+4. the declared default.
+
+There is no global row: "global" is the default plus the env switches. Unknown keys in the env lists stop the API from
+starting. `FeatureFlagsService` (`apps/api/src/beta/feature-flags.service.ts`) resolves them: `forShop(shopId)` in its
+own transaction, `inTx(tx)` inside one, `global()` without a shop. `GET /api/me` returns `flags` for the active shop.
+`@RequireFlag(key)` makes a route 404 while the flag is off. Current flags: `import.openTickets` (default off),
+`help.videos` (off), `security.2faPrompt` (on), `site.earlyAccess` (on).
+
+## Imports (Sprint 7, §3)
+Customer + device imports and open-ticket imports (`apps/api/src/imports/`, shapes in
+`packages/contracts/src/imports.ts`, API notes in `docs/stories/sprint7-import-api-notes.md`):
+- **Access:** every route needs `data.import` (Owner, Manager). In a read-only shop every POST is
+  `402 SHOP_READ_ONLY`; history, templates and CSVs stay readable.
+- **Open-ticket gate:** ticket routes (template, preview, and the preview and batch routes of a TICKETS import) are a
+  404 while the `import.openTickets` flag is off for the caller's shop (`ImportsService.assertKind`). Env
+  `IMPORT_OPEN_TICKETS` is a development/test override ORed with the flag (default on there); production builds,
+  staging included, ignore it with a startup warning. `FLAGS_FORCE_OFF=import.openTickets` beats both.
+- **Dry run first:** the upload (≤ 4 MB; ≤ 20,000 customer or ≤ 2,000 ticket rows) is parsed, mapped and evaluated
+  without writing; the preview (cells, rows, mapping) lives in Redis in 500-row chunks for 30 minutes. Passcode-like
+  columns are always ignored; every CSV the API writes escapes formula characters.
+- **Commit is a background job** (`Idempotency-Key`, 202): 500-row chunks, one transaction each, resumable after a
+  failure. Transports: the API's own BullMQ `import` worker with `QUEUE_TRANSPORT=bullmq` (`IMPORT_WORKER=0` turns it
+  off), or the Vercel Queue `repairos-import`. One import or undo runs per shop at a time (partial unique index on
+  `import_batches`; 409 `IMPORT_IN_PROGRESS`). Lock order: `packages/db/README.md`.
+- **Never overwrites:** existing customers are matched (external id, phone, email; never a name alone) and skipped, or
+  only their empty fields filled. Imported tickets get new gapless numbers, keep `externalRef`, send no customer
+  messages, and a deposit is a note, never a payment.
+- **Undo** within 7 days of completion, in one transaction, only while nothing created by the batch has been used
+  since (blockers listed in the detail).
+- **Retention:** `import_batch_rows` (working data) are purged 7 days after the batch finished (worker
+  `import-row-purge`, API daily cron); the batch keeps counts and a value-free error list only.
+
+## Contact support emails (Sprint 7, CS1)
+`POST /api/support/requests` stores the request in `support_requests` (tenant table), then sends it to `SUPPORT_EMAIL`
+in-process and records `emailedAt` (sent) and `emailAttempts`. A failed send still answers 201. The daily
+`support-email-retry` (worker `maintenance` queue; on Vercel, the daily cron) resends unsent requests: at most
+`SUPPORT_EMAIL_MAX_ATTEMPTS` (5) attempts in all, for requests between 15 minutes and 14 days old. Every failed
+attempt logs `ALERT support-email-failed` (request id and attempt only): alert on it. The worker needs
+`SUPPORT_EMAIL` too; without it there is no retry.

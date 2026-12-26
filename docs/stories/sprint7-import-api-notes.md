@@ -12,11 +12,12 @@ import the schemas, don't copy them. The Sprint 4 product import already uses th
   `me.permissions.includes('data.import')`.
 - **Read-only shops:** every POST (upload, check again, commit, resume, undo) is `402 SHOP_READ_ONLY` (global guard).
   The GET routes (history, detail, templates, rows, CSVs) keep working. Detail `undo.blockers` includes `READ_ONLY`.
-- **Open-ticket import flag:** the `import.openTickets` flag lives on another branch. Until it is merged, the API gates
-  `kind = tickets` with env `IMPORT_OPEN_TICKETS` (`1`/`0`; on by default outside production). When it is off, every
-  ticket route is a **404**, including the preview, template and batch detail of a ticket batch. The flag key is
-  `IMPORT_OPEN_TICKETS_FLAG = 'import.openTickets'`. Tech lead: switch `ImportsService.assertKind` to the flag at
-  merge.
+- **Open-ticket import flag:** `kind = tickets` follows the `import.openTickets` feature flag of the caller's shop
+  (`me.flags['import.openTickets']`; `pnpm flags:set`). When it is off, every ticket route is a **404**, including the
+  template, the preview and its rows/check/CSV/commit, and the detail, errors CSV, resume and undo of a ticket batch.
+  Env `IMPORT_OPEN_TICKETS` (`1`/`0`) is a development/test override ORed with the flag (default on there; production
+  builds ignore it), and `FLAGS_FORCE_OFF=import.openTickets` wins over both. Note: in development/test the API may
+  allow ticket imports while `me.flags` says off (the override is not reflected in `me.flags`).
 
 ## Endpoints
 

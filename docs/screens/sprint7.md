@@ -1029,3 +1029,13 @@ Staging QA uses the existing `/dev/outbox` to read the new emails (verification,
 - Playwright: pilot code link → welcome → sign-up → onboarding with locked country; invalid code; early access sent; 2FA enrol → sign out → sign in with code → sign in with backup code → lockout (stubbed time); sessions revoke (two browser contexts; the revoked one lands on "You were signed out."); email verification gates on Subscribe and Invite; customer import US/GB/PK fixtures (Upload → Match → Dry run → Import → Done → Undo); ticket import with status mapping, deposit badge and "Paid before RepairOS" at checkout; undo blocked after a status change; help "?" on `/tickets/new` opens and a simulated scan closes it; Contact support sent in a read-only shop; announcement banner shown in its window and dismissed; What's new dot cleared.
 - `selectOption()` for every `Selector` (mapping, status mapping, topic, country).
 - Screenshots per §1 📷, including 375 px site pages.
+
+## 19. Tech lead rulings on §18.1
+
+| Item | Ruling |
+|---|---|
+| U10 | Widen CSP `frame-src` to `https://www.youtube-nocookie.com` and `https://player.vimeo.com` only. Videos play in-app after the click-to-load step (nothing loads before the click). |
+| U14 | Accepted: "Was this helpful?" only in the in-app panel. |
+| U26 | Accepted: Subscribe and Shop details can't be skipped. |
+| U28 | Accepted: "We'll reply by email." until the product owner sets P16. |
+| U18 | Accepted: a country preset by a pilot code is locked in onboarding (support can change it). |

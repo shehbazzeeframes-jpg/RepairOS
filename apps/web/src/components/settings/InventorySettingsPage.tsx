@@ -9,7 +9,7 @@ import { HStack } from '@astryxdesign/core/HStack';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Heading } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { INVENTORY_PATHS, InventorySettings, SkuPrefix, type UpdateInventorySettingsInput } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

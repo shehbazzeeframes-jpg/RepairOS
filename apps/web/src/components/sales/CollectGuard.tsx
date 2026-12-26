@@ -18,7 +18,7 @@ import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { UNPAID_REASON_LABELS, type SignatureCaptureInput, type SignatureMode, type TicketStatus, type UnpaidReason } from '@repairos/contracts';
 import { useMutation } from '@tanstack/react-query';
@@ -85,7 +85,7 @@ export function CollectBalanceDialog({
       onCollected();
     },
     onError: (e) => {
-      attempt.markFailed();
+      attempt.markFailed(e);
       if (hasErrorCode(e, 'SIGNATURE_REQUIRED')) {
         setLearnedRequired(true);
         setSigning(true);

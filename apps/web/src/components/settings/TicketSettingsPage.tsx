@@ -9,7 +9,7 @@ import { NumberInput } from '@astryxdesign/core/NumberInput';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import {
   MAX_TURNAROUND_DAYS,

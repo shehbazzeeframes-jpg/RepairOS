@@ -10,7 +10,7 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { ANNOUNCEMENT_PATHS, type ChangelogEntry, type MeResponse } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

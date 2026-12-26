@@ -16,7 +16,7 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import {
@@ -34,7 +34,7 @@ import { WriteButton } from '@/components/billing/BillingBanner';
 import { isApiRequestError } from '@/lib/api';
 import { downloadFile } from '@/lib/download';
 import { errorMessage } from '@/lib/errors';
-import { errorsCsvPath, fetchBatch, importsKeys, n, resumeBatch, undoBatch } from '@/lib/imports-api';
+import { cancelBatch, errorsCsvPath, fetchBatch, importsKeys, n, resumeBatch, retryBatch, undoBatch } from '@/lib/imports-api';
 import { useSession } from '@/lib/shop-context';
 import { openSupport } from '@/lib/support';
 
@@ -124,8 +124,12 @@ export function ResumeButton({ batch }: { batch: ImportBatchSummary }) {
 }
 
 export function DownloadErrorsButton({ batch, label }: { batch: ImportBatchSummary; label?: string }) {
+  const { shop } = useSession();
+  const qc = useQueryClient();
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
+  // Review S5 / N7: the error rows are deleted 7 days after the import; the CSV is then 410 IMPORT_ERRORS_PURGED.
+  if (batch.errorsPurged) return null;
   return (
     <Button
       label={busy ? 'Preparing CSV…' : (label ?? 'Download errors')}
@@ -135,7 +139,11 @@ export function DownloadErrorsButton({ batch, label }: { batch: ImportBatchSumma
         setBusy(true);
         void downloadFile(batch.errorCsvUrl ?? errorsCsvPath(batch.id), importErrorsFilename(batch.kind, new Date().toISOString().slice(0, 10)))
           .then((name) => showToast({ body: `Downloaded ${name}` }))
-          .catch((e) => showToast({ body: errorMessage(e), type: 'error' }))
+          .catch((e) => {
+            showToast({ body: errorMessage(e), type: 'error' });
+            // Purged since the page loaded: re-read so the button gives way to `errorsNote`.
+            if (isApiRequestError(e) && e.body.code === 'IMPORT_ERRORS_PURGED') void qc.invalidateQueries({ queryKey: importsKeys.all(shop.id) });
+          })
           .finally(() => setBusy(false));
       }}
     />
@@ -202,10 +210,15 @@ export function ImportDone({ batch, headingRef, onImportAnother }: { batch: Impo
           variant="primary"
           href={`${isTickets ? '/tickets' : '/customers'}?importBatchId=${encodeURIComponent(batch.id)}`}
         />
-        {withErrors ? <DownloadErrorsButton batch={batch} label={`Download ${n(batch.errorCount, loc)} rows with errors`} /> : null}
+        {withErrors && !batch.errorsPurged ? <DownloadErrorsButton batch={batch} label={`Download ${n(batch.errorCount, loc)} rows with errors`} /> : null}
         {onImportAnother ? <Button label="Import another file" variant="secondary" onClick={onImportAnother} /> : null}
         <Button label="Imports history" variant="ghost" href="/settings/imports" />
       </HStack>
+      {withErrors && batch.errorsNote ? (
+        <Text type="supporting" color="secondary">
+          {batch.errorsNote}
+        </Text>
+      ) : null}
       {undo ? (
         <Text type="supporting" color="secondary">
           {undo}
@@ -389,4 +402,103 @@ export function useUndoneToast(batch: ImportBatchSummary | undefined) {
       showToast({ body: `Import undone: ${n(batch.createdCount, shop.locale)} ${kindNoun(batch, batch.createdCount)} removed` });
     }
   }, [batch, shop.locale, showToast]);
+}
+
+// ---------- Stuck batches (review S5) ----------
+
+/** `details` of 409 IMPORT_NOT_STUCK. */
+const NotStuckDetails = z.object({ stuckAfterMinutes: z.number().int().optional() });
+
+/** What "Cancel" does, by where the batch was (sprint7-import-api-notes "Stuck batches"). */
+export function cancelOutcome(batch: Pick<ImportBatchDetail, 'status' | 'kind'>): { title: string; description: string; actionLabel: string } {
+  if (batch.status === 'UNDOING') {
+    return {
+      title: 'Cancel the undo?',
+      description:
+        "The undo stops. If nothing was deleted yet, the import stays as it was and you can try the undo again. If deleting had started, what was already deleted stays deleted and the rest is kept. This can't be reversed.",
+      actionLabel: 'Cancel undo',
+    };
+  }
+  return {
+    title: 'Cancel this import?',
+    description: `The import stops and your shop is free for other imports. ${batch.kind === 'customers' ? 'Customers' : 'Repairs'} already imported stay. You can resume it later from this page to import the rest.`,
+    actionLabel: 'Cancel import',
+  };
+}
+
+/**
+ * Review S5: a batch that hasn't moved for 10 minutes (undo: 15) is `stuck`. Owner and Manager (the page needs
+ * `data.import`) can send it again (**Try again**) or stop it (**Cancel**, behind a confirm that explains the outcome).
+ * `canRetry` / `canCancel` are false in a read-only shop; the WriteButtons explain that too.
+ */
+export function StuckImportBanner({ batch }: { batch: ImportBatchDetail }) {
+  const { shop } = useSession();
+  const qc = useQueryClient();
+  const showToast = useToast();
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const onDone = (d: ImportBatchDetail) => {
+    qc.setQueryData(importsKeys.batch(shop.id, d.id), d);
+    void qc.invalidateQueries({ queryKey: importsKeys.all(shop.id) });
+  };
+  const onError = (e: unknown) => {
+    const d = isApiRequestError(e) && e.body.code === 'IMPORT_NOT_STUCK' ? NotStuckDetails.safeParse(e.body.details) : null;
+    const minutes = d?.success && d.data.stuckAfterMinutes !== undefined ? String(d.data.stuckAfterMinutes) : undefined;
+    showToast({ body: errorMessage(e, { minutes }), type: 'error' });
+    // Moving again, or already stopped: show where it is now.
+    void qc.invalidateQueries({ queryKey: importsKeys.all(shop.id) });
+  };
+  const retry = useMutation({
+    mutationFn: () => retryBatch(batch.id),
+    onSuccess: (d) => {
+      onDone(d);
+      showToast({ body: d.status === 'UNDOING' ? 'Undo started again' : 'Import started again' });
+    },
+    onError,
+  });
+  const cancel = useMutation({
+    mutationFn: () => cancelBatch(batch.id),
+    onSuccess: (d) => {
+      setConfirmCancel(false);
+      onDone(d);
+      showToast({ body: batch.status === 'UNDOING' ? 'Undo cancelled' : 'Import cancelled' });
+    },
+    onError: (e) => {
+      setConfirmCancel(false);
+      onError(e);
+    },
+  });
+  const undoing = batch.status === 'UNDOING';
+  const outcome = cancelOutcome(batch);
+  const busy = retry.isPending || cancel.isPending;
+  return (
+    <>
+      <Banner
+        status="warning"
+        title={undoing ? "This undo hasn't moved for a while." : "This import hasn't moved for a while."}
+        description={
+          batch.canRetry || batch.canCancel
+            ? `Try again to send it on its way. Nothing is done twice. Or cancel it to free your shop for other imports.`
+            : 'It may have stopped. Contact support if it stays like this.'
+        }
+        endContent={
+          <HStack gap={2} wrap="wrap">
+            {batch.canRetry ? <WriteButton label="Try again" variant="primary" size="sm" isLoading={retry.isPending} isDisabled={busy} onClick={() => retry.mutate()} /> : null}
+            {batch.canCancel ? <WriteButton label="Cancel" variant="secondary" size="sm" isDisabled={busy} onClick={() => setConfirmCancel(true)} /> : null}
+          </HStack>
+        }
+      />
+      <AlertDialog
+        isOpen={confirmCancel}
+        onOpenChange={(o) => !cancel.isPending && setConfirmCancel(o)}
+        title={outcome.title}
+        description={outcome.description}
+        actionLabel={cancel.isPending ? 'Cancelling…' : outcome.actionLabel}
+        cancelLabel="Keep it"
+        actionVariant="destructive"
+        isActionLoading={cancel.isPending}
+        width={480}
+        onAction={() => cancel.mutate()}
+      />
+    </>
+  );
 }

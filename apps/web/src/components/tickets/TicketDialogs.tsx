@@ -26,7 +26,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { TimeInput } from '@astryxdesign/core/TimeInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { ToggleButton, ToggleButtonGroup } from '@astryxdesign/core/ToggleButton';
 import { VStack } from '@astryxdesign/core/VStack';
 import { CheckIcon } from '@heroicons/react/20/solid';
@@ -236,7 +236,7 @@ export function CancelDialog({
       showToast({ body: deposit.depositMinor > 0 ? `${d.numberLabel} cancelled · ${money(deposit.depositMinor)} refunded` : `${d.numberLabel} cancelled` });
       onClose();
     },
-    onError: () => deposit.markFailed(),
+    onError: (e) => deposit.markFailed(e),
   });
   const needsReturn = reason !== '' && CANCEL_REASONS_REQUIRING_RETURN.includes(reason);
   return (

@@ -13,7 +13,7 @@ import { CodeBlock } from '@astryxdesign/core/CodeBlock';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Theme } from '@astryxdesign/core/theme';
 import { ArrowDownTrayIcon, PrinterIcon } from '@heroicons/react/24/outline';
@@ -76,6 +76,7 @@ export function OneTimeCodeField({
   hasAutoFocus,
   description,
   inputRef,
+  onEnter,
 }: {
   mode: 'totp' | 'backup';
   value: string;
@@ -87,6 +88,8 @@ export function OneTimeCodeField({
   hasAutoFocus?: boolean;
   description?: string;
   inputRef?: Ref<HTMLInputElement>;
+  /** Enter in the field (forms whose submit button sits in the dialog footer). */
+  onEnter?: () => void;
 }) {
   const totp = mode === 'totp';
   return (
@@ -101,6 +104,7 @@ export function OneTimeCodeField({
       hasAutoFocus={hasAutoFocus}
       isDisabled={isDisabled}
       description={description}
+      onEnter={onEnter}
       status={error ? { type: 'error', message: error } : undefined}
       onChange={(raw) => {
         const next = totp ? normaliseTotp(raw) : normaliseBackup(raw);

@@ -14,7 +14,7 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Table, pixel, proportional } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { TicketDetail, WarrantyLine } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

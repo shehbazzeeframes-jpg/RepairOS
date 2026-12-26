@@ -25,6 +25,8 @@ export function authErrorMessage(
       return 'Choose a less common password.';
   }
   if (error.status === 429) return 'Too many attempts. Wait a minute and try again.';
+  // PERF-02: the server's own "RepairOS is busy right now…" sentence, not a generic failure.
+  if (error.status === 503 && error.code === 'SERVICE_UNAVAILABLE' && error.message) return error.message;
   if (error.status !== undefined && error.status >= 500)
     return 'Something went wrong on our side. Please try again.';
   return error.message || 'Something went wrong. Please try again.';

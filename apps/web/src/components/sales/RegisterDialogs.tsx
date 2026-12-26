@@ -16,7 +16,7 @@ import { Step, Stepper } from '@astryxdesign/core/Stepper';
 import { Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useHotkeys } from '@astryxdesign/core/hooks';
 import { CheckCircleIcon, MinusCircleIcon, PlusCircleIcon } from '@heroicons/react/24/outline';
@@ -78,7 +78,7 @@ export function OpenRegisterDialog({ register, onClose, onOpened }: { register: 
       onClose();
     },
     onError: (e) => {
-      attempt.markFailed();
+      attempt.markFailed(e);
       if (hasErrorCode(e, 'REGISTER_SESSION_OPEN')) {
         void invalidate();
         toast({ body: `${register.name} was opened by someone else` });
@@ -191,7 +191,7 @@ export function CashMovementDialog({ kind, register, sessionId, onClose }: { kin
       toast({ body: `${kind === 'PAY_IN' ? 'Paid in' : 'Paid out'} ${money(minor!)} · ${CASH_MOVEMENT_REASON_LABELS[reason]}` });
       onClose();
     },
-    onError: () => attempt.markFailed(),
+    onError: (e) => attempt.markFailed(e),
   });
   const submit = () => {
     setSubmitted(true);
@@ -307,7 +307,7 @@ export function CloseRegisterDialog({
       setStep('done');
       toast({ body: `${register.name} closed` });
     },
-    onError: () => attempt.markFailed(),
+    onError: (e) => attempt.markFailed(e),
   });
   const busy = checkM.isPending || closeM.isPending;
   const noteError = result?.noteRequired && note.trim().length < 3 ? 'Add a note to close' : note.trim() && note.trim().length < 3 ? 'Use at least 3 characters' : null;

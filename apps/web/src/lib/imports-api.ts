@@ -83,6 +83,10 @@ export function commitImport(previewId: string, idempotencyKey: string) {
 
 export const fetchBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.detail, { batchId: id }), ImportBatchDetail);
 export const resumeBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.resume, { batchId: id }), ImportBatchDetail, { method: 'POST' });
+/** Review S5: a stuck batch's job is sent again (202 detail). Owner/Manager (`data.import`), when `canRetry`. */
+export const retryBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.retry, { batchId: id }), ImportBatchDetail, { method: 'POST' });
+/** Review S5: a stuck batch is stopped (202 detail; the outcome depends on where it was, see `ImportCancelOutcome`). */
+export const cancelBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.cancel, { batchId: id }), ImportBatchDetail, { method: 'POST' });
 export const undoBatch = (id: string, version: number) => apiFetch(apiPath(IMPORT_PATHS.undo, { batchId: id }), ImportBatchDetail, { method: 'POST', json: { version } });
 
 export function useImportBatches(shopId: string, cursor: string | null) {

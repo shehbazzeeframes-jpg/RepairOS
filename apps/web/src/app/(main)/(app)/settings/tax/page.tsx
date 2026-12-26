@@ -13,7 +13,7 @@ import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Table } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { VStack } from '@astryxdesign/core/VStack';
 import { PlusIcon } from '@heroicons/react/24/outline';

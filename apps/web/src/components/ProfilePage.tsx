@@ -5,7 +5,7 @@
 import { Card } from '@astryxdesign/core/Card';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { INVENTORY_PATHS, MembershipPreferences, type MeResponse } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

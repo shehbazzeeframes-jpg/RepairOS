@@ -21,7 +21,7 @@ import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
@@ -41,8 +41,10 @@ import {
   sessionName,
   sessionsQueryKey,
   sortSessions,
+  tooManyCopy,
   useSessions,
 } from '@/lib/account-security';
+import { isApiRequestError } from '@/lib/api';
 import { isOwner as isOwnerOf } from '@/lib/flags';
 import { useOnline } from '@/lib/online';
 import { useSession } from '@/lib/shop-context';
@@ -172,6 +174,7 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       if (code === 'PASSWORD_TOO_WEAK' || code === 'PASSWORD_TOO_SHORT') setError({ field: 'next', text: code === 'PASSWORD_TOO_SHORT' ? 'Use at least 10 characters.' : 'Choose a less common password.' });
       else if (code === 'INVALID_PASSWORD' || code === 'INVALID_EMAIL_OR_PASSWORD' || (e instanceof Error && 'status' in e && (e as { status: number }).status === 400))
         setError({ field: 'current', text: "That password isn't right." });
+      else if (isApiRequestError(e) && e.status === 429) setError({ field: 'form', text: tooManyCopy(e, 'attempts') });
       else setError({ field: 'form', text: securityErrorCopy(e) });
     },
   });
@@ -319,10 +322,11 @@ function SessionsSection() {
       if (ctx && 'prev' in ctx && ctx.prev) qc.setQueryData(sessionsQueryKey, ctx.prev);
       setConfirmOthers(false);
       const code = failureCode(e);
-      // With a password, the confirm dialog shows the error itself.
-      if (a.password !== undefined && (code === 'PASSWORD_INCORRECT' || code === 'SESSION_NOT_FRESH')) return;
+      const limited = isApiRequestError(e) && e.status === 429;
+      // With a password, the confirm dialog shows the error itself (review S7: 429 "Too many wrong passwords…").
+      if (a.password !== undefined && (code === 'PASSWORD_INCORRECT' || code === 'SESSION_NOT_FRESH' || limited)) return;
       if (code === 'SESSION_NOT_FRESH') setNeedsFresh(a);
-      else showToast({ body: securityErrorCopy(e), type: 'error' });
+      else showToast({ body: limited ? tooManyCopy(e, 'passwords') : securityErrorCopy(e), type: 'error' });
     },
     onSettled: () => qc.invalidateQueries({ queryKey: sessionsQueryKey }),
   });

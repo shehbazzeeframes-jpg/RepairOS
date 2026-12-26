@@ -5,7 +5,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { HStack } from '@astryxdesign/core/HStack';
 import { InputGroup, InputGroupText } from '@astryxdesign/core/InputGroup';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { parseMajorAmount, type CurrencyCode, type StockWarning } from '@repairos/contracts';
 import type { ReactNode } from 'react';
 import { CURRENCY_SYMBOL } from '@/lib/quote';

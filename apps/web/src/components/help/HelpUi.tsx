@@ -221,7 +221,11 @@ function HelpPanel({ articles, onClose, onContactSupport }: { articles: HelpInde
                 <>
                   <Text color="secondary">{article.data.summary}</Text>
                   <MarketFilter value={market} fromLink onChange={setMarket} />
-                  {article.data.video ? <VideoSlot video={article.data.video} isEnabled={videos} /> : null}
+                  {article.data.video ? <VideoSlot
+                      video={article.data.video}
+                      isEnabled={videos}
+                      watchHref={`${helpHref(article.data.slug, market, '&play=1')}#video`}
+                    /> : null}
                   <HelpArticleBody source={article.data.body} market={market} density="compact" headingLevelStart={3} />
                   <HelpfulPrompt slug={article.data.slug} />
                   {article.data.related.length ? (

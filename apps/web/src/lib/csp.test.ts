@@ -59,7 +59,7 @@ describe('Sprint 7 S8: CSP on every page (SEC-05)', () => {
     for (const p of ['/', '/tickets/abc', '/print/invoices/1', '/sign-in', '/helpdesk', '/settings/general']) expect(pageKind(p)).toBe('app');
   });
 
-  it('app policy: nonce + strict-dynamic, blob/data images, Sentry + PostHog connect, video frames (U10), lock-down', () => {
+  it('app policy: nonce + strict-dynamic, blob/data images, Sentry + PostHog connect, no frames (U10: videos on /help only), lock-down', () => {
     const csp = appCsp('n1', { imgSources: [], connectSources: ['https://o9.ingest.de.sentry.io', 'https://eu.i.posthog.com'], reportUri: 'https://r.example/x' });
     expect(csp.split('; ')).toEqual([
       "default-src 'self'",
@@ -68,7 +68,7 @@ describe('Sprint 7 S8: CSP on every page (SEC-05)', () => {
       "img-src 'self' blob: data:",
       "font-src 'self' data:",
       "connect-src 'self' https://o9.ingest.de.sentry.io https://eu.i.posthog.com",
-      'frame-src https://www.youtube-nocookie.com https://player.vimeo.com',
+      "frame-src 'none'",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "frame-ancestors 'none'",
@@ -132,6 +132,18 @@ describe('Sprint 7 S8: CSP on every page (SEC-05)', () => {
       expect(policy, path).toContain("frame-ancestors 'none'");
       expect(policy, path).toContain("frame-src 'none'");
     }
+    // OBS-2: app pages (which host the in-app help panel) never allow the video providers; /help/* does, signed in
+    // or out. Other prebuilt pages allow no frames.
+    for (const path of ['/tickets', '/customers/import', '/profile/security', '/', '/helpdesk']) {
+      const policy = pageSecurity(path, { CSP_MODE: 'enforce' }).policy;
+      if (pageKind(path) !== 'app') continue;
+      expect(policy, path).toContain("frame-src 'none'");
+      expect(policy, path).not.toMatch(/youtube|vimeo/);
+    }
+    const signedInHelp = proxy(new NextRequest('http://localhost/help/check-in-a-device', { headers: { cookie: 'repairos.session_token=x' } }));
+    expect(signedInHelp.headers.get('x-middleware-rewrite')).toContain('/site/in-');
+    expect(signedInHelp.headers.get('content-security-policy-report-only')).toContain('frame-src https://www.youtube-nocookie.com https://player.vimeo.com');
+    expect(pageSecurity('/site/in-us/pricing', {}).policy).toContain("frame-src 'none'");
     const enforced = pageSecurity('/site/in-us/help/x', { CSP_MODE: 'enforce' });
     expect(enforced.header).toBe('Content-Security-Policy');
     expect(enforced.policy).toContain('player.vimeo.com');

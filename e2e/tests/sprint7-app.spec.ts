@@ -57,6 +57,52 @@ for (const viewport of [
   });
 }
 
+/** True when an element's content is cut off (ellipsis or clipped) by itself or any ancestor up to the table. */
+async function isClipped(page: Page, selector: ReturnType<Page['locator']>): Promise<boolean> {
+  return selector.evaluate((el) => {
+    const table = el.closest('table');
+    const box = el.getBoundingClientRect();
+    for (let n: Element | null = el; n && n !== table?.parentElement; n = n.parentElement) {
+      if (n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== 'visible') return true;
+      const r = n.getBoundingClientRect();
+      if (n !== el && (box.left < r.left - 1 || box.right > r.right + 1)) return true;
+    }
+    return false;
+  });
+}
+
+for (const viewport of [
+  { width: 1440, height: 900, wide: true },
+  { width: 1024, height: 768, wide: false },
+]) {
+  test(`sessions table layout per §9.8 at ${viewport.width}: columns and a fully readable Sign out (BUG-S7QA-05)`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await mockSprint7(page);
+    await page.goto('/profile/security');
+    const table = page.getByRole('table', { name: 'Your sessions' });
+    await expect(table).toBeVisible();
+    const headers = (await table.getByRole('columnheader').allInnerTexts()).map((h) => h.trim()).filter(Boolean);
+    // The action column's header is visually hidden ("Actions").
+    expect(headers).toEqual(viewport.wide ? ['Device', 'Location', 'Signed in', 'Last active', 'Actions'] : ['Device', 'Last active', 'Actions']);
+    const row = table.getByRole('row').filter({ hasText: 'Safari 18 on iPadOS' });
+    // Location: its own column on desktop; under the device name at 1024.
+    if (viewport.wide) {
+      await expect(row.getByRole('cell').nth(1)).toHaveText('81.2.69.161');
+      await expect(row.getByRole('cell').nth(0)).not.toContainText('81.2.69.161');
+    } else {
+      await expect(row.getByRole('cell').nth(0)).toContainText('81.2.69.161');
+    }
+    const signOut = row.getByRole('button', { name: /^Sign out Safari 18 on iPadOS/ });
+    await expect(signOut).toHaveText('Sign out');
+    expect(await isClipped(page, signOut)).toBe(false);
+    for (const label of await signOut.locator('*').all()) expect(await isClipped(page, label)).toBe(false);
+    // The table fits its card: no horizontal scrolling at either width.
+    expect(await table.evaluate((t) => (t.parentElement ? t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1 : true))).toBe(true);
+    await page.locator('#sec-sessions').locator('xpath=ancestor::section[1]').screenshot({ path: test.info().outputPath(`sessions-${viewport.width}.png`) });
+    await axe(page);
+  });
+}
+
 test('an older session confirms the password before signing out others', async ({ page }) => {
   const api = await mockSprint7(page, { world: { sessionFresh: false } });
   await page.goto('/profile/security');
@@ -340,7 +386,7 @@ test('contact support opens from the Help menu and from the import page with the
 });
 
 for (const provider of ['youtube', 'vimeo'] as const) {
-  test(`help panel video (${provider}) plays under the enforced app CSP; nothing loads before the click (U10)`, async ({ page }) => {
+  test(`help panel video (${provider}) opens the help article in a new tab; app pages allow no video frames (U10, OBS-2)`, async ({ page, context }) => {
     await mockSprint7(page);
     // Registered after mockSprint7, so this route wins for the article.
     await page.route('**/help-data/articles/**', (route) => {
@@ -349,8 +395,7 @@ for (const provider of ['youtube', 'vimeo'] as const) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(article) });
     });
     const providerRequests: string[] = [];
-    // Stand-in for the provider (no network in e2e): any page is fine, the CSP decision is the browser's.
-    await page.route(/https:\/\/(www\.youtube-nocookie\.com|player\.vimeo\.com)\//, (route) => {
+    await context.route(/https:\/\/(www\.youtube-nocookie\.com|player\.vimeo\.com)\//, (route) => {
       providerRequests.push(route.request().url());
       return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title><p>player</p>' });
     });
@@ -361,19 +406,26 @@ for (const provider of ['youtube', 'vimeo'] as const) {
     const response = await page.goto('/customers/import');
     // The mocked suite runs with CSP_MODE=enforce (playwright.config.ts): app pages carry the enforcing header.
     const csp = response?.headers()['content-security-policy'] ?? '';
-    expect(csp).toContain('frame-src https://www.youtube-nocookie.com https://player.vimeo.com');
+    expect(csp).toContain("frame-src 'none'");
+    expect(csp).not.toMatch(/youtube|vimeo/);
     expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
 
     await page.getByRole('button', { name: 'Help for this page' }).click();
     const panel = page.getByRole('dialog', { name: /Help: Import customers and devices/ });
-    const play = panel.getByRole('button', { name: /Play video: Import walkthrough/ });
-    await expect(play).toBeVisible();
+    const watch = panel.getByRole('link', { name: /Watch video: Import walkthrough, 2 minutes \(opens in a new tab\)/ });
+    await expect(watch).toBeVisible();
+    await expect(watch).toHaveAttribute('target', '_blank');
+    await expect(watch).toHaveAttribute('href', /^\/help\/[^?]+\?market=[A-Z]{2}&play=1#video$/);
+    await expect(panel.getByRole('button', { name: /Play video/ })).toHaveCount(0);
+    await expect(panel.locator('iframe[data-video-frame]')).toHaveCount(0);
     expect(providerRequests).toEqual([]);
-    await play.click();
-    const frame = panel.locator('iframe[data-video-frame]');
-    await expect(frame).toHaveAttribute('src', provider === 'youtube' ? /^https:\/\/www\.youtube-nocookie\.com\/embed\/abc123XYZ_-/ : /^https:\/\/player\.vimeo\.com\/video\/76979871/);
-    await expect.poll(() => providerRequests.length).toBeGreaterThan(0);
-    await expect(page.frameLocator('iframe[data-video-frame]').getByText('player')).toBeVisible();
     expect(violations).toEqual([]);
   });
 }
+
+test('help article pages keep the video frame sources (U10)', async ({ page }) => {
+  await mockSprint7(page);
+  const response = await page.goto('/help/import-customers-and-devices');
+  const csp = response?.headers()['content-security-policy'] ?? '';
+  expect(csp).toContain('frame-src https://www.youtube-nocookie.com https://player.vimeo.com');
+});

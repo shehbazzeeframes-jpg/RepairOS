@@ -18,6 +18,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { dismissTwoFactorPrompt, showTwoFactorPrompt } from '@/lib/account-security';
 import { activeMembership, flagOn, isOwner } from '@/lib/flags';
 import type { HelpVideo } from '@repairos/contracts';
+import { helpHref } from '@/lib/help';
 import { meQueryKey } from '@/lib/me';
 import { markTourOpened, markWelcomeSeen } from '@/lib/onboarding';
 import { qk } from '@/lib/queries';
@@ -25,6 +26,8 @@ import { useSession } from '@/lib/shop-context';
 import { VideoSlot } from '../help/VideoSlot';
 
 /** The tour video (P14): `provider: 'none'` until the product owner records it; a one-line change then. */
+/** The tour plays on its help article (in-app slots open /help in a new tab: CSP frame-src is /help only, U10). */
+export const TOUR_ARTICLE = 'getting-started-in-15-minutes';
 export const TOUR_VIDEO: HelpVideo = { provider: 'none', title: 'A 3-minute tour of RepairOS', durationSec: 180 };
 
 /** Owner and `welcomeSeenAt` null (contract asks 1, 12). Never for managers, front desk or technicians. */
@@ -61,7 +64,12 @@ export function WelcomeDialog({ onClose, onStartSetup }: { onClose: () => void; 
       <DialogHeader title={`Welcome to RepairOS, ${first}`} onOpenChange={(o) => !o && close()} />
       <VStack gap={4} padding={6}>
         <Text>Here&apos;s a 3-minute tour of the counter, the ticket list and checkout. You can find it any time under Help.</Text>
-        <VideoSlot video={TOUR_VIDEO} isEnabled={flagOn(me, 'help.videos')} onPlay={() => tour.mutate()} />
+        <VideoSlot
+          video={TOUR_VIDEO}
+          isEnabled={flagOn(me, 'help.videos')}
+          onPlay={() => tour.mutate()}
+          watchHref={`${helpHref(TOUR_ARTICLE, shop.country, '&play=1')}#video`}
+        />
         <Text type="supporting" color="secondary">
           Next: a short checklist to get ready for your first customer. Each step can be skipped.
         </Text>

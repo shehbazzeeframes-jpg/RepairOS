@@ -15,6 +15,20 @@ describe('VideoSlot (VD1, G27)', () => {
     expect(html).toContain('Play video: Check in a device, 2 minutes');
   });
 
+  it('in the app, links to the help article in a new tab instead of playing inline (U10, OBS-2)', () => {
+    const html = renderToStaticMarkup(
+      <VideoSlot
+        video={{ provider: 'vimeo', id: '76979871', title: 'Import walkthrough', durationSec: 60 }}
+        watchHref="/help/import-customers-and-devices?market=GB&play=1#video"
+      />,
+    );
+    expect(html).toContain('Watch video: Import walkthrough, 1 minute (opens in a new tab)');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('href="/help/import-customers-and-devices?market=GB&amp;play=1#video"');
+    expect(html).not.toContain('Play video');
+    expect(html).not.toContain('<iframe');
+  });
+
   it('shows the placeholder without a video id', () => {
     const html = renderToStaticMarkup(<VideoSlot video={{ provider: 'none', title: 'Soon' }} />);
     expect(html).toContain('Video coming soon');

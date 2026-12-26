@@ -33,9 +33,11 @@ import the schemas, don't copy them. The Sprint 4 product import already uses th
 | `POST /api/imports/previews/:previewId/commit` | header `Idempotency-Key` (UUID, optional) | **202** `DataImportCommitResponse` `{ batchId, status: 'QUEUED' }` |
 | `GET /api/imports` | `?kind=&cursor=&limit=` (≤ 100, default 25) | 200 `ImportBatchListResponse` `{ items: ImportBatchSummary[], nextCursor }`, newest first, last 12 months |
 | `GET /api/imports/:batchId` | n/a | 200 `ImportBatchDetail` (poll every 2 s while `QUEUED`, `RUNNING` or `UNDOING`) |
-| `GET /api/imports/:batchId/errors.csv` | n/a | CSV (streamed): `row, outcome, field, problem`. Value-free: no file data is kept after commit. Name `repairos-customers-import-errors-2026-12-26.csv` |
+| `GET /api/imports/:batchId/errors.csv` | n/a | CSV (streamed): `row, outcome, field, problem`. Value-free: no file data is kept after commit. Name `repairos-customers-import-errors-2026-12-26.csv`. **410 `IMPORT_ERRORS_PURGED`** once the batch's rows were purged (7 days after it finished) |
 | `POST /api/imports/:batchId/resume` | n/a | **202** `ImportBatchDetail` (status `QUEUED`). Only a `FAILED` batch |
 | `POST /api/imports/:batchId/undo` | JSON `{ version? }` (the detail's `version`; recommended) | **202** `ImportBatchDetail` (status `UNDOING`) |
+| `POST /api/imports/:batchId/retry` | n/a | **202** `ImportBatchDetail`. Only a **stuck** batch (detail `canRetry`): its job is sent again (run, or undo where it stopped). Audited `import.retried` |
+| `POST /api/imports/:batchId/cancel` | n/a | **202** `ImportBatchDetail`. Only a **stuck** batch (detail `canCancel`), see "Stuck batches". Audited `import.cancelled` |
 
 ### Errors
 
@@ -48,7 +50,10 @@ import the schemas, don't copy them. The Sprint 4 product import already uses th
 | `IMPORT_PREVIEW_EXPIRED` | 410 | preview older than 30 minutes, or another shop's preview id |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | the same key was used to commit another preview |
 | `IMPORT_IN_PROGRESS` `{ batchId? }` | 409 | another import or undo is `QUEUED`, `RUNNING` or `UNDOING` in this shop (commit, resume, undo) |
-| `IMPORT_RESUME_NOT_ALLOWED` | 409 | resume of a batch that isn't `FAILED` |
+| `IMPORT_RESUME_NOT_ALLOWED` | 409 | resume of a batch that isn't `FAILED`, or whose rows were purged (7 days after it stopped) |
+| `IMPORT_NOT_STUCK` `{ batchId, stuckAfterMinutes }` | 409 | retry / cancel of a batch that isn't active, or changed less than `stuckAfterMinutes` ago (10; undo 15) |
+| `IMPORT_ERRORS_PURGED` `{ purgedAt }` | 410 | errors.csv after the 7-day purge. The message says the details are no longer available |
+| `PAID_BEFORE_NOT_ALLOWED` `{ maxMinor }` | 409 | a "Paid before RepairOS" tender (deposit, checkout, invoice payment) on tickets without an imported deposit (`maxMinor: 0`) or above what is left of it |
 | `IMPORT_UNDO_BLOCKED` `{ blockers: ImportUndoBlocker[] }` | 409 | something blocks undo (same list as `detail.undo.blockers`) |
 | `IMPORT_UNDO_EXPIRED` `{ until }` | 409 | more than 7 days after completion |
 | `STALE_RECORD` | 409 | undo `version` doesn't match (reload the detail) |
@@ -118,13 +123,19 @@ Summary fields:
 - People and times: `createdBy { userId, name }`, `createdByName`, `createdAt`, `startedAt`, `completedAt`,
   `undoneAt`, `undoneBy`.
 - `undoUntil`: completion + 7 days, for the list's "Until 2 Jan".
-- `errorCsvUrl`: null when there are no errors.
+- `errorCsvUrl`: null when there are no errors, and once the rows were purged.
+- `errorsPurged`: true once the 7-day purge deleted the batch's rows (errors.csv is then 410).
 
 Detail adds:
 
 - `mapping[] { index, header, field (label) | null }` ("Columns used").
 - `statusMapping[] { value, statusId, statusName } | null`.
-- `canResume` (FAILED).
+- `canResume` (FAILED, rows not purged).
+- `errorsNote`: "Error details are no longer available: they were deleted on 2 Jan, 7 days after the import finished."
+  (only when there were errors and they were purged), else null. Show it instead of the download link.
+- `lastError`: the last problem, ready to show ("Undo was blocked: …", "Undo did not start. Nothing was deleted; you
+  can try again.", "Undone, except 3 customers used while the undo ran: they were kept."), or null.
+- `stuck`, `canRetry`, `canCancel` (see "Stuck batches"). `canRetry` / `canCancel` are false in a read-only shop.
 - `undo`:
   - `{ allowed, until, blockers[], deletes { customers, devices, tickets } }`.
   - Each blocker is `{ code, count, text, examples[≤3] { id, label, href } }`. `code` values: `CUSTOMERS_USED`,
@@ -191,6 +202,11 @@ counts only and a link to `/settings/imports/:batchId`.
 - Assignee: an active member by email, else unassigned with a warning.
 - Customers are matched like the customer import; when there is no match, one is created from the row. Devices
   reuse a matching device of that customer (IMEI, serial, or brand + model), else a new one is created.
+- **Rows naming the same new customer** (same customer ID, phone or email, also through a third row) get one
+  customer (review S3). The first of them is `CREATE_WITH_CUSTOMER`; the others are `CREATE` with `mergeWithRow` = that
+  row (show "Same customer as row 2"), so `counts.createWithCustomer` is the number of customers that will be created.
+  A different name on a later row adds the warning `NAME_CONFLICT`. If one of the rows matches an existing customer,
+  the others use it too. This holds across 500-row chunks.
 - No passcodes are ever imported.
 
 ## Limits and file rules
@@ -212,18 +228,46 @@ counts only and a link to `/settings/imports/:batchId`.
     `QUEUE_TRANSPORT=bullmq` (`IMPORT_WORKER=0` turns it off).
 - Batch rows are purged 7 days after the batch finishes. The batch itself keeps only counts.
 
+## Stuck batches (review S5)
+
+A batch is **stuck** when it is `QUEUED` or `RUNNING` and has not changed for 10 minutes (`IMPORT_STUCK_MINUTES`), or
+`UNDOING` for 15 (`IMPORT_UNDO_STUCK_MINUTES`): its job was lost (a queue error after the commit) or the function
+running it was killed. The detail then has `stuck: true`, `canRetry`, `canCancel`. Suggested UI: on the batch page,
+"This import hasn't moved for a while." with **Try again** (`POST …/retry`) and **Stop import** (`POST …/cancel`).
+
+- **Retry** sends the job again. Safe: chunks never write twice and one delivery runs at a time.
+- **Cancel** frees the shop for other imports. The result depends on where it was:
+  - `QUEUED` / `RUNNING` → `FAILED`: what was applied stays, **Resume** continues later;
+  - `UNDOING` before anything was deleted → back to `COMPLETED` / `COMPLETED_WITH_ERRORS` (undo can be tried again);
+  - `UNDOING` after deleting started → `UNDONE`, keeping what was not deleted yet (`lastError` gives the counts).
+- Without anyone pressing a button, a sweeper (daily cron and the Pro plan's hourly cron; apps/worker
+  `import-sweep`) re-sends stuck `QUEUED` / `RUNNING` jobs, resumes an undo that already started deleting, and puts back
+  an undo that never started (`lastError` "Undo did not start. Nothing was deleted; you can try again."). Audited
+  `import.recovered` (actor System).
+- A repeated commit of a `QUEUED` batch (same preview or Idempotency-Key) also re-sends its job. A queue error right
+  after the commit is logged and the commit still answers 202.
+
 ## Decisions taken in the API (for review)
 
-- Undo runs in **one** transaction (≤ 20,000 rows), not in chunks. This makes it all-or-nothing, and blockers are
-  re-checked under the locks.
-  - Before it deletes, it takes the row locks in the global order: customers → tickets → devices → counter. The
-    story lists the counter first.
-  - The ticket counter is reset only if no number was taken after the batch.
+- Undo runs in **steps**, each its own transaction, within the function time budget (review S5; it used to be one
+  transaction for up to 20,000 customers, which could exceed the Vercel limit and stay `UNDOING` for ever).
+  - **Ticket batches** (≤ 2,000 rows) are still undone in one all-or-nothing transaction: locks in the global order
+    customers → tickets → devices → counter, blockers re-checked under them, then the deletes and the counter reset
+    (only if no number was taken after the batch).
+  - **Customer batches** (≤ 20,000): the first step re-checks the blockers and records `undoStartedAt`; then each step
+    deletes up to 1,000 customers of the batch with their devices (`IMPORT_UNDO_CHUNK`), then the devices the batch
+    added to existing customers. Each step locks the batch row, then the customers, then the devices, and re-checks
+    "used" under the locks: a record used while the undo runs (a minute or so) is **kept**, not deleted. The batch ends
+    `UNDONE`; `lastError` and the `import.undone` audit (`keptCustomers`, `keptDevices`) say what was kept.
+- "Paid before RepairOS" (review N6) is limited server-side: per ticket, the sum of its imported deposits minus what
+  was already taken with that method on the ticket (deposits) or on invoices billing it (refunds through it give it
+  back). Checked under the ticket locks of the deposit, checkout and invoice-payment routes.
 - The batch row is never locked inside a chunk. Progress and counts are recomputed from the rows in a short
   transaction after each chunk. A per-batch advisory lock stops two deliveries from running chunks at the same time.
-- Audit entries `customers.imported`, `tickets.imported` and `import.undone` use entity type **Shop** (like
-  `products.imported`), with the batch id in `after`. A new `ImportBatch` entity type would have needed an
-  apps/web change (`ENTITY_LABELS`). They use a new audit group, `imports`.
+- Audit entries `customers.imported`, `tickets.imported`, `import.undone`, `import.retried`, `import.cancelled` and
+  `import.recovered` use entity type **Shop** (like `products.imported`), with the batch id in `after`. A new
+  `ImportBatch` entity type would have needed an apps/web change (`ENTITY_LABELS`). They use a new audit group,
+  `imports`.
 - `ConsentSource` stays `IMPORT` (it already existed); only its label changed.
 - The error CSV of a committed batch has row numbers and value-free reasons only. The dry-run CSV, which has the
   file's values, exists only while the preview does (30 min). This follows "no raw row data is kept after commit".

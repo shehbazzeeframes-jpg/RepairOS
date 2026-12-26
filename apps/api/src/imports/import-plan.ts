@@ -109,6 +109,11 @@ export interface TicketRowPayload {
   estimateMinor: number | null;
   depositMinor: number | null;
   priority: 'NORMAL' | 'URGENT';
+  /**
+   * Sprint 7 review S3: the file row whose customer this row reuses (an earlier row naming the same customer by
+   * customer ID, phone or email). Absent on the first row of a customer (it creates or matches it).
+   */
+  customerHeadRow?: number;
 }
 
 export type RowPayload = CustomerRowPayload | TicketRowPayload;
@@ -267,6 +272,11 @@ const consentChannels = (country: CountryCode, hasPhone: boolean, hasEmail: bool
   ...(hasPhone ? (country === 'PK' ? (['SMS', 'WHATSAPP'] as const) : (['SMS'] as const)) : []),
   ...(hasEmail ? (['EMAIL'] as const) : []),
 ];
+
+/** Keys a customer identity is matched by (customer ID, each phone, email), for in-file grouping. */
+export function identKeys(i: Ident): string[] {
+  return [...(i.externalId ? [`x:${i.externalId.toLowerCase()}`] : []), ...i.phones.map((ph) => `p:${ph}`), ...(i.email ? [`e:${i.email.toLowerCase()}`] : [])];
+}
 
 /** Union-find over rows sharing an identifier (in-file duplicates, IM3 rules). */
 class Groups {
@@ -760,6 +770,7 @@ async function evaluateTickets(
       externalRef,
       statusKey,
       statusTarget,
+      named: !!nameRaw,
       payload: {
         type: 'ticket' as const,
         externalRef,
@@ -818,7 +829,65 @@ async function evaluateTickets(
     if (!p.statusTarget) return { ...base, outcome: 'ERROR', skipReason: null, existingTicket: null, messages: [...messages, err('status', 'STATUS_UNMAPPED', 'Choose a status for this value')], payload: null };
     return { ...base, outcome: ex ? 'CREATE' : 'CREATE_WITH_CUSTOMER', skipReason: null, existingTicket: null, messages, payload: p.payload };
   });
+  shareNewCustomers(out, parsed.map((p) => p.named));
   return { rows: out, statusValues, statusProblems };
+}
+
+/**
+ * Sprint 7 review S3 (IM3 "in-file rows merge", for tickets): rows that will be imported and name the same customer
+ * (customer ID, phone or email, transitively) get ONE customer. The group's head is its first row that matched an
+ * existing customer, else its first row (which creates the customer, `CREATE_WITH_CUSTOMER`). Every other row that
+ * would have created a customer becomes `CREATE` with `mergeWithRow` = the head and `customerHeadRow` in its payload,
+ * so the dry run counts one new customer and the commit reuses it, also across chunks. The head's identity becomes
+ * the whole group's, so a customer added between the dry run and the commit is still matched by any of them.
+ */
+function shareNewCustomers(out: EvaluatedRow[], named: readonly boolean[]): void {
+  const groups = new Groups(out.length);
+  const eligible: number[] = [];
+  const owner = new Map<string, number>();
+  out.forEach((row, i) => {
+    if (row.outcome !== 'CREATE' && row.outcome !== 'CREATE_WITH_CUSTOMER') return;
+    eligible.push(i);
+    for (const k of identKeys((row.payload as TicketRowPayload).ident)) {
+      const o = owner.get(k);
+      if (o === undefined) owner.set(k, i);
+      else groups.union(o, i);
+    }
+  });
+  const members = new Map<number, number[]>();
+  for (const i of eligible) {
+    const root = groups.find(i);
+    members.set(root, [...(members.get(root) ?? []), i]);
+  }
+  for (const list of members.values()) {
+    if (list.length < 2) continue;
+    const head = list.find((i) => out[i]!.outcome === 'CREATE') ?? list[0]!;
+    const headRow = out[head]!;
+    const headPayload = headRow.payload as TicketRowPayload;
+    if (headRow.outcome === 'CREATE_WITH_CUSTOMER') {
+      const idents = list.map((i) => (out[i]!.payload as TicketRowPayload).ident);
+      headPayload.ident = {
+        externalId: idents.map((x) => x.externalId).find(Boolean) ?? null,
+        phones: [...new Set(idents.flatMap((x) => x.phones))],
+        email: idents.map((x) => x.email).find(Boolean) ?? null,
+      };
+    }
+    for (const i of list) {
+      const row = out[i]!;
+      if (i === head || row.outcome !== 'CREATE_WITH_CUSTOMER') continue;
+      const payload = row.payload as TicketRowPayload;
+      payload.customerHeadRow = headRow.rowNumber;
+      row.outcome = 'CREATE';
+      row.mergeWithRow = headRow.rowNumber;
+      row.existingCustomer = headRow.existingCustomer;
+      if (headRow.existingCustomer) row.display = { ...row.display, name: headRow.existingCustomer.name };
+      const name = customerDisplayName(payload.customer);
+      const headName = headRow.existingCustomer?.name ?? (named[head] ? customerDisplayName(headPayload.customer) : '');
+      if (named[i] && name && headName && name.toLowerCase() !== headName.toLowerCase()) {
+        row.messages.push(warn(null, 'NAME_CONFLICT', `Same customer as row ${headRow.rowNumber} with another name: row ${headRow.rowNumber} is used`));
+      }
+    }
+  }
 }
 
 // ---------- Entry point ----------

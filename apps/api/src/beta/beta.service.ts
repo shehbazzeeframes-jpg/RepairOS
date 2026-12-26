@@ -12,7 +12,7 @@ import {
   type SupportRequestCreated,
   type SupportRequestInput,
 } from '@repairos/contracts';
-import { earlyAccessEmail, supportRequestCopyEmail } from '@repairos/email';
+import { supportRequestCopyEmail } from '@repairos/email';
 import type { Actor } from '../auth/auth-context';
 import { BillingAccessService } from '../billing/billing-access.service';
 import { apiError, notFound } from '../common/errors';
@@ -22,7 +22,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ShopsService } from '../shops/shops.service';
 import { FeatureFlagsService } from './feature-flags.service';
 import { findUsablePilotCode } from './pilot-codes';
-import { supportInboxMessage } from './support-email';
+import { earlyAccessInboxMessage, supportInboxMessage } from './support-email';
 
 /** Sprint 7 beta operations (PB1 sign-up config and pilot codes, PB1.6 early access, CS1 support, OB1 onboarding). */
 @Injectable()
@@ -74,10 +74,18 @@ export class BetaService {
         staffCount: input.staffCount,
       },
     });
-    if (!this.config.supportEmail) return;
-    const mail = earlyAccessEmail({ ...input, currentTool: input.currentTool ?? null });
-    await this.email.dispatch({ to: this.config.supportEmail, replyTo: input.email, ...mail });
-    await this.prisma.base.earlyAccessRequest.update({ where: { id: row.id }, data: { emailedAt: new Date() } });
+    if (!this.config.supportEmail) {
+      this.logger.warn(`early-access request ${row.id} stored; SUPPORT_EMAIL is not set, so it was not emailed`);
+      return;
+    }
+    // Sent in-process (not queued) so `emailedAt` means sent (review fix; `dispatch` never reports a failure). A failure
+    // only counts the attempt: the daily early-access email retry sends it later (EARLY_ACCESS_EMAIL_MAX_ATTEMPTS).
+    const sent = await this.email.sendNow(earlyAccessInboxMessage(this.config.supportEmail, row));
+    await this.prisma.base.earlyAccessRequest.updateMany({
+      where: { id: row.id },
+      data: { ...(sent ? { emailedAt: new Date() } : {}), emailAttempts: { increment: 1 } },
+    });
+    if (!sent) this.logger.warn(`ALERT early-access-email-failed request=${row.id} attempt=1 (stored; the daily job retries it)`);
   }
 
   /**

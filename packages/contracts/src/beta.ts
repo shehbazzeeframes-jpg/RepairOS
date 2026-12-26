@@ -129,6 +129,15 @@ export const SUPPORT_EMAIL_MAX_ATTEMPTS = 5;
 export const SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES = 15;
 export const SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS = 14;
 
+/**
+ * Sprint 7 review: early-access requests (PB1.6, a platform table) are emailed to the support inbox the same way:
+ * `emailedAt` only when the send worked, `emailAttempts` counts every try, and the same daily job retries unsent ones
+ * with the same bounds.
+ */
+export const EARLY_ACCESS_EMAIL_MAX_ATTEMPTS = SUPPORT_EMAIL_MAX_ATTEMPTS;
+export const EARLY_ACCESS_EMAIL_RETRY_MIN_AGE_MINUTES = SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES;
+export const EARLY_ACCESS_EMAIL_RETRY_MAX_AGE_DAYS = SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS;
+
 /** Strips query and fragment from a page path ("/tickets/abc?x=1#y" → "/tickets/abc"). */
 export function supportSafePath(path: string): string {
   const p = path.split(/[?#]/)[0] ?? '';

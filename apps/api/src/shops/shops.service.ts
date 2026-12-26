@@ -170,8 +170,10 @@ export class ShopsService {
     const db = this.prisma.forShop({ shopId, userId });
 
     let shop: ShopRow;
+    let redeemed = false;
     try {
       shop = await db.tx(async (tx) => {
+        redeemed = false; // a retried attempt starts again
         // M1: one shop creation per user at a time; re-count owned ACTIVE shops under the lock. The tx has
         // app.user_id set, so RLS (memberships_self_read) lets it see all of this user's memberships.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`shop-create:${userId}`}))`;
@@ -186,14 +188,20 @@ export class ShopsService {
         if (ownedNow > state.owned && this.config.billing.provider !== 'none')
           this.blocked(userId, ownedNow, { reason: 'UNPAID_SHOP', blockingShop: null });
         const created = await this.insertShop(tx, shopId, userId, input, timezone);
-        if (pilot) await this.applyPilot(tx, created, userId, pilot);
+        // Review S4: claim the pilot code in this transaction (conditional update + row count). Of N parallel creates
+        // only the one whose UPDATE matched gets its terms; the others become ordinary trials. A rolled-back create
+        // gives the claim back with it.
+        if (pilot && (await this.claimPendingPilot(tx, userId, pilot.id))) {
+          await this.applyPilot(tx, created, userId, pilot);
+          redeemed = true;
+        }
         return created;
       });
     } catch (err) {
       await this.limits.refund(SHOP_CREATE_LIMIT, userId);
       throw err;
     }
-    if (pilot) await this.clearPendingPilot(userId, pilot.id);
+    if (pilot && redeemed) await writePlatformAudit(this.prisma.base, { action: 'pilot_code.redeemed', userId, data: { codeId: pilot.id } }).catch(() => undefined);
 
     await this.prisma.base.session.update({ where: { id: auth.sessionId }, data: { activeShopId: shop.id } });
     return toShopDto(shop);
@@ -228,9 +236,12 @@ export class ShopsService {
     }
   }
 
-  private async clearPendingPilot(userId: string, pilotId: string): Promise<void> {
-    await this.prisma.base.user.updateMany({ where: { id: userId, pendingPilotCodeId: pilotId }, data: { pendingPilotCodeId: null } });
-    await writePlatformAudit(this.prisma.base, { action: 'pilot_code.redeemed', userId, data: { codeId: pilotId } }).catch(() => undefined);
+  /** True when this transaction took the user's pending pilot code (it was still pending: exactly one row updated). */
+  private async claimPendingPilot(tx: ScopedTx, userId: string, pilotId: string): Promise<boolean> {
+    const n = await tx.$executeRaw`
+      UPDATE "users" SET "pendingPilotCodeId" = NULL, "updatedAt" = CURRENT_TIMESTAMP
+       WHERE "id" = ${userId} AND "pendingPilotCodeId" = ${pilotId}`;
+    return n === 1;
   }
 
   private blocked(userId: string, owned: number, details: ShopLimitReachedDetails): never {

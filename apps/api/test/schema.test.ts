@@ -109,6 +109,7 @@ const SECURITY_DEFINER_FUNCTIONS: Record<string, string> = {
   app_record_webhook_event: 'provider webhook dedupe',
   app_search_customers: 'search, scoped to app_current_shop_id()',
   app_search_devices: 'search, scoped to app_current_shop_id()',
+  app_stale_import_batches: 'import sweeper (review S5): stuck batch ids + shopId across shops; refuses a tenant transaction',
   app_stock_integrity_check: 'stock check of ONE shop (SEC-12: NULL no longer means every shop)',
   app_stock_integrity_check_all: 'nightly all-shops stock check; refuses a tenant transaction (SEC-12)',
   app_support_emails_due: 'daily support-email retry: due request ids + shopId; refuses a tenant transaction',

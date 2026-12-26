@@ -11,6 +11,8 @@ describe('maintenance jobs', () => {
       ['daily-webhook-event-purge', MAINTENANCE_JOBS.webhookEventPurge],
       ['daily-import-row-purge', MAINTENANCE_JOBS.importRowPurge],
       ['daily-support-email-retry', MAINTENANCE_JOBS.supportEmailRetry],
+      ['daily-early-access-email-retry', MAINTENANCE_JOBS.earlyAccessEmailRetry],
+      ['daily-import-sweep', MAINTENANCE_JOBS.importSweep],
     ]);
     for (const s of MAINTENANCE_SCHEDULES) expect(s.pattern).toMatch(/^\d+ \d+ \* \* \*$/); // daily
     for (const c of upsertJobScheduler.mock.calls) expect(c[1]).toMatchObject({ tz: 'UTC' });
@@ -39,5 +41,18 @@ describe('maintenance jobs', () => {
     await expect(processMaintenanceJob({ id: '6', name: MAINTENANCE_JOBS.supportEmailRetry }, { ...base, retrySupportEmails })).resolves.toEqual({ deleted: 2 });
     await expect(processMaintenanceJob({ id: '7', name: MAINTENANCE_JOBS.supportEmailRetry }, base)).resolves.toEqual({ deleted: 0 });
     expect(retrySupportEmails).toHaveBeenCalledTimes(1);
+  });
+
+  it('Sprint 7 review: the early-access email retry and the stuck-import sweep report what they did (0 when not wired)', async () => {
+    const retryEarlyAccessEmails = vi.fn().mockResolvedValue(1);
+    const sweepStaleImports = vi.fn().mockResolvedValue(3);
+    const logger = { info: vi.fn() };
+    const base = { sweepPasscodes: vi.fn(), purgeIdempotencyKeys: vi.fn(), logger };
+    await expect(processMaintenanceJob({ id: '8', name: MAINTENANCE_JOBS.earlyAccessEmailRetry }, { ...base, retryEarlyAccessEmails })).resolves.toEqual({ deleted: 1 });
+    await expect(processMaintenanceJob({ id: '9', name: MAINTENANCE_JOBS.earlyAccessEmailRetry }, base)).resolves.toEqual({ deleted: 0 });
+    await expect(processMaintenanceJob({ id: '10', name: MAINTENANCE_JOBS.importSweep }, { ...base, sweepStaleImports })).resolves.toEqual({ deleted: 3 });
+    await expect(processMaintenanceJob({ id: '11', name: MAINTENANCE_JOBS.importSweep }, base)).resolves.toEqual({ deleted: 0 });
+    expect(retryEarlyAccessEmails).toHaveBeenCalledTimes(1);
+    expect(sweepStaleImports).toHaveBeenCalledTimes(1);
   });
 });

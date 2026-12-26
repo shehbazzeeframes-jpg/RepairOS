@@ -121,4 +121,20 @@ export class ImportsController {
   undo(@CurrentActor() actor: Actor, @Param('batchId') batchId: string, @Body() body: unknown) {
     return this.imports.undo(actor, batchId, body);
   }
+
+  /** Review S5: a stuck batch (detail `canRetry`) gets its job again. */
+  @RequirePermission('data.import')
+  @Post(':batchId/retry')
+  @HttpCode(202)
+  retry(@CurrentActor() actor: Actor, @Param('batchId') batchId: string) {
+    return this.imports.retry(actor, batchId);
+  }
+
+  /** Review S5: a stuck batch (detail `canCancel`) is stopped so the shop can import again. */
+  @RequirePermission('data.import')
+  @Post(':batchId/cancel')
+  @HttpCode(202)
+  cancel(@CurrentActor() actor: Actor, @Param('batchId') batchId: string) {
+    return this.imports.cancel(actor, batchId);
+  }
 }

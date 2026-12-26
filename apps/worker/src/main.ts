@@ -1,20 +1,30 @@
 /**
  * RepairOS worker: processes the `default` queue (ping), the `email` queue (invites, password resets), the
- * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, import-row purge and
- * support-email retry, scheduled here), the
+ * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, import-row purge,
+ * support and early-access email retries and the stuck-import sweep, scheduled here), the
  * Sprint 3 A `storage-maintenance` queue (daily object-storage clean-up) and the Sprint 3 B `message-scheduler`
  * (outbox consumer + due messages, every 15 s) and `messages` (sending) queues, and the Sprint 4 `inventory` queue
  * (hourly low-stock digest, daily stock integrity check).
  */
-import { IDEMPOTENCY_WINDOW_MINUTES } from '@repairos/contracts';
+import {
+  IDEMPOTENCY_WINDOW_MINUTES,
+  IMPORT_JOB_NAME,
+  IMPORT_JOB_OPTIONS,
+  IMPORT_QUEUE_NAME,
+  IMPORT_STUCK_MINUTES,
+  IMPORT_UNDO_STUCK_MINUTES,
+} from '@repairos/contracts';
 import {
   assertAppRole,
   createPrismaClient,
   dueStorageCleanup,
   finishStorageCleanup,
   type PrismaClient,
+  type ImportSweepJob,
   purgeExpiredIdempotencyKeys,
+  retryEarlyAccessEmails,
   retrySupportEmails,
+  sweepStaleImports,
   sweepUnusedPasscodes,
   tenantDb,
 } from '@repairos/db';
@@ -31,7 +41,7 @@ import { processJob, QUEUE_DEFAULT, redisConnection } from './jobs';
 import { INVENTORY_QUEUE, processInventoryJob, scheduleInventoryJobs } from './inventory-jobs';
 import { MAINTENANCE_QUEUE, processMaintenanceJob, scheduleMaintenance } from './maintenance-jobs';
 import { processSchedulerTick, processSendMessage, scheduleNotificationTicks } from './notification-jobs';
-import { supportEmailRetryDeps } from './support-jobs';
+import { earlyAccessEmailRetryDeps, supportEmailRetryDeps } from './support-jobs';
 import { loadMessagingConfig } from '@repairos/messaging';
 import {
   createProviderRegistry,
@@ -84,12 +94,17 @@ async function main() {
 
   // Daily clean-ups (passcode sweep, expired idempotency keys) need the database.
   let maintenanceQueue: Queue | null = null;
+  let importQueue: Queue<ImportSweepJob> | null = null;
   let messagesQueue: Queue<SendMessageJob> | null = null;
   let schedulerQueue: Queue | null = null;
   if (prisma) {
     const db = prisma;
     const supportRetry = config.supportEmail ? supportEmailRetryDeps(config.supportEmail, provider, logger) : null;
     if (!supportRetry) logger.warn('SUPPORT_EMAIL is not set: unsent support emails are not retried');
+    const earlyAccessRetry = config.supportEmail ? earlyAccessEmailRetryDeps(config.supportEmail, provider, logger) : null;
+    // Sprint 7 review S5: stuck import steps go back on the API's BullMQ `import` queue (its ImportWorker runs them).
+    const imports = new Queue<ImportSweepJob>(IMPORT_QUEUE_NAME, { connection });
+    importQueue = imports;
     maintenanceQueue = new Queue(MAINTENANCE_QUEUE, { connection });
     await scheduleMaintenance(maintenanceQueue);
     workers.push(
@@ -108,6 +123,18 @@ async function main() {
               return Number(rows[0]?.n ?? 0);
             },
             ...(supportRetry ? { retrySupportEmails: async () => (await retrySupportEmails(db, supportRetry)).sent } : {}),
+            ...(earlyAccessRetry ? { retryEarlyAccessEmails: async () => (await retryEarlyAccessEmails(db, earlyAccessRetry)).sent } : {}),
+            sweepStaleImports: async () => {
+              const r = await sweepStaleImports(db, {
+                activeMinutes: IMPORT_STUCK_MINUTES,
+                undoMinutes: IMPORT_UNDO_STUCK_MINUTES,
+                enqueue: async (job, jobId) => {
+                  await imports.add(IMPORT_JOB_NAME, job, { ...IMPORT_JOB_OPTIONS, jobId });
+                },
+                logger: { warn: (obj, msg) => logger.warn(obj, msg) },
+              });
+              return r.requeued + r.resumed + r.restored;
+            },
             logger,
           });
           // Sprint 7 PB5.1: heartbeat for GET /api/health (`cron: ok|stale`), same key as the Vercel daily cron.
@@ -210,6 +237,7 @@ async function main() {
     logger.info({ signal }, 'shutting down');
     await Promise.all(workers.map((w) => w.close()));
     await maintenanceQueue?.close();
+    await importQueue?.close();
     await messagesQueue?.close();
     await schedulerQueue?.close();
     await storageQueue?.close();

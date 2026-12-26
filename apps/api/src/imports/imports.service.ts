@@ -4,7 +4,7 @@
  * docs/stories/sprint7-import-api-notes.md.
  */
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   ACTIVE_IMPORT_STATUSES,
   autoMapImport,
@@ -24,7 +24,11 @@ import {
   importErrorsFilename,
   type ImportExistingMode,
   IMPORT_CHUNK_ROWS,
+  type ImportCancelOutcome,
   IMPORT_FIELD_LABELS,
+  IMPORT_ROW_RETENTION_DAYS,
+  IMPORT_STUCK_MINUTES,
+  IMPORT_UNDO_STUCK_MINUTES,
   IMPORT_FIELDS,
   IMPORT_OPEN_TICKETS_FLAG,
   type ImportKindParam,
@@ -43,8 +47,9 @@ import {
   TICKET_IMPORT_COLUMNS,
   TICKET_IMPORT_TEMPLATE_ROWS,
 } from '@repairos/contracts';
-import { Prisma, type ScopedTx } from '@repairos/db';
+import { completedStatusOf, Prisma, type ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
+import { writeAudit } from '../common/audit';
 import { FeatureFlagsService } from '../beta/feature-flags.service';
 import { BillingAccessService } from '../billing/billing-access.service';
 import { csvLine, csvDocument } from '../catalog/csv';
@@ -54,7 +59,7 @@ import { localDateOf } from '../common/time';
 import { CONFIG, type AppConfig } from '../config';
 import { RedisService } from '../files/redis.service';
 import type { UploadedFileBuffer } from '../files/upload';
-import type { JobTransport } from '../jobs/transport';
+import type { ImportJob, JobTransport } from '../jobs/transport';
 import { JOB_TRANSPORT } from '../jobs/transport.provider';
 import { PrismaService } from '../prisma/prisma.service';
 import { loadShopInfo, userRefs } from '../repair/read';
@@ -79,6 +84,7 @@ type BatchRow = Prisma.ImportBatchGetPayload<object>;
 @Injectable()
 export class ImportsService {
   private readonly store: PreviewStore;
+  private readonly logger = new Logger('Imports');
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -430,6 +436,8 @@ export class ImportsService {
     if (prior) {
       await this.assertKind(actor, importKindParamOf(prior.kind as 'CUSTOMERS' | 'TICKETS'));
       if (prior.previewId !== previewId) throw apiError('IDEMPOTENCY_KEY_REUSED');
+      // S5: the first send may have failed after the commit; the job id is idempotent, so sending again is safe.
+      if (prior.status === 'QUEUED') await this.send({ shopId: actor.shopId, batchId: prior.id, op: 'run' }, `import-run-${prior.id}`);
       return { batchId: prior.id, status: prior.status as ImportBatchStatus };
     }
     const meta = await this.meta(actor, previewId);
@@ -483,14 +491,32 @@ export class ImportsService {
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         const again = await db.client.importBatch.findFirst({ where: { previewId }, select: { id: true, status: true } });
-        if (again) return { batchId: again.id, status: again.status as ImportBatchStatus };
+        if (again) {
+          if (again.status === 'QUEUED') await this.send({ shopId: actor.shopId, batchId: again.id, op: 'run' }, `import-run-${again.id}`);
+          return { batchId: again.id, status: again.status as ImportBatchStatus };
+        }
         throw apiError('IMPORT_IN_PROGRESS');
       }
       throw err;
     }
     await this.store.setCommitted(actor.shopId, previewId, batchId);
-    await this.transport.sendImport({ shopId: actor.shopId, batchId, op: 'run' }, { idempotencyKey: `import-run-${batchId}` });
+    await this.send({ shopId: actor.shopId, batchId, op: 'run' }, `import-run-${batchId}`);
     return { batchId, status: 'QUEUED' };
+  }
+
+  /**
+   * S5: sends an import step after its transaction committed. A queue error is logged, not thrown: the batch is
+   * already QUEUED / UNDOING, so the caller still gets its 202, and the stuck-import sweeper (or POST …/retry, or a
+   * repeated commit) sends it again.
+   */
+  private async send(job: ImportJob, idempotencyKey: string): Promise<boolean> {
+    try {
+      await this.transport.sendImport(job, { idempotencyKey });
+      return true;
+    } catch (err) {
+      this.logger.warn(`ALERT import-enqueue-failed batch=${job.batchId} op=${job.op}: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
   }
 
   // ---------- History ----------
@@ -529,7 +555,8 @@ export class ImportsService {
         undoneAt: b.undoneAt?.toISOString() ?? null,
         undoneBy: undoneBy ? { userId: undoneBy.userId, name: undoneBy.name } : null,
         undoUntil: until?.toISOString() ?? null,
-        errorCsvUrl: b.errorCount > 0 ? `/api/imports/${b.id}/errors.csv` : null,
+        errorCsvUrl: b.errorCount > 0 && !b.rowsPurgedAt ? `/api/imports/${b.id}/errors.csv` : null,
+        errorsPurged: !!b.rowsPurgedAt,
         version: b.version,
       };
     });
@@ -590,19 +617,37 @@ export class ImportsService {
         }));
       }
       const undo: ImportUndoState = await undoState(tx, b, { now, readOnly, prefix: shop.prefix });
-      return { ...summary!, mapping, statusMapping, canResume: b.status === 'FAILED', undo };
+      const stuck = isStuck(b, now);
+      return {
+        ...summary!,
+        mapping,
+        statusMapping,
+        canResume: b.status === 'FAILED' && !b.rowsPurgedAt,
+        undo,
+        errorsNote: b.rowsPurgedAt && b.errorCount > 0 ? errorsPurgedText(b.rowsPurgedAt, shop.timezone) : null,
+        stuck,
+        canRetry: stuck && !readOnly,
+        canCancel: stuck && !readOnly,
+        lastError: b.lastError,
+      };
     });
   }
 
   /** GET /api/imports/:batchId/errors.csv: the rows that were not imported, with value-free reasons (no file data is kept). */
   async errorsCsv(actor: Actor, batchId: string, now = new Date()): Promise<{ filename: string; write: (emit: (s: string) => Promise<void>) => Promise<void> }> {
     const db = this.db(actor);
-    const b = await db.client.importBatch.findFirst({ where: { id: batchId }, select: { id: true, kind: true } });
+    const b = await db.client.importBatch.findFirst({ where: { id: batchId }, select: { id: true, kind: true, rowsPurgedAt: true, errorCount: true } });
     if (!b) throw notFound();
     const { kind, shop } = await db.tx(async (tx) => ({
       kind: await this.assertKind(actor, importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), tx),
       shop: await loadShopInfo(tx),
     }));
+    // N7: after the 7-day purge the rows are gone; say so instead of sending an empty file.
+    if (b.rowsPurgedAt) {
+      throw apiError('IMPORT_ERRORS_PURGED', { days: String(IMPORT_ROW_RETENTION_DAYS) }, b.errorCount > 0 ? errorsPurgedText(b.rowsPurgedAt, shop.timezone) : undefined, {
+        purgedAt: b.rowsPurgedAt.toISOString(),
+      });
+    }
     return {
       filename: importErrorsFilename(kind, localDateOf(now, shop.timezone)),
       write: async (emit) => {
@@ -635,20 +680,21 @@ export class ImportsService {
   async resume(actor: Actor, batchId: string, now = new Date()): Promise<ImportBatchDetail> {
     try {
       await this.db(actor).tx(async (tx) => {
-        const [b] = await tx.$queryRaw<{ status: string; kind: string }[]>`
-          SELECT "status", "kind" FROM "import_batches" WHERE "id" = ${batchId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
+        const [b] = await tx.$queryRaw<{ status: string; kind: string; rowsPurgedAt: Date | null }[]>`
+          SELECT "status", "kind", "rowsPurgedAt" FROM "import_batches" WHERE "id" = ${batchId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
         if (!b) throw notFound();
         await this.assertKind(actor, importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), tx);
         const active = await tx.importBatch.findFirst({ where: { status: { in: [...ACTIVE_IMPORT_STATUSES] } }, select: { id: true } });
         if (active) throw apiError('IMPORT_IN_PROGRESS', undefined, undefined, { batchId: active.id });
-        if (b.status !== 'FAILED') throw apiError('IMPORT_RESUME_NOT_ALLOWED');
+        // N7: the rows still to apply were purged with the rest (7 days after it stopped).
+        if (b.status !== 'FAILED' || b.rowsPurgedAt) throw apiError('IMPORT_RESUME_NOT_ALLOWED');
         await tx.importBatch.update({ where: { id: batchId }, data: { status: 'QUEUED', lastError: null, version: { increment: 1 } } });
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw apiError('IMPORT_IN_PROGRESS');
       throw err;
     }
-    await this.transport.sendImport({ shopId: actor.shopId, batchId, op: 'run' }, { idempotencyKey: `import-resume-${batchId}-${now.getTime()}` });
+    await this.send({ shopId: actor.shopId, batchId, op: 'run' }, `import-resume-${batchId}-${now.getTime()}`);
     return this.detail(actor, batchId, now);
   }
 
@@ -679,16 +725,121 @@ export class ImportsService {
         }
         const active = await tx.importBatch.findFirst({ where: { status: { in: [...ACTIVE_IMPORT_STATUSES] } }, select: { id: true } });
         if (active) throw apiError('IMPORT_IN_PROGRESS', undefined, undefined, { batchId: active.id });
-        await tx.importBatch.update({ where: { id: batchId }, data: { status: 'UNDOING', undoneByUserId: actor.userId, lastError: null, version: { increment: 1 } } });
+        await tx.importBatch.update({ where: { id: batchId }, data: { status: 'UNDOING', undoneByUserId: actor.userId, undoStartedAt: null, lastError: null, version: { increment: 1 } } });
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw apiError('IMPORT_IN_PROGRESS');
       if (err instanceof ApiException) throw err;
       throw err;
     }
-    await this.transport.sendImport({ shopId: actor.shopId, batchId, op: 'undo' }, { idempotencyKey: `import-undo-${batchId}-${now.getTime()}` });
+    await this.send({ shopId: actor.shopId, batchId, op: 'undo' }, `import-undo-${batchId}-${now.getTime()}`);
     return this.detail(actor, batchId, now);
   }
+
+  // ---------- Stuck batches (review S5) ----------
+
+  /** Locks the batch and checks it is stuck (409 IMPORT_NOT_STUCK otherwise). */
+  private async lockStuck(actor: Actor, tx: ScopedTx, batchId: string, now: Date): Promise<BatchRow> {
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "import_batches" WHERE "id" = ${batchId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
+    if (!locked) throw notFound();
+    const b = (await tx.importBatch.findFirst({ where: { id: batchId } }))!;
+    await this.assertKind(actor, importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), tx);
+    if (!isStuck(b, now)) {
+      const minutes = b.status === 'UNDOING' ? IMPORT_UNDO_STUCK_MINUTES : IMPORT_STUCK_MINUTES;
+      throw apiError('IMPORT_NOT_STUCK', { minutes: String(minutes) }, ACTIVE_IMPORT_STATUSES.includes(b.status as ImportBatchStatus) ? undefined : 'This import is not running, so there is nothing to retry or cancel.', {
+        batchId,
+        stuckAfterMinutes: minutes,
+      });
+    }
+    return b;
+  }
+
+  /**
+   * POST /api/imports/:batchId/retry → 202 detail. A stuck QUEUED / RUNNING batch gets its run job again; a stuck
+   * UNDOING batch its undo job (it continues where it stopped). 409 IMPORT_NOT_STUCK when it moved recently or is not
+   * active. Audited `import.retried`.
+   */
+  async retry(actor: Actor, batchId: string, now = new Date()): Promise<ImportBatchDetail> {
+    const job = await this.db(actor).tx(async (tx) => {
+      const b = await this.lockStuck(actor, tx, batchId, now);
+      const op = b.status === 'UNDOING' ? ('undo' as const) : ('run' as const);
+      await tx.importBatch.update({ where: { id: b.id }, data: { updatedAt: now, lastError: null, version: { increment: 1 } } });
+      await writeAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'import.retried',
+        entityId: actor.shopId,
+        after: { batchId: b.id, kind: importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), status: b.status, op },
+      });
+      return { shopId: actor.shopId, batchId: b.id, op };
+    });
+    await this.send(job, `import-retry-${batchId}-${now.getTime()}`);
+    return this.detail(actor, batchId, now);
+  }
+
+  /**
+   * POST /api/imports/:batchId/cancel → 202 detail. Frees the shop for other imports (`ImportCancelOutcome`):
+   * QUEUED / RUNNING → FAILED (resumable); UNDOING before deleting → back to completed; UNDOING after deletes started
+   * → UNDONE, keeping what was not deleted yet. 409 IMPORT_NOT_STUCK otherwise. Audited `import.cancelled`.
+   */
+  async cancel(actor: Actor, batchId: string, now = new Date()): Promise<ImportBatchDetail> {
+    await this.db(actor).tx(async (tx) => {
+      const b = await this.lockStuck(actor, tx, batchId, now);
+      let outcome: ImportCancelOutcome;
+      let kept: { keptCustomers: number; keptDevices: number } | null = null;
+      if (b.status !== 'UNDOING') {
+        outcome = 'FAILED';
+        await tx.importBatch.update({ where: { id: b.id }, data: { status: 'FAILED', lastError: IMPORT_CANCELLED_MESSAGE, version: { increment: 1 } } });
+      } else if (!b.undoStartedAt) {
+        outcome = 'RESTORED';
+        await tx.importBatch.update({
+          where: { id: b.id },
+          data: { status: completedStatusOf(b.errorCount), undoneByUserId: null, lastError: 'Undo was cancelled. Nothing was deleted.', version: { increment: 1 } },
+        });
+      } else {
+        outcome = 'UNDONE_PARTLY';
+        const [k] = await tx.$queryRaw<{ customers: number; devices: number }[]>`
+          SELECT (SELECT count(*)::int FROM "customers" WHERE "shopId" = app_current_shop_id() AND "importBatchId" = ${b.id}) AS "customers",
+                 (SELECT count(*)::int FROM "devices" WHERE "shopId" = app_current_shop_id() AND "importBatchId" = ${b.id}) AS "devices"`;
+        kept = { keptCustomers: Number(k?.customers ?? 0), keptDevices: Number(k?.devices ?? 0) };
+        await tx.importBatch.update({
+          where: { id: b.id },
+          data: {
+            status: 'UNDONE',
+            undoneAt: now,
+            lastError: `Undo was stopped part-way: ${kept.keptCustomers.toLocaleString('en-US')} customers and ${kept.keptDevices.toLocaleString('en-US')} devices were kept.`,
+            version: { increment: 1 },
+          },
+        });
+      }
+      await writeAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'import.cancelled',
+        entityId: actor.shopId,
+        before: { status: b.status },
+        after: { batchId: b.id, kind: importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), status: b.status, outcome, ...(kept ?? {}) },
+      });
+    });
+    return this.detail(actor, batchId, now);
+  }
+}
+
+/** Text shown on a batch the owner cancelled while it was stuck (it can be resumed). */
+export const IMPORT_CANCELLED_MESSAGE = 'This import was stopped because it was stuck. Resume it to continue from where it stopped.';
+
+/** S5: an active batch that has not changed for IMPORT_STUCK_MINUTES (UNDOING: IMPORT_UNDO_STUCK_MINUTES). */
+export function isStuck(b: { status: string; updatedAt: Date }, now: Date): boolean {
+  if (b.status === 'QUEUED' || b.status === 'RUNNING') return now.getTime() - b.updatedAt.getTime() >= IMPORT_STUCK_MINUTES * 60_000;
+  if (b.status === 'UNDOING') return now.getTime() - b.updatedAt.getTime() >= IMPORT_UNDO_STUCK_MINUTES * 60_000;
+  return false;
+}
+
+/** N7: "Error details are no longer available: they were deleted on 2 Jan, 7 days after the import finished." */
+export function errorsPurgedText(purgedAt: Date, timezone: string): string {
+  const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: timezone }).format(purgedAt);
+  return `Error details are no longer available: they were deleted on ${day}, ${IMPORT_ROW_RETENTION_DAYS} days after the import finished.`;
 }
 
 function outcomeLabel(outcome: string, mergeWithRow: number | null): string {

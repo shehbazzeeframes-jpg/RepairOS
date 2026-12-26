@@ -151,15 +151,18 @@ model PilotCode {
 
 /// Sprint 7 (PB1.6, G29): "Request early access" (public form). Platform table; support reads it.
 model EarlyAccessRequest {
-  id          String    @id @default(cuid())
-  name        String
-  shopName    String
-  email       String
-  country     String
-  currentTool String?
-  staffCount  String
-  createdAt   DateTime  @default(now())
-  emailedAt   DateTime?
+  id            String    @id @default(cuid())
+  name          String
+  shopName      String
+  email         String
+  country       String
+  currentTool   String?
+  staffCount    String
+  createdAt     DateTime  @default(now())
+  /// Set only when the support-inbox email was really sent (Sprint 7 review); unsent ones are retried daily.
+  emailedAt     DateTime?
+  /// Every send attempt (the first one in POST /api/public/early-access included); bounded by EARLY_ACCESS_EMAIL_MAX_ATTEMPTS.
+  emailAttempts Int       @default(0)
 
   @@index([createdAt])
   @@map("early_access_requests")
@@ -2606,6 +2609,10 @@ model ImportBatch {
   ticketNumberTo        Int?
   /// Code of the last failure (no personal data), for support.
   lastError             String?
+  /// Sprint 7 review S5: undo deletes in chunks; set once the blockers passed and the first deletes committed.
+  undoStartedAt         DateTime?
+  /// Sprint 7 review N7: when the 7-day purge deleted this batch's rows (errors.csv is then 410).
+  rowsPurgedAt          DateTime?
   version               Int       @default(1)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt

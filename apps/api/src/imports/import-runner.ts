@@ -21,6 +21,7 @@ import {
   dueAtFor,
   formatTicketNumber,
   IMPORT_CHUNK_ROWS,
+  IMPORT_UNDO_CHUNK,
   IMPORTED_CONSENT_SOURCE,
   IMPORTED_ESTIMATE_LINE_DESCRIPTION,
   type ImportMessage,
@@ -31,7 +32,7 @@ import {
   PAID_BEFORE_REPAIROS_METHOD_KEY,
 } from '@repairos/contracts';
 import { type EmailProvider, escapeHtml } from '@repairos/email';
-import { Prisma, type ScopedTx } from '@repairos/db';
+import { completedStatusOf, Prisma, type ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { writeAudit } from '../common/audit';
 import { CONFIG, type AppConfig } from '../config';
@@ -50,16 +51,19 @@ import {
   type CustomerRowPayload,
   type DevicePayload,
   fillableFields,
+  identKeys,
   loadExistingCustomers,
   matchCustomers,
   type TicketRowPayload,
 } from './import-plan';
-import { usedBlockers } from './import-undo';
+import { customerUsedSql, deviceUsedSql, usedBlockers } from './import-undo';
 
 /** Per invocation (a Vercel function has 60–300 s; leave room for the progress write and re-queue). */
 export const IMPORT_RUN_BUDGET_MS = 40_000;
 const CHUNK_TX = { timeout: 120_000, maxWait: 15_000 };
 export const IMPORT_FAILED_MESSAGE = 'The import stopped unexpectedly. Resume it to continue from where it stopped.';
+/** S5: an undo whose deletes started and then stopped (it stays UNDOING and continues). */
+export const IMPORT_UNDO_PAUSED_MESSAGE = 'Undo stopped part-way. It continues automatically, or retry it from this page.';
 
 interface RowRecord {
   id: string;
@@ -127,7 +131,7 @@ export class ImportRunner {
     const clock = opts.now ?? (() => new Date());
     const started = Date.now();
     try {
-      if (job.op === 'undo') return await this.undo(job, clock());
+      if (job.op === 'undo') return await this.undo(job, clock, started, budget);
       const batch = await this.start(job);
       if (!batch) return 'stopped';
       if (batch.kind === 'TICKETS') await this.ensurePaidBeforeMethod(batch);
@@ -173,11 +177,17 @@ export class ImportRunner {
         SELECT "status", "kind" FROM "import_batches" WHERE "id" = ${job.batchId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
       if (!b) return;
       if (job.op === 'undo' && b.status === 'UNDOING') {
-        const rows = await tx.importBatchRow.count({ where: { batchId: job.batchId, outcome: 'ERROR' } });
-        await tx.importBatch.update({
-          where: { id: job.batchId },
-          data: { status: rows ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED', undoneByUserId: null, lastError: 'Undo stopped unexpectedly. Nothing was deleted; try again.', version: { increment: 1 } },
-        });
+        const [u] = await tx.$queryRaw<{ undoStartedAt: Date | null; errorCount: number }[]>`
+          SELECT "undoStartedAt", "errorCount" FROM "import_batches" WHERE "id" = ${job.batchId} AND "shopId" = app_current_shop_id()`;
+        if (u?.undoStartedAt) {
+          // Deletes already started (S5): stay UNDOING; the sweeper (or POST …/retry) continues with the next chunk.
+          await tx.importBatch.update({ where: { id: job.batchId }, data: { lastError: IMPORT_UNDO_PAUSED_MESSAGE, version: { increment: 1 } } });
+        } else {
+          await tx.importBatch.update({
+            where: { id: job.batchId },
+            data: { status: completedStatusOf(Number(u?.errorCount ?? 0)), undoneByUserId: null, lastError: 'Undo stopped unexpectedly. Nothing was deleted; try again.', version: { increment: 1 } },
+          });
+        }
       } else if (job.op === 'run' && (b.status === 'RUNNING' || b.status === 'QUEUED')) {
         await tx.importBatch.update({ where: { id: job.batchId }, data: { status: 'FAILED', lastError: IMPORT_FAILED_MESSAGE, version: { increment: 1 } } });
       }
@@ -398,15 +408,32 @@ export class ImportRunner {
     for (const [i, p] of payloads.entries()) deviceOf.push(p && matched[i] ? await this.findDevice(tx, matched[i]!, p.device, true) : null);
     const statusIds = [...new Set(payloads.filter((p): p is TicketRowPayload => !!p).map((p) => p.statusId))];
     const assignees = [...new Set(payloads.map((p) => p?.assigneeUserId).filter((x): x is string => !!x))];
+    // S3: rows reusing the customer of an earlier row (customerHeadRow). Heads applied in an earlier chunk: their customer.
+    const chunkKeys = new Set(rows.map((r) => r.rowKey));
+    const priorHeadKeys = [...new Set(payloads.map((p) => (p?.customerHeadRow ? `r${p.customerHeadRow}` : null)).filter((k): k is string => !!k && !chunkKeys.has(k)))];
+    const priorHeads = priorHeadKeys.length
+      ? await tx.importBatchRow.findMany({ where: { batchId: batch.id, rowKey: { in: priorHeadKeys }, appliedAt: { not: null } }, select: { rowKey: true, entityIds: true } })
+      : [];
+    const headCustomer = new Map<string, string>();
+    for (const h of priorHeads) {
+      const id = (h.entityIds as EntityIds | null)?.customerId;
+      if (id) headCustomer.set(h.rowKey, id);
+    }
 
     // Locks: statuses (share) → customers → devices; then re-read under them.
     await lockStatuses(tx, statusIds, 'share');
-    await lockCustomers(tx, matched);
+    await lockCustomers(tx, [...matched, ...headCustomer.values()]);
     await lockDevices(tx, deviceOf);
     const statuses = new Map((await tx.ticketStatus.findMany({ where: { id: { in: statusIds } } })).map((s) => [s.id, s]));
     const liveCustomers = new Set(
-      (await tx.customer.findMany({ where: { id: { in: matched.filter((x): x is string => !!x) }, erasedAt: null }, select: { id: true } })).map((c) => c.id),
+      (
+        await tx.customer.findMany({
+          where: { id: { in: [...matched.filter((x): x is string => !!x), ...headCustomer.values()] }, erasedAt: null },
+          select: { id: true },
+        })
+      ).map((c) => c.id),
     );
+    for (const [k, id] of headCustomer) if (!liveCustomers.has(id)) headCustomer.delete(k);
     const liveDevices = new Map(
       (await tx.device.findMany({ where: { id: { in: deviceOf.filter((x): x is string => !!x) }, archivedAt: null }, select: { id: true, customerId: true } })).map((d) => [d.id, d.customerId]),
     );
@@ -459,14 +486,21 @@ export class ImportRunner {
     const rates = await tx.taxRate.findMany();
     const touched = new Set<string>();
     const creator = { userId: batch.createdByUserId, shopId: batch.shopId, name: '', email: '', role: 'OWNER' } as Actor;
+    // S3: customers created in this chunk by identity key (customer ID, phone, email): a later row naming the same
+    // customer reuses it even without `customerHeadRow` (batches committed before the fix, or a head that failed).
+    const createdByKey = new Map<string, string>();
     for (const plan of plans) {
       const { p, messages } = plan;
       let customerId = plan.customerId;
       let customerCreated = false;
+      if (!customerId && p.customerHeadRow) customerId = headCustomer.get(`r${p.customerHeadRow}`) ?? null;
+      if (!customerId) customerId = identKeys(p.ident).map((k) => createdByKey.get(k)).find((x): x is string => !!x) ?? null;
       if (!customerId) {
         customerId = await this.insertCustomer(tx, batch, p.customer, now, messages);
         customerCreated = true;
+        for (const k of identKeys(p.ident)) if (!createdByKey.has(k)) createdByKey.set(k, customerId);
       }
+      headCustomer.set(plan.row.rowKey, customerId);
       let deviceId = plan.deviceId;
       let deviceCreated = false;
       if (!deviceId) {
@@ -714,60 +748,173 @@ ${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join('\n')}
   // ---------- Undo ----------
 
   /**
-   * G17: in ONE transaction (bounded by the 20,000-row limit): batch → blockers again → customers, tickets, devices of
-   * the batch locked (levels 3–5) → ticket counter (6) → hard deletes (tickets cascade to their notes, lines, events)
-   * → counter reset → UNDONE + audit. Blocked now → the batch returns to its completed status with the reason.
+   * G17 / review S5: undo in steps, each its own transaction, until done or the time budget (then it re-queues
+   * itself, like the run). Every step locks the batch row first (FOR UPDATE: a cancel or a second delivery waits).
+   *  1. Start (`undoStartedAt` null): blockers are checked again.
+   *     - TICKETS batches (≤ 2,000 rows, so bounded): everything in this one transaction, all-or-nothing as before:
+   *       customers → tickets → devices of the batch locked (levels 3–5) → ticket counter (6) → blockers → hard
+   *       deletes (tickets cascade to their notes, lines, events) → counter reset → UNDONE + audit.
+   *     - CUSTOMERS batches (≤ 20,000 customers): blockers pass → `undoStartedAt` is set; nothing deleted yet.
+   *     Blocked now → the batch returns to its completed status with the reason.
+   *  2. Chunks (CUSTOMERS): up to IMPORT_UNDO_CHUNK customers of the batch (with their devices), then the batch's
+   *     devices added to existing customers, are locked and deleted, re-checking "used" under the locks: anything used
+   *     while the undo runs is kept, not deleted (counted in the audit and `lastError`).
+   *  3. Nothing left to delete → UNDONE + `import.undone` audit.
    */
-  private async undo(job: ImportJob, now: Date): Promise<'done' | 'stopped'> {
-    const result = await this.db(job.shopId).tx(async (tx) => {
-      const [b] = await tx.$queryRaw<(BatchRecord & { completedAt: Date | null; errorCount: number })[]>`
+  private async undo(job: ImportJob, clock: () => Date, started: number, budget: number): Promise<'done' | 'stopped' | 'requeued'> {
+    for (;;) {
+      const r = await this.undoStep(job, clock());
+      if (r !== 'more') return r;
+      if (Date.now() - started > budget) {
+        await this.transport.sendImport(job);
+        return 'requeued';
+      }
+    }
+  }
+
+  private async undoStep(job: ImportJob, now: Date): Promise<'done' | 'stopped' | 'more'> {
+    return this.db(job.shopId).tx(async (tx) => {
+      const [b] = await tx.$queryRaw<(BatchRecord & { completedAt: Date | null; errorCount: number; undoStartedAt: Date | null; customersCreatedCount: number; devicesCreatedCount: number })[]>`
         SELECT "id", "shopId", "kind", "status", "createdByUserId", "fileName", "rowCount", "ticketNumberFrom", "ticketNumberTo",
-               "completedAt", "errorCount", "undoneByUserId"
+               "completedAt", "errorCount", "undoneByUserId", "undoStartedAt", "customersCreatedCount", "devicesCreatedCount"
           FROM "import_batches" WHERE "id" = ${job.batchId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
       if (!b || b.status !== 'UNDOING') return 'stopped' as const;
-      const shop = await loadShopInfo(tx);
-      const completed = Number(b.errorCount) > 0 ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED';
-      const customerIds = (await tx.customer.findMany({ where: { importBatchId: b.id }, select: { id: true } })).map((c) => c.id);
-      const tickets = await tx.ticket.findMany({ where: { importBatchId: b.id }, select: { id: true, customerId: true } });
-      const deviceIds = (await tx.device.findMany({ where: { importBatchId: b.id }, select: { id: true } })).map((d) => d.id);
-      // Existing customers that got imported tickets: their counters are recomputed after the delete.
-      const keptCustomers = [...new Set(tickets.map((t) => t.customerId))].filter((id) => !customerIds.includes(id));
-      await lockCustomers(tx, [...customerIds, ...keptCustomers]);
-      await lockTickets(tx, tickets.map((t) => t.id), 'update');
-      await lockDevices(tx, deviceIds);
-      let counter: { nextNumber: number } | undefined;
-      if (b.kind === 'TICKETS') {
-        [counter] = await tx.$queryRaw<{ nextNumber: number }[]>`
-          SELECT "nextNumber" FROM "shop_ticket_settings" WHERE "shopId" = app_current_shop_id() FOR NO KEY UPDATE`;
+      if (b.kind === 'TICKETS') return this.undoTickets(tx, b, now);
+      if (!b.undoStartedAt) {
+        const shop = await loadShopInfo(tx);
+        const blockers = await usedBlockers(tx, { ...b, completedAt: b.completedAt }, shop.prefix);
+        if (blockers.length) {
+          await this.undoBlocked(tx, b, blockers);
+          return 'stopped' as const;
+        }
+        await tx.importBatch.update({ where: { id: b.id }, data: { undoStartedAt: now, lastError: null } });
+        return 'more' as const;
       }
-      const blockers = await usedBlockers(tx, { ...b, completedAt: b.completedAt }, shop.prefix);
-      if (blockers.length) {
-        await tx.importBatch.update({
-          where: { id: b.id },
-          data: { status: completed, undoneByUserId: null, lastError: `Undo was blocked: ${blockers.map((x) => x.text).join(' ')}`, version: { increment: 1 } },
-        });
-        return 'stopped' as const;
+      // Customers of the batch that are still unused (with their batch devices), in id order.
+      const candidates = await tx.$queryRaw<{ id: string }[]>`
+        SELECT c."id" FROM "customers" c
+         WHERE c."shopId" = app_current_shop_id() AND c."importBatchId" = ${b.id}
+           AND NOT ${customerUsedSql(b.id)}
+           AND NOT EXISTS (SELECT 1 FROM "devices" d WHERE d."shopId" = c."shopId" AND d."customerId" = c."id" AND d."importBatchId" = ${b.id} AND ${deviceUsedSql(b.id)})
+         ORDER BY c."id" COLLATE "C" LIMIT ${IMPORT_UNDO_CHUNK}::int`;
+      if (candidates.length) {
+        const ids = candidates.map((c) => c.id);
+        await lockCustomers(tx, ids);
+        const devices = (await tx.device.findMany({ where: { customerId: { in: ids }, importBatchId: b.id }, select: { id: true } })).map((d) => d.id);
+        await lockDevices(tx, devices);
+        // Again under the locks (READ COMMITTED: this statement sees what committed before the locks were granted).
+        const unused = (
+          await tx.$queryRaw<{ id: string }[]>`
+            SELECT c."id" FROM "customers" c
+             WHERE c."shopId" = app_current_shop_id() AND c."id" = ANY(${ids}::text[]) AND c."importBatchId" = ${b.id}
+               AND NOT ${customerUsedSql(b.id)}
+               AND NOT EXISTS (SELECT 1 FROM "devices" d WHERE d."shopId" = c."shopId" AND d."customerId" = c."id" AND d."importBatchId" = ${b.id} AND ${deviceUsedSql(b.id)})`
+        ).map((c) => c.id);
+        if (unused.length) {
+          await tx.device.deleteMany({ where: { customerId: { in: unused }, importBatchId: b.id } });
+          await tx.customer.deleteMany({ where: { id: { in: unused }, importBatchId: b.id } });
+        }
+        await tx.importBatch.update({ where: { id: b.id }, data: { updatedAt: now } });
+        return 'more' as const;
       }
-      const deleted = { tickets: 0, devices: 0, customers: 0 };
-      deleted.tickets = (await tx.ticket.deleteMany({ where: { importBatchId: b.id } })).count;
-      deleted.devices = (await tx.device.deleteMany({ where: { importBatchId: b.id } })).count;
-      deleted.customers = (await tx.customer.deleteMany({ where: { importBatchId: b.id } })).count;
-      let counterResetTo: number | null = null;
-      if (b.kind === 'TICKETS' && b.ticketNumberFrom !== null && b.ticketNumberTo !== null && counter && Number(counter.nextNumber) === b.ticketNumberTo + 1) {
-        await tx.shopTicketSettings.updateMany({ data: { nextNumber: b.ticketNumberFrom } });
-        counterResetTo = b.ticketNumberFrom;
+      // Devices the batch added to customers it did not create.
+      const devices = await tx.$queryRaw<{ id: string }[]>`
+        SELECT d."id" FROM "devices" d
+         WHERE d."shopId" = app_current_shop_id() AND d."importBatchId" = ${b.id} AND NOT ${deviceUsedSql(b.id)}
+           AND NOT EXISTS (SELECT 1 FROM "customers" c WHERE c."shopId" = d."shopId" AND c."id" = d."customerId" AND c."importBatchId" = ${b.id})
+         ORDER BY d."id" COLLATE "C" LIMIT ${IMPORT_UNDO_CHUNK}::int`;
+      if (devices.length) {
+        const ids = devices.map((d) => d.id);
+        await lockDevices(tx, ids);
+        const unused = (
+          await tx.$queryRaw<{ id: string }[]>`
+            SELECT d."id" FROM "devices" d
+             WHERE d."shopId" = app_current_shop_id() AND d."id" = ANY(${ids}::text[]) AND d."importBatchId" = ${b.id} AND NOT ${deviceUsedSql(b.id)}`
+        ).map((d) => d.id);
+        if (unused.length) await tx.device.deleteMany({ where: { id: { in: unused }, importBatchId: b.id } });
+        await tx.importBatch.update({ where: { id: b.id }, data: { updatedAt: now } });
+        return 'more' as const;
       }
-      if (keptCustomers.length) await refreshCustomerCounters(tx, keptCustomers);
-      await tx.importBatch.update({ where: { id: b.id }, data: { status: 'UNDONE', undoneAt: now, lastError: null, version: { increment: 1 } } });
+      // Done: whatever still carries the batch id was used during the undo and is kept.
+      const [kept] = await tx.$queryRaw<{ customers: number; devices: number }[]>`
+        SELECT (SELECT count(*)::int FROM "customers" WHERE "shopId" = app_current_shop_id() AND "importBatchId" = ${b.id}) AS "customers",
+               (SELECT count(*)::int FROM "devices" WHERE "shopId" = app_current_shop_id() AND "importBatchId" = ${b.id}) AS "devices"`;
+      const keptCustomers = Number(kept?.customers ?? 0);
+      const keptDevices = Number(kept?.devices ?? 0);
+      const deleted = {
+        tickets: 0,
+        devices: Math.max(0, Number(b.devicesCreatedCount) - keptDevices),
+        customers: Math.max(0, Number(b.customersCreatedCount) - keptCustomers),
+      };
+      await tx.importBatch.update({
+        where: { id: b.id },
+        data: { status: 'UNDONE', undoneAt: now, lastError: keptText(keptCustomers, keptDevices), version: { increment: 1 } },
+      });
       await writeAudit(tx, {
         shopId: b.shopId,
         actorUserId: b.undoneByUserId ?? b.createdByUserId,
         action: 'import.undone',
         entityId: b.shopId,
-        after: { batchId: b.id, kind: importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), ...deleted, counterResetTo },
+        after: { batchId: b.id, kind: importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), ...deleted, counterResetTo: null, ...(keptCustomers || keptDevices ? { keptCustomers, keptDevices } : {}) },
       });
       return 'done' as const;
     }, CHUNK_TX);
-    return result;
   }
+
+  private async undoBlocked(tx: ScopedTx, b: BatchRecord & { errorCount: number }, blockers: { text: string }[]): Promise<void> {
+    await tx.importBatch.update({
+      where: { id: b.id },
+      data: { status: completedStatusOf(Number(b.errorCount)), undoneByUserId: null, lastError: `Undo was blocked: ${blockers.map((x) => x.text).join(' ')}`, version: { increment: 1 } },
+    });
+  }
+
+  /** A ticket batch (≤ 2,000 tickets, customers and devices): one all-or-nothing transaction (the caller's). */
+  private async undoTickets(tx: ScopedTx, b: BatchRecord & { completedAt: Date | null; errorCount: number }, now: Date): Promise<'done' | 'stopped'> {
+    const shop = await loadShopInfo(tx);
+    const customerIds = (await tx.customer.findMany({ where: { importBatchId: b.id }, select: { id: true } })).map((c) => c.id);
+    const tickets = await tx.ticket.findMany({ where: { importBatchId: b.id }, select: { id: true, customerId: true } });
+    const deviceIds = (await tx.device.findMany({ where: { importBatchId: b.id }, select: { id: true } })).map((d) => d.id);
+    // Existing customers that got imported tickets: their counters are recomputed after the delete.
+    const created = new Set(customerIds);
+    const keptCustomers = [...new Set(tickets.map((t) => t.customerId))].filter((id) => !created.has(id));
+    await lockCustomers(tx, [...customerIds, ...keptCustomers]);
+    await lockTickets(tx, tickets.map((t) => t.id), 'update');
+    await lockDevices(tx, deviceIds);
+    const [counter] = await tx.$queryRaw<{ nextNumber: number }[]>`
+      SELECT "nextNumber" FROM "shop_ticket_settings" WHERE "shopId" = app_current_shop_id() FOR NO KEY UPDATE`;
+    const blockers = await usedBlockers(tx, { ...b, completedAt: b.completedAt }, shop.prefix);
+    if (blockers.length) {
+      await this.undoBlocked(tx, b, blockers);
+      return 'stopped';
+    }
+    const deleted = { tickets: 0, devices: 0, customers: 0 };
+    deleted.tickets = (await tx.ticket.deleteMany({ where: { importBatchId: b.id } })).count;
+    deleted.devices = (await tx.device.deleteMany({ where: { importBatchId: b.id } })).count;
+    deleted.customers = (await tx.customer.deleteMany({ where: { importBatchId: b.id } })).count;
+    let counterResetTo: number | null = null;
+    if (b.ticketNumberFrom !== null && b.ticketNumberTo !== null && counter && Number(counter.nextNumber) === b.ticketNumberTo + 1) {
+      await tx.shopTicketSettings.updateMany({ data: { nextNumber: b.ticketNumberFrom } });
+      counterResetTo = b.ticketNumberFrom;
+    }
+    if (keptCustomers.length) await refreshCustomerCounters(tx, keptCustomers);
+    await tx.importBatch.update({ where: { id: b.id }, data: { status: 'UNDONE', undoneAt: now, undoStartedAt: now, lastError: null, version: { increment: 1 } } });
+    await writeAudit(tx, {
+      shopId: b.shopId,
+      actorUserId: b.undoneByUserId ?? b.createdByUserId,
+      action: 'import.undone',
+      entityId: b.shopId,
+      after: { batchId: b.id, kind: importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), ...deleted, counterResetTo },
+    });
+    return 'done';
+  }
+}
+
+/** `lastError` of an undo that kept records used while it ran (null when everything was deleted). */
+export function keptText(customers: number, devices: number): string | null {
+  if (!customers && !devices) return null;
+  const parts = [
+    customers ? `${customers.toLocaleString('en-US')} ${customers === 1 ? 'customer' : 'customers'}` : null,
+    devices ? `${devices.toLocaleString('en-US')} ${devices === 1 ? 'device' : 'devices'}` : null,
+  ].filter(Boolean);
+  return `Undone, except ${parts.join(' and ')} used while the undo ran: ${customers + devices === 1 ? 'it was' : 'they were'} kept.`;
 }

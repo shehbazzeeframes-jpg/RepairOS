@@ -40,6 +40,19 @@ export const IMPORT_UNDO_DAYS = 7;
 export const IMPORT_ROW_RETENTION_DAYS = 7;
 /** Dry-run rows per page (GET …/previews/:id/rows). */
 export const IMPORT_PREVIEW_PAGE_SIZE = 100;
+/**
+ * Sprint 7 review S5: a QUEUED or RUNNING batch that has not changed for this long is "stuck" (its job was lost, or
+ * the function running it was killed): the owner can retry or cancel it, and the sweeper re-enqueues it.
+ */
+export const IMPORT_STUCK_MINUTES = 10;
+/** The same for an UNDOING batch (undo chunks are bigger). */
+export const IMPORT_UNDO_STUCK_MINUTES = 15;
+/** Undo deletes at most this many customers (with their devices) per transaction (S5: fits the function limit). */
+export const IMPORT_UNDO_CHUNK = 1000;
+/** BullMQ queue and job name of import steps (the API's ImportWorker consumes it; apps/worker's sweeper adds to it). */
+export const IMPORT_QUEUE_NAME = 'import';
+export const IMPORT_JOB_NAME = 'import-batch';
+export const IMPORT_JOB_OPTIONS = { attempts: 3, backoff: { type: 'exponential' as const, delay: 5000 }, removeOnComplete: 100, removeOnFail: 500 };
 /** Max distinct `status` values in a ticket file (each needs a mapping). */
 export const MAX_IMPORT_STATUS_VALUES = 100;
 
@@ -824,7 +837,13 @@ export const ImportBatchSummary = z.object({
   undoneBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
   /** completedAt + 7 days, while not undone (the list's "Until 2 Jan"); the detail's `undo` block says if allowed. */
   undoUntil: IsoDateTime.nullable(),
+  /** Null when there are no errors, and once the error rows were purged (`errorsPurged`). */
   errorCsvUrl: z.string().nullable(),
+  /**
+   * Sprint 7 review N7: the batch's rows (and so its error details) were deleted IMPORT_ROW_RETENTION_DAYS after it
+   * finished; GET …/errors.csv is then 410 IMPORT_ERRORS_PURGED.
+   */
+  errorsPurged: z.boolean().default(false),
   version: z.number().int(),
 });
 export type ImportBatchSummary = z.infer<typeof ImportBatchSummary>;
@@ -838,6 +857,17 @@ export const ImportBatchDetail = ImportBatchSummary.extend({
   canResume: z.boolean(),
   /** Fresh undo eligibility (computed on every read once completed). */
   undo: ImportUndoState,
+  /** Sprint 7 review N7: "Error details are no longer available (deleted 7 days after the import finished)." or null. */
+  errorsNote: z.string().nullable().default(null),
+  /**
+   * Sprint 7 review S5: QUEUED / RUNNING unchanged for IMPORT_STUCK_MINUTES, or UNDOING for IMPORT_UNDO_STUCK_MINUTES.
+   * Then `canRetry` (POST …/retry: the job is sent again) and `canCancel` (POST …/cancel) are true.
+   */
+  stuck: z.boolean().default(false),
+  canRetry: z.boolean().default(false),
+  canCancel: z.boolean().default(false),
+  /** Sprint 7 review S5: the last problem, ready to show ("Undo was blocked: …", "The import stopped unexpectedly…"). */
+  lastError: z.string().nullable().default(null),
 });
 export type ImportBatchDetail = z.infer<typeof ImportBatchDetail>;
 
@@ -878,7 +908,20 @@ export const IMPORT_PATHS = {
   errorsCsv: '/api/imports/:batchId/errors.csv',
   resume: '/api/imports/:batchId/resume',
   undo: '/api/imports/:batchId/undo',
+  /** Sprint 7 review S5: a stuck batch's job is sent again (202 detail). */
+  retry: '/api/imports/:batchId/retry',
+  /** Sprint 7 review S5: a stuck batch is stopped (202 detail): see `ImportCancelOutcome`. */
+  cancel: '/api/imports/:batchId/cancel',
 } as const;
+
+/**
+ * POST /api/imports/:batchId/cancel of a stuck batch:
+ *  - QUEUED / RUNNING → FAILED (rows applied so far stay; "Resume" continues later);
+ *  - UNDOING before anything was deleted → back to COMPLETED / COMPLETED_WITH_ERRORS (undo can be tried again);
+ *  - UNDOING after deleting started → UNDONE, keeping whatever was not deleted yet (`lastError` says how much).
+ */
+export const ImportCancelOutcome = z.enum(['FAILED', 'RESTORED', 'UNDONE_PARTLY']);
+export type ImportCancelOutcome = z.infer<typeof ImportCancelOutcome>;
 
 /**
  * The `import.openTickets` feature flag key (story PB6.1). The API answers 404 on the ticket import routes while it is

@@ -111,6 +111,7 @@ const SECURITY_DEFINER_FUNCTIONS: Record<string, string> = {
   app_search_devices: 'search, scoped to app_current_shop_id()',
   app_stock_integrity_check: 'stock check of ONE shop (SEC-12: NULL no longer means every shop)',
   app_stock_integrity_check_all: 'nightly all-shops stock check; refuses a tenant transaction (SEC-12)',
+  app_support_emails_due: 'daily support-email retry: due request ids + shopId; refuses a tenant transaction',
   app_sweep_unused_passcodes: 'retention sweep',
   app_take_pending_webhook_events: 'webhook replay for one shop',
   app_ticket_prices_include_tax: 'migration helper',

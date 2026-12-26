@@ -9,6 +9,7 @@ export * from './scope-args';
 export * from './retry';
 export * from './search';
 export * from './storage-cleanup';
+export * from './support-emails';
 export * from './tenant';
 export * from './tickets';
 

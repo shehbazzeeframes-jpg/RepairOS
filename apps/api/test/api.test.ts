@@ -461,6 +461,34 @@ describe('security hardening', () => {
     }
   });
 
+  it('IMPORT_OPEN_TICKETS is a development/test override only (default on there); production builds ignore it', () => {
+    const base = { BETTER_AUTH_SECRET: 'x'.repeat(40), APP_DATABASE_URL: 'postgresql://repairos_app:pw@localhost/db' };
+    expect(loadConfig({ ...base, NODE_ENV: 'development' }).importOpenTickets).toBe(true);
+    expect(loadConfig({ ...base, NODE_ENV: 'test', IMPORT_OPEN_TICKETS: '0' }).importOpenTickets).toBe(false);
+    const staging = {
+      ...base,
+      NODE_ENV: 'production',
+      REPAIROS_ENV: 'staging',
+      APP_URL: 'https://staging.repairos.example',
+      EMAIL_PROVIDER: 'disabled',
+      FIELD_ENCRYPTION_KEY: process.env.FIELD_ENCRYPTION_KEY ?? 'Y2ktb25seS1rZXktMzItYnl0ZXMtbG9uZy0wMDAwMDA=',
+      STORAGE_PROVIDER: 's3',
+      S3_BUCKET: 'b',
+      S3_ACCESS_KEY_ID: 'k',
+      S3_SECRET_ACCESS_KEY: 's',
+      R2_ACCOUNT_ID: 'acc',
+      PUBLIC_WEBHOOK_BASE_URL: 'https://api.repairos.example',
+      MESSAGING_SMS_PROVIDER: 'none',
+      MESSAGING_WHATSAPP_PROVIDER: 'none',
+      INTERNAL_SSR_SECRET: 'p'.repeat(40),
+      BILLING_PROVIDER: 'fake',
+    };
+    expect(loadConfig(staging).importOpenTickets).toBe(false);
+    const set = loadConfig({ ...staging, IMPORT_OPEN_TICKETS: '1' });
+    expect(set.importOpenTickets).toBe(false);
+    expect(set.warnings.some((w) => w.startsWith('IMPORT_OPEN_TICKETS is ignored'))).toBe(true);
+  });
+
   it('keeps a safe x-request-id and replaces an unsafe one', async () => {
     const ok = await request(app.getHttpServer()).get('/api/health').set('x-request-id', 'abc-123_DEF');
     expect(ok.headers['x-request-id']).toBe('abc-123_DEF');

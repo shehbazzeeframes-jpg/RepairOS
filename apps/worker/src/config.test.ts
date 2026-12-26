@@ -19,4 +19,10 @@ describe('worker config (M2, D6, L5)', () => {
   it('development may run without APP_DATABASE_URL, on the file outbox', () => {
     expect(loadWorkerConfig({ NODE_ENV: 'development' })).toMatchObject({ appDatabaseUrl: null, email: { provider: 'outbox' } });
   });
+
+  it('reads SUPPORT_EMAIL for the support-email retry (null when unset or blank)', () => {
+    expect(loadWorkerConfig({ NODE_ENV: 'development' }).supportEmail).toBeNull();
+    expect(loadWorkerConfig({ NODE_ENV: 'development', SUPPORT_EMAIL: '  ' }).supportEmail).toBeNull();
+    expect(loadWorkerConfig({ NODE_ENV: 'development', SUPPORT_EMAIL: 'help@example.com' }).supportEmail).toBe('help@example.com');
+  });
 });

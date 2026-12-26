@@ -141,8 +141,9 @@ export interface AppConfig {
   /** Startup warnings logged by createApp (besides billing's). */
   warnings: string[];
   /**
-   * Sprint 7 §3.2: open-ticket import gate (IMPORT_OPEN_TICKETS=1|0; default on outside production). Stands in for the
-   * `import.openTickets` feature flag until the flags module is merged; off → the ticket import routes answer 404.
+   * Sprint 7 §3.2: IMPORT_OPEN_TICKETS=1|0, a development/test override for the open-ticket import (default on in
+   * development/test; always off in production builds, staging included, where setting it only logs a warning). The real gate is the per-shop `import.openTickets` feature flag
+   * (`pnpm flags:set`); ImportsService ORs the two, and FLAGS_FORCE_OFF=import.openTickets wins over both.
    */
   importOpenTickets: boolean;
   /** Sprint 7 §3.3: run the BullMQ `import` worker inside the API process (QUEUE_TRANSPORT=bullmq; IMPORT_WORKER=0 turns it off). */
@@ -267,6 +268,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!supportEmail && !isDevNodeEnv(nodeEnv)) {
     warnings.push('SUPPORT_EMAIL is not set: support and early-access requests are stored but not emailed');
   }
+  if (env.IMPORT_OPEN_TICKETS?.trim() && !isDevNodeEnv(nodeEnv)) {
+    warnings.push('IMPORT_OPEN_TICKETS is ignored outside development/test: use the import.openTickets flag (pnpm flags:set)');
+  }
   const config: AppConfig = {
     nodeEnv,
     staging: isStagingEnv(env),
@@ -308,7 +312,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     flags: { forceOff: parseFlagList(env.FLAGS_FORCE_OFF), forceOn: parseFlagList(env.FLAGS_FORCE_ON) },
     gitSha: (env.VERCEL_GIT_COMMIT_SHA ?? env.GIT_SHA)?.trim().slice(0, 40) || null,
     warnings,
-    importOpenTickets: parseFlag(env.IMPORT_OPEN_TICKETS, nodeEnv !== 'production'),
+    importOpenTickets: isDevNodeEnv(nodeEnv) && parseFlag(env.IMPORT_OPEN_TICKETS, true),
     importWorker: queueTransport === 'bullmq' && parseFlag(env.IMPORT_WORKER, nodeEnv !== 'test'),
   };
   // Review fix 1: one source of truth for the billing provider (the notification engine reads notify.billingProvider).

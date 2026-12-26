@@ -1,10 +1,19 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { IDEMPOTENCY_WINDOW_MINUTES, IMPORT_ROW_RETENTION_DAYS, UNMATCHED_INBOUND_RETENTION_DAYS, WEBHOOK_EVENT_RETENTION_DAYS } from '@repairos/contracts';
-import { dueStorageCleanup, finishStorageCleanup, purgeExpiredIdempotencyKeys, sweepUnusedPasscodes } from '@repairos/db';
+import {
+  IDEMPOTENCY_WINDOW_MINUTES,
+  IMPORT_ROW_RETENTION_DAYS,
+  SUPPORT_EMAIL_MAX_ATTEMPTS,
+  SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS,
+  SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES,
+  UNMATCHED_INBOUND_RETENTION_DAYS,
+  WEBHOOK_EVENT_RETENTION_DAYS,
+} from '@repairos/contracts';
+import { dueStorageCleanup, finishStorageCleanup, purgeExpiredIdempotencyKeys, retrySupportEmails, sweepUnusedPasscodes } from '@repairos/db';
 import { EMAIL_JOB_OPTIONS, type EmailProvider, type SendEmailJobData } from '@repairos/email';
 import { runLowStockDigests, runSchedulerTick, runStockIntegrityCheck, type SendMessageJob } from '@repairos/notifications';
 import { runStorageCleanup } from '@repairos/storage';
 import { waitUntil } from '@vercel/functions';
+import { supportInboxMessage } from '../beta/support-email';
 import { BillingJobsService } from '../billing/billing-jobs.service';
 import { ImportRunner } from '../imports/import-runner';
 import { CONFIG, type AppConfig } from '../config';
@@ -173,9 +182,27 @@ export class JobsService implements OnModuleDestroy {
       const rows = await db.$queryRaw<{ n: number }[]>`SELECT app_purge_import_batch_rows(${IMPORT_ROW_RETENTION_DAYS}::int) AS "n"`;
       return Number(rows[0]?.n ?? 0);
     });
+    // Sprint 7 (CS1): support-inbox emails that were not sent, with a bounded number of attempts.
+    await step('supportEmailRetry', async () => (await this.runSupportEmailRetry(now)).sent);
     await step('notifyTick', async () => (await this.runNotifyTick(now)).dispatched);
     this.logger.log(`daily jobs: ${JSON.stringify(out)}`);
     return out;
+  }
+
+  /** Sprint 7 (CS1): retries unsent support-inbox emails (nothing to do without SUPPORT_EMAIL). Same as apps/worker. */
+  async runSupportEmailRetry(now = new Date()): Promise<{ due: number; sent: number; failed: number }> {
+    const inbox = this.config.supportEmail;
+    if (!inbox) return { due: 0, sent: 0, failed: 0 };
+    return retrySupportEmails(this.prisma.base, {
+      maxAttempts: SUPPORT_EMAIL_MAX_ATTEMPTS,
+      minAgeMinutes: SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES,
+      maxAgeDays: SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS,
+      now: () => now,
+      send: async (r) => {
+        await this.email.send(supportInboxMessage(inbox, r, r.user), { shopId: r.shopId });
+      },
+      logger: { warn: (o, m) => this.logger.warn(`${m ?? ''} ${JSON.stringify(o)}`) },
+    });
   }
 
   /** Sprint 4 LS3: the low-stock digest over every candidate shop (`catchup` from the daily cron). */

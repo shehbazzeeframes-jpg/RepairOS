@@ -3,7 +3,6 @@ import {
   type EarlyAccessRequestInput,
   type OnboardingDefaultsResponse,
   type PilotCodeCheckResponse,
-  ROLE_LABELS,
   SKIPPABLE_ITEMS,
   type GettingStartedItemKey,
   type SignupConfigResponse,
@@ -13,7 +12,7 @@ import {
   type SupportRequestCreated,
   type SupportRequestInput,
 } from '@repairos/contracts';
-import { earlyAccessEmail, supportRequestCopyEmail, supportRequestEmail } from '@repairos/email';
+import { earlyAccessEmail, supportRequestCopyEmail } from '@repairos/email';
 import type { Actor } from '../auth/auth-context';
 import { BillingAccessService } from '../billing/billing-access.service';
 import { apiError, notFound } from '../common/errors';
@@ -23,6 +22,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ShopsService } from '../shops/shops.service';
 import { FeatureFlagsService } from './feature-flags.service';
 import { findUsablePilotCode } from './pilot-codes';
+import { supportInboxMessage } from './support-email';
 
 /** Sprint 7 beta operations (PB1 sign-up config and pilot codes, PB1.6 early access, CS1 support, OB1 onboarding). */
 @Injectable()
@@ -82,12 +82,13 @@ export class BetaService {
 
   /**
    * CS1: stored in the shop's `support_requests` (RLS), emailed after commit to the support inbox (reply-to = the
-   * user) with a copy to the user. Context added server-side: shop, role, market, billing state, API version.
+   * user; `emailedAt` + `emailAttempts` record it, unsent ones are retried daily) with a copy to the user. Context
+   * added server-side: shop, role, market, billing state, API version.
    */
   async supportRequest(actor: Actor, input: SupportRequestInput): Promise<SupportRequestCreated> {
     const access = await this.billing.forShop(actor.shopId, actor.userId);
     const db = this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
-    const { row, context } = await db.tx(async (tx) => {
+    const row = await db.tx(async (tx) => {
       const shop = await tx.shop.findFirstOrThrow({ select: { name: true, country: true } });
       const context: SupportRequestStoredContext = {
         shopId: actor.shopId,
@@ -104,27 +105,17 @@ export class BetaService {
       const row = await tx.supportRequest.create({
         data: { shopId: actor.shopId, userId: actor.userId, topic: input.topic, message: input.message, context },
       });
-      return { row, context };
+      return row;
     });
     const topicLabel = SUPPORT_TOPIC_LABELS[input.topic];
     if (this.config.supportEmail) {
-      const lines: [string, string][] = [
-        ['Shop', `${context.shopName} (${context.shopId})`],
-        ['Role', ROLE_LABELS[context.role]],
-        ['Market', context.market],
-        ['Billing', context.billingState],
-        ['Page', context.path],
-        ['App version', context.appVersion ?? '—'],
-        ['API version', context.apiVersion],
-        ['Browser', context.browser ?? '—'],
-        ['Last error request', context.lastErrorRequestId ?? '—'],
-      ];
-      await this.email.dispatch({
-        to: this.config.supportEmail,
-        replyTo: actor.email,
-        ...supportRequestEmail({ requestId: row.id, topicLabel, message: input.message, userName: actor.name, userEmail: actor.email, context: lines }),
-      });
-      await db.tx((tx) => tx.supportRequest.updateMany({ where: { id: row.id }, data: { emailedAt: new Date(), emailAttempts: { increment: 1 } } }));
+      // Sent in-process (not queued) so `emailedAt` means sent. A failure only counts the attempt: the request is
+      // stored and the daily support-email retry sends it later (contracts SUPPORT_EMAIL_MAX_ATTEMPTS).
+      const sent = await this.email.sendNow(supportInboxMessage(this.config.supportEmail, row, { name: actor.name, email: actor.email }), { shopId: actor.shopId });
+      await db.tx((tx) =>
+        tx.supportRequest.updateMany({ where: { id: row.id }, data: { ...(sent ? { emailedAt: new Date() } : {}), emailAttempts: { increment: 1 } } }),
+      );
+      if (!sent) this.logger.warn(`ALERT support-email-failed request=${row.id} attempt=1 (stored; the daily job retries it)`);
     } else {
       this.logger.warn(`support request ${row.id} stored; SUPPORT_EMAIL is not set, so it was not emailed`);
     }

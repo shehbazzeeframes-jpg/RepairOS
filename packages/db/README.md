@@ -568,6 +568,17 @@ lines, events; then devices; then customers) → counter reset to `ticketNumberF
 `ticketNumberTo + 1` → UNDONE + audit. (The story lists the counter before the deletes; taking the row locks first
 keeps the global order, and the deletes take no new locks.)
 
+### Sprint 7: support-email retry
+
+`support_requests` (tenant table, RLS `support_requests_tenant`, no DELETE for the app role) records its own send
+state: `emailedAt` (null = the support inbox has not received it) and `emailAttempts` (every try, the first one in
+POST /api/support/requests included). `app_support_emails_due(maxAttempts, minAgeMinutes, maxAgeDays, limit)`
+(SECURITY DEFINER, pinned search_path, refuses a tenant transaction; migration
+`20270103090000_sprint7_support_email_retry`) returns ids + shopId of unsent requests across shops.
+`retrySupportEmails(db, { send, … })` claims one attempt per request in that shop's tenant transaction
+(`emailAttempts` compare-and-increment, so two runs never send the same attempt), sends, then sets `emailedAt`. Used by
+the worker's daily `support-email-retry` and the API's daily cron with the contracts `SUPPORT_EMAIL_*` bounds.
+
 ### Rules built into the schema
 
 - **Same-shop references.** Child rows reference parents through composite FKs `(shopId, parentId)` →

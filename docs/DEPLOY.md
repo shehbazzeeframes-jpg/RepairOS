@@ -140,6 +140,7 @@ deployments of the API to start; they never change the database, see "Previews" 
 | `DEMO_PASSWORD` | with `DEMO_SEED` | 12+ characters | **demo password**. Every demo account signs in with it |
 | `LOG_LEVEL` | no | `info` | `debug` for more detail in the logs |
 | `BILLING_PROVIDER` | no | `fake` | `fake` (default on staging: Subscribe works without Stripe) or `none` (billing off: every shop complimentary). Production requires `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (test-mode keys only on staging). Replaces `BILLING_ASSUME_PAID` (delete it: production refuses to start while it is set) |
+| `FLAGS_FORCE_ON` | to test ticket imports | `import.openTickets` | type it to turn on open-ticket import for every staging shop (staging ignores `IMPORT_OPEN_TICKETS`); remove it to go back to the per-shop flag. Comma-separated for more flags. Needs a redeploy |
 
 Do **not** set `RESEND_API_KEY`, `TWILIO_*`, `S3_*`, `R2_*`, `QUEUE_TRANSPORT` (it is automatic on Vercel) or `PORT`.
 

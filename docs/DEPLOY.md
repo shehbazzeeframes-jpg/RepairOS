@@ -152,6 +152,7 @@ deployments of the API to start; they never change the database, see "Previews" 
 | `DEMO_SEED` | first deploy only | `1` | type it to load the demo shops; **delete it after the first successful deploy** (otherwise every deploy resets the demo shops) |
 | `DEMO_PASSWORD` | with `DEMO_SEED` | 12+ characters | **demo password**. Every demo account signs in with it |
 | `LOG_LEVEL` | no | `info` | `debug` for more detail in the logs |
+| `DATABASE_POOL_SIZE` | no | `3` | database connections per function instance (default 3 on Vercel, 10 elsewhere; see "Database pool size" below). The startup log shows `Database pool: connection_limit=…` |
 | `BILLING_PROVIDER` | no | `fake` | `fake` (default on staging: Subscribe works without Stripe) or `none` (billing off: every shop complimentary). Production requires `stripe` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (test-mode keys only on staging). Replaces `BILLING_ASSUME_PAID` (delete it: production refuses to start while it is set) |
 | `FLAGS_FORCE_ON` | to test ticket imports | `import.openTickets` | type it to turn on open-ticket import for every staging shop (staging ignores `IMPORT_OPEN_TICKETS`); remove it to go back to the per-shop flag. Comma-separated for more flags. Needs a redeploy |
 
@@ -228,6 +229,21 @@ packages it uses. Node.js 22.x is pinned in `apps/web/package.json` (the project
   "*/5 * * * *" }` to `crons` as a safety net.
 - Locally nothing changes: `pnpm dev` runs `apps/worker` with BullMQ (`QUEUE_TRANSPORT` defaults to `bullmq` off
   Vercel).
+
+## Database pool size (PERF-06)
+
+Every API and worker process opens at most `connection_limit` database connections (Prisma's pool). The value is, in
+order: `connection_limit` in the database URL if present, else `DATABASE_POOL_SIZE` (1 to 100; a bad value stops the
+start), else **10** for a long-running process and **3** on Vercel Functions (`VERCEL=1`). Prisma's own default
+(`num_cpus × 2 + 1`) is never used. Each process logs the value once at startup, without host or credentials:
+`Database pool: connection_limit=3 (default for Vercel Functions (VERCEL=1); set DATABASE_POOL_SIZE to change)`.
+
+**Rule: (instances × pool size, summed over the API and the worker) ≤ the pooler's server pool** (PgBouncer
+`default_pool_size`; on Neon the pooler's per-endpoint limit for the compute size; without a pooler, Postgres
+`max_connections` minus headroom for migrations and admin). On Vercel every warm function instance has its own pool,
+so the instance count is what scales: with Fluid compute and N concurrent instances at the peak, N × 3 must fit.
+Going over does not fail fast: in the load test it caused a stall where every request waited for a connection
+(loadtest/RESULTS.md, Run 2). Requests that cannot get a connection in time answer 503 with `Retry-After`.
 
 ## Previews and redeploys
 
@@ -342,6 +358,7 @@ to the Pro plan first.
 | `SENTRY_DSN` | the API/worker Sentry project's DSN (EU region) |
 | `SENTRY_TRACES_SAMPLE_RATE` | leave unset (0.1 in production) |
 | `SLOW_QUERY_MS` | `200` (default) |
+| `DATABASE_POOL_SIZE` | leave unset on Vercel (3 per function instance) unless the pooler budget says otherwise ("Database pool size" above); set it explicitly (e.g. `10`) for a long-running API or worker on Railway/ECS, sized so instances × value ≤ the pooler's server pool |
 | `TRUST_PROXY` | leave unset on Vercel (the platform header is used) |
 | `SIGNUP_MODE`, `SITE_PUBLIC`, `PRICES_CONFIRMED` | per the launch decision (beta-ops stories) |
 

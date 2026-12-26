@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient, ScopedTx, TenantDb } from '@repairos/db';
-import { nextTicketNumber, tenantDb } from '@repairos/db';
+import { assignTicketNumber, nextTicketNumber, provisionalTicketNumber, tenantDb } from '@repairos/db';
 
 export interface RepairFixture {
   customerId: string;
@@ -81,12 +81,13 @@ export async function createTicket(
   shopId: string,
   userId: string,
   ref: { customerId: string; deviceId: string },
-  opts: { status?: string; assigneeUserId?: string | null } = {},
+  opts: { status?: string; assigneeUserId?: string | null; numberLast?: boolean; failBeforeNumber?: boolean } = {},
 ) {
   const statuses = await statusesOf(tx);
   const status = statuses[opts.status ?? 'Received']!;
   const closed = status.category === 'CLOSED';
-  const number = await nextTicketNumber(tx, shopId);
+  // `numberLast` (PERF-07, like check-in): provisional number now, the real one as the last statement.
+  let number = opts.numberLast ? provisionalTicketNumber() : await nextTicketNumber(tx, shopId);
   const ticket = await tx.ticket.create({
     data: {
       shopId,
@@ -111,6 +112,8 @@ export async function createTicket(
     data: { shopId, ticketId: ticket.id, actorUserId: userId, type: 'created', data: { statusId: status.id, warrantyOfTicketId: null } },
   });
   await tx.ticketEvent.create({ data: { shopId, ticketId: ticket.id, actorUserId: userId, type: 'note_added', noteId: note.id } });
+  if (opts.failBeforeNumber) throw new Error('check-in failed before its number');
+  if (opts.numberLast) number = await assignTicketNumber(tx, shopId, ticket.id);
   return { ticketId: ticket.id, ticketNumber: number, noteId: note.id };
 }
 

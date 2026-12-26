@@ -161,7 +161,7 @@ describe('PERF-01 round trips per request', () => {
 describe('PERF-02 pool / transaction-start timeouts answer 503 SERVICE_UNAVAILABLE with Retry-After', () => {
   const known = (code: string, message: string) => new Prisma.PrismaClientKnownRequestError(message, { code, clientVersion: Prisma.prismaVersion.client });
 
-  it('maps P2024 and "Unable to start a transaction in the given time" (P2028) to 503; other errors keep their mapping', () => {
+  it('maps P2024 and P2028 (cannot start / expired) to 503; other errors keep their mapping', () => {
     const poolTimeout = known('P2024', 'Timed out fetching a new connection from the connection pool. (Current connection pool timeout: 10, connection limit: 5)');
     const txStart = known('P2028', 'Transaction API error: Unable to start a transaction in the given time.');
     const txExpired = known('P2028', 'Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction.');
@@ -171,8 +171,9 @@ describe('PERF-02 pool / transaction-start timeouts answer 503 SERVICE_UNAVAILAB
       // Review N4: a handler may have committed one transaction before the one that timed out.
       expect(toApiError(e).message).not.toMatch(/nothing (was|has been) (done|changed|saved)/i);
     }
-    expect(isDbOverloaded(txExpired)).toBe(false);
-    expect(toApiError(txExpired).statusCode).toBe(500);
+    // PERF-08: a transaction that expired mid-flight is overload too (test/perf-run2-fixes.test.ts).
+    expect(isDbOverloaded(txExpired)).toBe(true);
+    expect(toApiError(txExpired).statusCode).toBe(503);
     expect(isDbOverloaded(new Error('Unable to start a transaction in the given time'))).toBe(false);
     expect(toApiError(known('P2002', 'Unique constraint failed')).statusCode).toBe(409);
   });

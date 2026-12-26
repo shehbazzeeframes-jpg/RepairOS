@@ -155,8 +155,32 @@ Findings while measuring:
 2. **Round trips dominate**: every Sprint 2 request needs the shop's country/timezone/hours/prefix; reading them in one
    query instead of three took ~10 % off every endpoint.
 3. A bigger Prisma pool (`connection_limit=20`) made things worse on this 4-vCPU box (p95 up to 393 ms): the limit is
-   CPU, not connections. Leave the default; scale with more API processes.
+   CPU, not connections. Leave the default; scale with more API processes. (Since Sprint 7 PERF-06 the default is
+   ours, not Prisma's: see "Pool size" below.)
 4. The global-search story target (p95 < 200 ms, §7) is met at 20 concurrent (174 ms) on this box.
+
+## Pool size (Sprint 7 PERF-06)
+
+The load test (loadtest/RESULTS.md, Run 2) showed that pool oversubscription, not query cost, collapses the stack: 2
+APIs × `connection_limit=30` over PgBouncer's 40 server connections stalled at 30-50 req/s, while 2 × 10 passed
+Baseline with no pool waits and a fifth of the Postgres time. Fewer concurrent transactions also made each one
+shorter (the ticket-list statement went from 10 ms to 1.4 ms mean).
+
+So every runtime client (API `PrismaService`, worker) now gets an explicit `connection_limit`
+(`applyPoolSize`, `src/database-url.ts`): the URL's own `connection_limit` if present, else `DATABASE_POOL_SIZE`
+(1..100, validated at startup), else **10** (long-running process) or **3** (Vercel Functions, `VERCEL=1`, where each
+instance has its own pool). Prisma's `num_cpus × 2 + 1` is never used, so a bigger host no longer means more
+connections. The effective value is logged once at startup (`Database pool: connection_limit=…`, no credentials).
+
+**Budget: instances × limit, summed over the API and the worker, must stay ≤ the pooler's server pool** (PgBouncer
+`default_pool_size`, Neon's pooler limit, or `max_connections` minus headroom without a pooler). Requests beyond the
+pool wait in Prisma's queue (holding no transaction or row lock) and answer 503 + `Retry-After` after `pool_timeout`.
+
+Related Run 2 fixes: PERF-07 (check-in takes the ticket number as its last statement, so the per-shop counter row is
+locked only for that statement and the COMMIT), PERF-08 (a transaction that expires mid-flight or hits a statement /
+lock timeout answers 503 like pool exhaustion) and PERF-09 (`report.export_started` is committed before a CSV export
+streams). Not changed: PERF-10 (imports run in the API process and hold the counter for a whole 500-row ticket chunk)
+and PERF-11 (about 28 round trips per request; with `pgbouncer=true` Prisma re-reads `pg_type` inside transactions).
 
 ## Plans
 

@@ -44,9 +44,10 @@ import { lineViewer } from '../quotes/quote-read';
 import { applyTicketStock } from '../inventory/ticket-stock';
 import { type AddResult, addLines, applyLineStock, finishLineWrite, forbiddenFields, lineContext, prefixIssues } from '../quotes/lines';
 import {
+  assignTicketNumber,
+  createWithProvisionalNumber,
   decryptField,
   FieldDecryptError,
-  nextTicketNumber,
   passcodeAad,
   passcodeFromRow,
   type ScopedTx,
@@ -64,7 +65,7 @@ import { insertDevice, setDevicePasscode } from '../devices/devices.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockCustomers, lockDevices, lockStatuses, lockTickets } from '../repair/locks';
 import { deletePasscodeOfReleasedDevice, deletePasscodeOnClose, lockDevice } from '../repair/passcode';
-import { loadShopInfo, refreshCustomerCounters, type ShopInfo, ticketDetail, userRefs } from '../repair/read';
+import { loadShopInfo, refreshCustomerCounters, type ShopInfo, ticketDetail, userRefs, withAssignedNumber } from '../repair/read';
 import { toNoteDto } from './ticket-query.service';
 import { requireSalesKey, runIdempotent } from '../registers/idempotency';
 import { cancelDepositSession, cancelMoneyGuard, collectMoneyGuard, collectUnpaidSession } from '../sales/ticket-money';
@@ -191,8 +192,10 @@ export class TicketsService {
   // ---------- Check-in ----------
 
   /**
-   * POST /api/tickets: one transaction (new customer → new device → passcode → number → ticket → events → customer
-   * counters). With an Idempotency-Key, a repeat within the window returns the first ticket (`created: false`).
+   * POST /api/tickets: one transaction (new customer → new device → passcode → ticket → events → lines and stock →
+   * customer counters → response → number). PERF-07: the ticket is inserted with a provisional number and the real
+   * one is taken by the LAST statement (`assignTicketNumber`), so the shop's number lock is held only for that statement
+   * and the commit. With an Idempotency-Key, a repeat within the window returns the first ticket (`created: false`).
    */
   async create(actor: Actor, body: unknown, idempotencyKey: string | undefined, now = new Date()): Promise<{ ticket: TicketDetail; created: boolean }> {
     if (idempotencyKey !== undefined && !UUID.test(idempotencyKey)) {
@@ -306,11 +309,11 @@ export class TicketsService {
       // Read under the status lock: the category is the committed one.
       const initial = await tx.ticketStatus.findFirst({ where: { id: initialRef.id } });
       if (!initial) throw new Error('Shop has no INITIAL status');
-      const number = await nextTicketNumber(tx, actor.shopId);
-      const ticket = await tx.ticket.create({
+      // PERF-07: provisional number; the real one is assigned last (below). Nothing here may use `ticket.number`.
+      const ticket = await createWithProvisionalNumber((provisional) => tx.ticket.create({
         data: {
           shopId: actor.shopId,
-          number,
+          number: provisional,
           statusId: initial.id,
           statusCategory: initial.category,
           statusChangedAt: now,
@@ -329,7 +332,7 @@ export class TicketsService {
           createdByUserId: actor.userId,
           createdAt: now,
         },
-      });
+      }));
       await this.writeIssues(tx, actor.shopId, ticket.id, input.issues);
       await this.writeChecklist(tx, actor.shopId, ticket.id, deviceType, completeChecklist(deviceType, input.checklist));
       if (input.accessories.length) {
@@ -351,7 +354,7 @@ export class TicketsService {
             throw prefixIssues(err, ['items', i]);
           }
         }
-        // Sprint 4 (C3): tracked parts leave stock at check-in, in one pass after the device and number locks.
+        // Sprint 4 (C3): tracked parts leave stock at check-in, in one pass after the device lock (the number comes last).
         await applyLineStock(tx, ctx, added);
       }
       await finishLineWrite(tx, ticket, false);
@@ -372,7 +375,11 @@ export class TicketsService {
       if (idempotencyKey) {
         await tx.ticketIdempotencyKey.updateMany({ where: { userId: actor.userId, key: idempotencyKey }, data: { ticketId: ticket.id } });
       }
-      return { ticket: await ticketDetail(tx, ticket.id, shop, now, lineViewer(actor)), created: true };
+      const detail = await ticketDetail(tx, ticket.id, shop, now, lineViewer(actor));
+      // PERF-07: LAST statement of the check-in (lock level 6, after products / stock levels): the number lock is held
+      // only for this statement and the commit. A failure above rolled nothing of the counter.
+      const number = await assignTicketNumber(tx, actor.shopId, ticket.id);
+      return { ticket: withAssignedNumber(detail, number, shop.prefix), created: true };
     });
   }
 

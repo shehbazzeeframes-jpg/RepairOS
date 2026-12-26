@@ -351,6 +351,23 @@ export const REOPEN_WINDOW_MS = REOPEN_WINDOW_DAYS * 86_400_000;
 
 /** Full ticket detail (also the response of every ticket mutation). Missing → 404. */
 /** `viewer`: Sprint 4 line cost fields (`unitCostMinor`, `quote.margin`) only for `inventory.view_cost`. */
+/**
+ * PERF-07: check-in reads its response BEFORE it takes the ticket number (the number is the last statement), so the
+ * detail carries the provisional number in the two places a brand-new ticket's own number appears: the ticket itself
+ * and its device's open ticket (the newest open ticket of the device is this one). Nothing else can reference a ticket
+ * created in the same transaction.
+ */
+export function withAssignedNumber(detail: TicketDetail, number: number, prefix: string): TicketDetail {
+  const link = ticketLink(prefix, { id: detail.id, number });
+  const openTicket = detail.device.openTicket;
+  return {
+    ...detail,
+    number,
+    numberLabel: link.numberLabel,
+    device: { ...detail.device, openTicket: openTicket && openTicket.id === detail.id ? link : openTicket },
+  };
+}
+
 export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now = new Date(), viewer?: LineViewer): Promise<TicketDetail> {
   const t = await tx.ticket.findFirst({ where: { id } });
   if (!t) throw notFound();

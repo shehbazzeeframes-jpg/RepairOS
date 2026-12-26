@@ -1,4 +1,6 @@
+import { randomInt } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { TxRetryError } from './retry';
 
 /**
  * The raw-SQL part of a transaction client: `tenantDb(...).tx(fn)`'s `tx`, or a base `Prisma.TransactionClient`
@@ -17,7 +19,8 @@ export class TicketSettingsMissingError extends Error {
 /**
  * Gapless ticket numbers (A4, TK4). Takes the shop's next number and increments the counter with a single
  * `UPDATE ... RETURNING` on shop_ticket_settings. Call it INSIDE the transaction that creates the ticket:
- *  - the row lock serialises concurrent check-ins for the shop until their transactions end (short: one insert);
+ *  - the row lock serialises concurrent check-ins for the shop until their transactions end (check-in itself uses
+ *    `assignTicketNumber` below, as its LAST statement, so the lock is held only for that statement and the COMMIT);
  *  - if the transaction rolls back (validation, FK, anything), the increment rolls back too, so there are no gaps;
  *  - unique (shopId, number) on tickets is the backstop against duplicates (e.g. a settings edit racing).
  *
@@ -34,6 +37,64 @@ export async function nextTicketNumber(tx: RawSqlTx, shopId: string): Promise<nu
     RETURNING "nextNumber" - 1 AS "number"`;
   const n = rows[0]?.number;
   if (n === undefined) throw new TicketSettingsMissingError(`No ticket settings for shop ${shopId} (run ensureTicketDefaults)`);
+  return Number(n);
+}
+
+/**
+ * PERF-07: check-in takes its number LAST. The ticket is inserted with `provisionalTicketNumber()` (a random negative
+ * number, unique among in-flight check-ins; the CHECK allows it, the deferred trigger `tickets_number_assigned`
+ * refuses to COMMIT it), every other write and read of the check-in runs, and the LAST statement is
+ * `assignTicketNumber`: the counter UPDATE and the ticket UPDATE in one statement. The `shop_ticket_settings` row lock
+ * is then held only for that statement and the COMMIT, and a failed check-in still rolls the counter back (gapless).
+ * Nothing in the transaction may use `ticket.number` before it is assigned. Lock order: the counter is the last lock
+ * of check-in (after products / stock levels), and no path takes another lock after it.
+ *
+ *   const ticket = await createWithProvisionalNumber((number) => tx.ticket.create({ data: { number, ... } }));
+ *   ...lines, stock, photos, counters, response...
+ *   const number = await assignTicketNumber(tx, shopId, ticket.id);
+ */
+export function provisionalTicketNumber(): number {
+  return -randomInt(1, 2 ** 31 - 1);
+}
+
+/** True for the unique-number violation a colliding provisional number would cause (the caller retries). */
+export function isTicketNumberConflict(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const e = err as Error & { code?: unknown; meta?: { target?: unknown } };
+  if (e.code !== 'P2002') return false;
+  const target = e.meta?.target;
+  const t = Array.isArray(target) ? target.join(',') : String(target ?? '');
+  return /number/.test(t);
+}
+
+/** `tx.ticket.create(...)` with a provisional number; a (practically impossible) collision reruns the transaction. */
+export async function createWithProvisionalNumber<T>(create: (number: number) => Promise<T>): Promise<T> {
+  try {
+    return await create(provisionalTicketNumber());
+  } catch (err) {
+    if (isTicketNumberConflict(err)) throw new TxRetryError('provisional ticket number collided');
+    throw err;
+  }
+}
+
+/** Takes the shop's next number and writes it to the (provisionally numbered) ticket: ONE statement, last in the tx. */
+export async function assignTicketNumber(tx: RawSqlTx, shopId: string, ticketId: string): Promise<number> {
+  const rows = await tx.$queryRaw<{ number: number }[]>`
+    WITH n AS (
+      UPDATE "shop_ticket_settings"
+         SET "nextNumber" = "nextNumber" + 1, "updatedAt" = CURRENT_TIMESTAMP
+       WHERE "shopId" = ${shopId}
+      RETURNING "nextNumber" - 1 AS "number"
+    )
+    UPDATE "tickets" t SET "number" = n."number"
+      FROM n
+     WHERE t."shopId" = ${shopId} AND t."id" = ${ticketId} AND t."number" < 0
+    RETURNING t."number"`;
+  const n = rows[0]?.number;
+  if (n === undefined) {
+    // No settings row, or no provisional ticket: either way the transaction must not commit (the counter rolls back).
+    throw new TicketSettingsMissingError(`Could not number ticket ${ticketId} of shop ${shopId} (no ticket settings, or the ticket is already numbered)`);
+  }
   return Number(n);
 }
 

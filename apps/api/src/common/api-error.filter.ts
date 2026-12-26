@@ -25,20 +25,47 @@ export function isPrivilegeViolation(e: unknown): boolean {
 }
 
 const TX_START_TIMEOUT = /Unable to start a transaction in the given time/i;
+/** PERF-08: Prisma's interactive transaction ran past its timeout (or was closed under it) while still running. */
+const TX_CLOSED = /Transaction API error|Transaction already closed|expired transaction|Transaction not found/i;
+const TIMEOUT_SQLSTATES = ['57014', '55P03'] as const;
+const TIMEOUT_TEXT: Record<(typeof TIMEOUT_SQLSTATES)[number], RegExp> = {
+  '57014': /canceling statement due to statement timeout/i,
+  '55P03': /canceling statement due to lock timeout|could not obtain lock/i,
+};
+
+/** Why a database error counts as overload (the ALERT line's `kind`), or null. */
+export type DbOverloadKind = 'pool-timeout' | 'tx-start-timeout' | 'tx-expired' | 'statement-timeout' | 'lock-timeout';
 
 /**
- * PERF-02: the request could not get a database connection or start its transaction in time (overload, not a bug):
- * P2024 "Timed out fetching a new connection from the connection pool", and P2028 "Unable to start a transaction in
- * the given time" (interactive `tx()` and the batch transaction of a scoped call). The transaction that hit the
- * timeout did not run, but an earlier one in the same request may have committed (review N4), so the message says the
- * request "may not have finished" rather than "nothing was done". Other P2028 errors (a transaction that expired while
- * running) stay 500.
+ * PERF-02 / PERF-08: the database could not do the work in time. Overload, not a bug, so the API answers 503
+ * SERVICE_UNAVAILABLE with Retry-After:
+ *  - P2024 "Timed out fetching a new connection from the connection pool" (pool-timeout);
+ *  - P2028 "Unable to start a transaction in the given time" (tx-start-timeout);
+ *  - any other P2028 / "Transaction API error" / "Transaction already closed" (tx-expired): the interactive
+ *    transaction ran past its timeout mid-flight and Prisma rolled it back, so nothing of that transaction committed
+ *    (its Idempotency-Key claim included: a retry with the same key runs the write once);
+ *  - Postgres 57014 statement timeout and 55P03 lock timeout, however Prisma wraps them (meta.code for raw queries,
+ *    the code or Postgres text in the message for model queries). The statement failed, so its transaction aborts.
+ * An earlier transaction of the same request may have committed (review N4), so the message says the request "may not
+ * have finished" rather than "nothing was done".
  */
-export function isDbOverloaded(e: unknown): boolean {
-  if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return false;
+export function dbOverloadKind(e: unknown): DbOverloadKind | null {
+  if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return null;
   const code = (e as { code?: unknown }).code;
-  if (code === 'P2024') return true;
-  return TX_START_TIMEOUT.test(e.message);
+  if (code === 'P2024') return 'pool-timeout';
+  if (TX_START_TIMEOUT.test(e.message)) return 'tx-start-timeout';
+  if (code === 'P2028' || TX_CLOSED.test(e.message)) return 'tx-expired';
+  const metaCode = (e as { meta?: { code?: unknown } }).meta?.code;
+  for (const state of TIMEOUT_SQLSTATES) {
+    if (metaCode === state || new RegExp(`code: "${state}"|\\b${state}\\b`).test(e.message) || TIMEOUT_TEXT[state].test(e.message)) {
+      return state === '57014' ? 'statement-timeout' : 'lock-timeout';
+    }
+  }
+  return null;
+}
+
+export function isDbOverloaded(e: unknown): boolean {
+  return dbOverloadKind(e) !== null;
 }
 
 /** Fixed, parser-independent messages: never echo body-parser internals. */
@@ -128,7 +155,7 @@ export class ApiErrorFilter implements ExceptionFilter {
       // Alert on this line (pool too small or saturated); not an error stack per request under load.
       const req = host.switchToHttp().getRequest<{ method?: string; route?: { path?: string } }>();
       this.logger.warn(
-        `ALERT db-overloaded code=${String((exception as { code?: unknown }).code ?? '-')} ${req.method ?? ''} ${req.route?.path ?? ''}: ${exception instanceof Error ? exception.message.split('\n').pop() : ''}`,
+        `ALERT db-overloaded kind=${dbOverloadKind(exception)} code=${String((exception as { code?: unknown }).code ?? '-')} ${req.method ?? ''} ${req.route?.path ?? ''}: ${exception instanceof Error ? exception.message.split('\n').pop() : ''}`,
       );
     } else if (retryableSqlState(exception) !== null) {
       this.logger.warn(`Transaction gave up after retries: ${exception instanceof Error ? exception.message.split('\n').pop() : ''}`);

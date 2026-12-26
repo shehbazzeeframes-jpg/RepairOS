@@ -304,7 +304,7 @@ locked in **one statement, sorted by id** (`ORDER BY "id" COLLATE "C"`).
 | 3 | `customers` | `FOR UPDATE` | ticket writes (the ticket's customer, plus the new one on a customer change), erase, customer edit/archive/consents, device create/edit |
 | 4 | `tickets` | `FOR NO KEY UPDATE` for writes, `FOR SHARE` for reads that must not race a write | ticket writes; erase (its tickets and every ticket whose text it redacts); status re-categorisation (every ticket in the status); passcode reveal and the warranty original/root (`FOR SHARE`) |
 | 5 | `devices` | `FOR UPDATE` | check-in on an existing device, ticket device change (old + new), passcode delete on close, device edit/archive, erase (the customer's devices), reveal (view counter) |
-| 6 | `shop_ticket_settings` row | `UPDATE` / `FOR UPDATE` | ticket number (`nextTicketNumber`, last in check-in), Settings → Tickets |
+| 6 | `shop_ticket_settings` row | `UPDATE` / `FOR UPDATE` | ticket number (check-in: `assignTicketNumber`, the LAST statement of the transaction, after products / stock levels; imports: `nextNumber + n`, last of a chunk), Settings → Tickets |
 | 7 | `public_ticket_links` (Sprint 3 B) | `FOR UPDATE` sorted by id (erase); insert through the partial unique index (`ON CONFLICT DO NOTHING`) | Copy link / first message (`ensureStatusLink`), Reset link, erase |
 | 8 | `messages` (Sprint 3 B) | `FOR UPDATE` (one row, or sorted by id on erase) | scheduler advance, send claim/result, status webhooks, retry/mark-sent/dismiss/link, erase |
 | 9 | `ticket_notification_states` (Sprint 3 B) | `INSERT … ON CONFLICT DO UPDATE` | mute, "New reply", "Message failed" flags |
@@ -322,7 +322,7 @@ Per path (all through `tenantDb(...).tx`):
 
 | Path | Locks |
 |---|---|
-| Check-in | key → INITIAL status → customer → warranty original + root (`FOR SHARE`) → device → number |
+| Check-in | key → INITIAL status → customer → warranty original + root (`FOR SHARE`) → device → (lines) products / stock levels → number (last statement, PERF-07) |
 | Ticket edit (incl. customer/device change) | both customers → ticket → old + new device |
 | Status change / collect / cancel | target + current status (`FOR SHARE`) → customer → ticket → device (passcode on close) |
 | Reopen | target status → customer → ticket (a reopen racing an erase waits for it, then reopens: allowed for an erased customer) |
@@ -332,6 +332,17 @@ Per path (all through `tenantDb(...).tx`):
 | `app_erase_customer` | customer → tickets it may rewrite (sorted) → the customer's devices (sorted) |
 | Status update | shop (`NO KEY UPDATE`) → status (`FOR UPDATE`) → its tickets (sorted, category change only) → FK cascade |
 | `app_sweep_unused_passcodes` | devices only, `SKIP LOCKED` (never waits); its timeline insert takes `KEY SHARE` on a ticket, which no ticket lock above blocks |
+
+**Ticket number last (PERF-07, migration `20270106090000_perf07_ticket_number_last`).** Check-in inserts the ticket
+with a provisional negative number (`provisionalTicketNumber`, random, unique among in-flight check-ins; a collision
+reruns the transaction), writes everything else, reads its response, and only then takes the real number with
+`assignTicketNumber`: ONE statement that increments `shop_ticket_settings.nextNumber` and writes it to the ticket. The
+counter row is therefore locked only for that statement and the COMMIT (it used to be held while the issues,
+checklist, lines, stock, photos and the response were written and read). A failure anywhere before rolls nothing of
+the counter, so numbers stay gapless. `tickets_number_check` allows negative numbers only so the provisional insert
+works; the deferred constraint trigger `tickets_number_assigned` refuses to COMMIT any ticket whose number is still
+below 1. Nothing in the transaction may use the ticket's number before it is assigned (the response is patched with
+`withAssignedNumber`). The counter is a leaf lock: no path takes another lock after it.
 
 How a path knows what to lock: it reads the ticket without a lock, takes the locks top-down, then reads it again; if
 the customer or the statuses it needs changed in between, it throws `TxRetryError` and the transaction is rerun.
@@ -415,7 +426,7 @@ part or PO line takes through its FK. Sorted ids in one statement make overlappi
 | Ticket part add / qty change / remove | ticket → ticket items → products → levels (helper) |
 | Ticket cancel with "return parts" | statuses → customer → ticket → device (passcode on close) → products → levels |
 | Ticket reopen (parts taken out again) | statuses → customer → ticket → products → levels |
-| Check-in with part lines | … → device → ticket number → ticket insert/lines → products → levels (one helper call for all lines) |
+| Check-in with part lines | … → device → ticket insert (provisional number)/lines → products → levels (one helper call for all lines) → ticket number (last statement, PERF-07) |
 | Adjust / manual receive | key → products → levels |
 | PO receipt | key → PO → PO lines → receipt insert → products → levels (helper) |
 | PO create | (supplier `FOR SHARE`) → settings (number, last) |

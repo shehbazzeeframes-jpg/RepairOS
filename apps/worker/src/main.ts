@@ -17,6 +17,7 @@ import {
 import {
   assertAppRole,
   createPrismaClient,
+  describePool,
   dueStorageCleanup,
   finishStorageCleanup,
   type PrismaClient,
@@ -70,6 +71,7 @@ async function main() {
   let prisma: PrismaClient | null = null;
   if (config.appDatabaseUrl) {
     prisma = createPrismaClient(config.appDatabaseUrl);
+    if (config.databasePool) logger.info(describePool(config.databasePool));
     await assertAppRole(prisma);
   } else {
     logger.warn('APP_DATABASE_URL is not set: invite email status will not be tracked (development/test only)');

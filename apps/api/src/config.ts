@@ -4,6 +4,8 @@ import {
   FieldKeyError,
   isFieldKeyUnset,
   parseFieldKeyring,
+  type PoolSettings,
+  poolSettingsFromEnv,
   resolveAppDatabaseUrl,
 } from '@repairos/db';
 import {
@@ -38,6 +40,12 @@ export interface AppConfig {
   appUrl: string;
   /** Runtime DB URL (role repairos_app, so RLS applies). */
   databaseUrl: string;
+  /**
+   * PERF-06: DATABASE_POOL_SIZE (1..100) and VERCEL=1. PrismaService adds `connection_limit` to databaseUrl unless the
+   * URL already has one: DATABASE_POOL_SIZE, else 10 (3 on Vercel Functions). Prisma's own default (num_cpus*2+1) is
+   * never used.
+   */
+  databasePool: PoolSettings;
   authSecret: string;
   /** Sign-in / sign-up / password-reset requests per IP per minute. */
   authRateLimitMax: number;
@@ -277,6 +285,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 4000),
     appUrl,
     databaseUrl,
+    databasePool: poolSettingsFromEnv(env),
     authSecret: secret,
     authRateLimitMax: Number(env.AUTH_RATE_LIMIT_MAX ?? 10),
     signInPerAccount: {

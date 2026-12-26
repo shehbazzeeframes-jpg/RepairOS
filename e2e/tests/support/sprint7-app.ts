@@ -3,7 +3,7 @@ import {
   ChangelogFile,
   DataImportPreviewResponse,
   DataImportPreviewRowsResponse,
-  ImportBatch,
+  ImportBatchDetail,
   MeResponse,
   SessionListResponse,
   TicketStatusListResponse,
@@ -40,7 +40,7 @@ export interface Sprint7World {
   runningImport: MeResponse['runningImport'];
   billing: BillingState;
   sessions: SessionListResponse['items'];
-  batches: ImportBatch[];
+  batches: ImportBatchDetail[];
   /** GETs of the running batch before it completes. */
   pollsToFinish: number;
   usageAnalytics: boolean;
@@ -51,13 +51,20 @@ export interface Sprint7World {
 /** The default statuses (Sprint 2): st_parts is 'Waiting for parts', st_in_repair 'In repair'. */
 export const STATUSES = TicketStatusListResponse.parse({ items: statusList() });
 
+const HELP_ARTICLES = [
+  { slug: 'import-customers-and-devices', title: 'Import customers and devices', summary: 'Bring your customer list across.', area: 'imports', routes: ['/customers/import', '/settings/imports'], status: 'published' },
+  { slug: 'two-step-verification-and-sessions', title: 'Two-step verification and sessions', summary: 'Protect your account with a code.', area: 'account', routes: ['/profile/security'], status: 'published' },
+  { slug: 'check-in-a-device', title: 'Check in a device', summary: 'Book a repair in under a minute.', area: 'tickets', routes: ['/tickets', '/tickets/new'], status: 'published' },
+  { slug: 'find-a-ticket', title: 'Find a ticket', summary: 'Search by name, phone or IMEI.', area: 'tickets', routes: ['/tickets'], status: 'published' },
+];
+
+/** `/help-data/index.json` (apps/web/src/app/help-data): article metadata plus the route-template → slugs map. */
 export const HELP_INDEX = {
-  articles: [
-    { slug: 'import-customers-and-devices', title: 'Import customers and devices', summary: 'Bring your customer list across.', area: 'imports', routes: ['/customers/import', '/settings/imports'] },
-    { slug: 'two-step-verification-and-sessions', title: 'Two-step verification and sessions', summary: 'Protect your account with a code.', area: 'account', routes: ['/profile/security'] },
-    { slug: 'check-in-a-device', title: 'Check in a device', summary: 'Book a repair in under a minute.', area: 'tickets', routes: ['/tickets', '/tickets/new'] },
-    { slug: 'find-a-ticket', title: 'Find a ticket', summary: 'Search by name, phone or IMEI.', area: 'tickets', routes: ['/tickets'] },
-  ],
+  articles: HELP_ARTICLES,
+  routes: HELP_ARTICLES.reduce<Record<string, string[]>>((m, a) => {
+    for (const r of a.routes) (m[r] ??= []).push(a.slug);
+    return m;
+  }, {}),
 };
 
 export function helpArticle(slug: string) {
@@ -78,7 +85,7 @@ export function helpArticle(slug: string) {
       '2. Upload your file.',
     ].join('\n'),
     video: { provider: 'none', title: `${entry.title} video` },
-    related: slug === 'import-customers-and-devices' ? [{ slug: 'two-step-verification-and-sessions', title: 'Two-step verification and sessions' }] : [],
+    related: slug === 'import-customers-and-devices' ? [{ slug: 'two-step-verification-and-sessions', title: 'Two-step verification and sessions', summary: 'Protect your account with a code.' }] : [],
   };
 }
 
@@ -111,93 +118,155 @@ export function sessionsFixture(): SessionListResponse['items'] {
   }).items;
 }
 
-export function batchFixture(o: Partial<ImportBatch> = {}): ImportBatch {
-  return ImportBatch.parse({
+export function batchFixture(o: Partial<ImportBatchDetail> = {}): ImportBatchDetail {
+  const createdAt = o.createdAt ?? iso(3_600_000);
+  const completedAt = o.completedAt === undefined ? iso(3_000_000) : o.completedAt;
+  const until = completedAt ? new Date(Date.parse(completedAt) + 7 * 86_400_000).toISOString() : null;
+  return ImportBatchDetail.parse({
     id: 'imp_1',
-    kind: 'CUSTOMERS',
+    kind: 'customers',
     status: 'COMPLETED_WITH_ERRORS',
     fileName: 'customers.csv',
     rowCount: 120,
     progressRows: 120,
     createdCount: 104,
-    devicesCount: 30,
     updatedCount: 0,
     skippedCount: 11,
     errorCount: 5,
+    warningCount: 3,
+    mergedCount: 0,
+    devicesCreatedCount: 30,
     customersCreatedCount: 0,
     existingMode: 'SKIP',
-    mapping: [
-      { header: 'Name', target: 'full_name' },
-      { header: 'Mobile', target: 'phone' },
-    ],
+    ticketNumbers: null,
+    createdBy: { userId: 'usr_1', name: 'Alex Morgan' },
     createdByName: 'Alex Morgan',
-    createdAt: iso(3_600_000),
-    startedAt: iso(3_600_000),
-    completedAt: iso(3_000_000),
+    createdAt,
+    startedAt: createdAt,
+    completedAt,
     undoneAt: null,
-    failedAtRow: null,
-    ticketNumberFrom: null,
-    ticketNumberTo: null,
-    undo: { allowed: true, until: new Date(Date.now() + 6 * 86_400_000).toISOString(), blockers: [] },
+    undoneBy: null,
+    undoUntil: until,
+    errorCsvUrl: null,
     version: 1,
+    mapping: [
+      { index: 0, header: 'Name', field: 'Full name' },
+      { index: 1, header: 'Mobile', field: 'Phone' },
+      { index: 4, header: 'Passcode', field: null },
+    ],
+    statusMapping: null,
+    canResume: false,
+    undo: { allowed: !!completedAt, until, blockers: [], deletes: { customers: 104, devices: 30, tickets: 0 } },
     ...o,
   });
 }
 
+const col = (index: number, header: string, samples: string[], field: string | null, neverImported = false) => ({
+  index,
+  header,
+  samples,
+  field,
+  suggestedField: field,
+  autoMatched: field !== null,
+  neverImported,
+});
+
 const COLUMNS = {
   customers: [
-    { index: 0, header: 'Name', samples: ['Jane Smith', 'Ali Khan', 'Mary Ann Jones'], suggestedField: 'full_name', autoMatched: true, neverImported: false },
-    { index: 1, header: 'Mobile', samples: ['07700 900123', '07700 900456'], suggestedField: 'phone', autoMatched: true, neverImported: false },
-    { index: 2, header: 'Email', samples: ['jane@example.com'], suggestedField: 'email', autoMatched: true, neverImported: false },
-    { index: 3, header: 'Device', samples: ['iPhone 13'], suggestedField: 'device_model', autoMatched: true, neverImported: false },
-    { index: 4, header: 'Passcode', samples: ['1234'], suggestedField: null, autoMatched: false, neverImported: true },
+    col(0, 'Name', ['Jane Smith', 'Ali Khan', 'Mary Ann Jones'], 'full_name'),
+    col(1, 'Mobile', ['07700 900123', '07700 900456'], 'phone'),
+    col(2, 'Email', ['jane@example.com'], 'email'),
+    col(3, 'Device', ['iPhone 13'], 'device_model'),
+    col(4, 'Passcode', ['1234'], null, true),
   ],
   tickets: [
-    { index: 0, header: 'Ticket #', samples: ['4512', '4513'], suggestedField: 'external_ref', autoMatched: true, neverImported: false },
-    { index: 1, header: 'Customer', samples: ['Jane Smith'], suggestedField: 'customer_name', autoMatched: true, neverImported: false },
-    { index: 2, header: 'Phone', samples: ['07700 900123'], suggestedField: 'customer_phone', autoMatched: true, neverImported: false },
-    { index: 3, header: 'Issue', samples: ['Cracked screen'], suggestedField: 'problem', autoMatched: true, neverImported: false },
-    { index: 4, header: 'Status', samples: ['Awaiting parts', 'Completed'], suggestedField: 'status', autoMatched: true, neverImported: false },
+    col(0, 'Ticket #', ['4512', '4513'], 'external_ref'),
+    col(1, 'Customer', ['Jane Smith'], 'customer_name'),
+    col(2, 'Phone', ['07700 900123'], 'customer_phone'),
+    col(3, 'Issue', ['Cracked screen'], 'problem'),
+    col(4, 'Status', ['Awaiting parts', 'Completed'], 'status'),
   ],
 };
 
-function previewResponse(kind: 'customers' | 'tickets', withMapping: boolean) {
+let previewSeq = 0;
+
+/** A dry run as the API answers it (auto-matched on upload; `mapping` / `statusMapping` echo a check). */
+function previewResponse(kind: 'customers' | 'tickets', input: { mapping?: { index: number; header: string; field: string }[]; statusMapping?: Record<string, string> } = {}) {
+  previewSeq += 1;
+  const columns = COLUMNS[kind].map((c) => {
+    const m = input.mapping?.find((x) => x.index === c.index);
+    return m ? { ...c, field: m.field === 'IGNORE' ? null : m.field } : c;
+  });
+  const mapping = columns.map((c) => ({ index: c.index, header: c.header, field: c.field ?? 'IGNORE' }));
+  const sm = input.statusMapping ?? {};
+  const statusValues =
+    kind === 'tickets'
+      ? [
+          { value: 'Awaiting parts', key: 'awaiting parts', rowCount: 14, suggestedStatusId: 'st_parts', mappedTo: sm['awaiting parts'] ?? 'st_parts', closedOnly: false },
+          { value: 'Completed', key: 'completed', rowCount: 4, suggestedStatusId: null, mappedTo: 'SKIP', closedOnly: true },
+          { value: 'In repair', key: 'in repair', rowCount: 2, suggestedStatusId: 'st_in_repair', mappedTo: sm['in repair'] ?? 'st_in_repair', closedOnly: false },
+        ]
+      : undefined;
+  const customers = kind === 'customers';
   return DataImportPreviewResponse.parse({
-    previewId: `prv_${kind}`,
+    previewId: `prv_${kind}_${previewSeq}`,
     kind,
-    fileName: `${kind}.csv`,
-    rowCount: kind === 'customers' ? 120 : 20,
     expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
-    columns: COLUMNS[kind],
-    statusValues:
-      kind === 'tickets'
-        ? [
-            { value: 'Awaiting parts', rowCount: 14, suggestedStatusId: 'st_parts', closedOnly: false },
-            { value: 'Completed', rowCount: 4, suggestedStatusId: null, closedOnly: true },
-            { value: 'In repair', rowCount: 2, suggestedStatusId: 'st_in_repair', closedOnly: false },
-          ]
-        : undefined,
-    counts: withMapping
-      ? kind === 'customers'
-        ? { create: 104, addDevice: 30, fill: 0, skip: 11, merge: 0, error: 5, warning: 3 }
-        : { create: 14, createWithCustomer: 2, skip: 4, error: 0, warning: 1 }
-      : null,
-    importableRows: withMapping ? (kind === 'customers' ? 115 : 16) : null,
-    ticketNumberPreview: kind === 'tickets' && withMapping ? { from: 'T-1043', to: 'T-1058' } : null,
+    fileName: `${kind}.csv`,
+    separator: ',',
     encodingConverted: false,
+    rowCount: customers ? 120 : 20,
+    columns,
+    mapping,
+    mappingProblems: [],
+    notices: customers
+      ? [
+          { code: 'PASSCODE_IGNORED', level: 'info', text: "“Passcode” looks like device passcodes. It's never imported." },
+          { code: 'PHONE_REGION', level: 'info', text: 'Phone numbers without a country code are read as UK numbers.' },
+        ]
+      : [
+          { code: 'DATE_ORDER', level: 'info', text: "Dates are read as DD/MM/YYYY, your shop's format. 2025-03-04 also works." },
+          { code: 'DEPOSIT_NOTE', level: 'info', text: 'Deposits paid before aren\'t recorded as payments. Record them at checkout as “Paid before RepairOS”.' },
+        ],
+    existingMode: 'SKIP',
+    statusValues,
+    dateOrder: 'DMY',
+    counts: customers
+      ? { create: 104, addDevice: 30, fill: 0, skip: 11, merge: 0, error: 5, warning: 3, createWithCustomer: 0, devices: 30, importable: 115 }
+      : { create: 14, addDevice: 0, fill: 0, skip: 4, merge: 0, error: 0, warning: 1, createWithCustomer: 2, devices: 0, importable: 16 },
+    ticketNumberPreview: customers ? null : { from: 1043, to: 1058, fromLabel: 'T-1043', toLabel: 'T-1058' },
+    canCommit: true,
   });
 }
 
+const display = (o: Partial<Record<'name' | 'phone' | 'email' | 'device' | 'externalRef' | 'statusName', string | null>>) => ({
+  name: null,
+  phone: null,
+  email: null,
+  device: null,
+  externalRef: null,
+  statusName: null,
+  ...o,
+});
+const row = (rowNumber: number, outcome: string, d: ReturnType<typeof display>, messages: { field: string | null; level: 'error' | 'warning'; code: string; text: string }[] = []) => ({
+  rowNumber,
+  outcome,
+  skipReason: null,
+  mergeWithRow: null,
+  existingCustomer: null,
+  existingTicket: null,
+  addsDevice: false,
+  display: d,
+  messages,
+});
+
 function previewRows(show: string, q: string) {
   const all = [
-    { rowNumber: 3, outcome: 'ERROR', display: { name: 'Bob', phone: null, email: null, device: null }, messages: [{ field: 'phone', level: 'error', code: 'PHONE_INVALID', text: "Phone: isn't a valid number for the UK" }] },
-    {
-      rowNumber: 7,
-      outcome: 'CREATE',
-      display: { name: 'Jane Smith', phone: '+44 7700 900123', email: 'jane@example.com', device: 'iPhone 13 · IMEI …4521' },
-      messages: [{ field: 'imei', level: 'warning', code: 'IMEI_SHORTENED', text: 'IMEI: Excel shortened this number. Format the column as text.' }],
-    },
-    { rowNumber: 8, outcome: 'CREATE', display: { name: 'Ali Khan', phone: '+44 7700 900456', email: null, device: null }, messages: [] },
+    row(3, 'ERROR', display({ name: 'Bob' }), [{ field: 'phone', level: 'error', code: 'PHONE_INVALID', text: "Phone: isn't a valid number for the UK" }]),
+    row(7, 'CREATE', display({ name: 'Jane Smith', phone: '+44 7700 900123', email: 'jane@example.com', device: 'iPhone 13 · IMEI …4521' }), [
+      { field: 'imei', level: 'warning', code: 'IMEI_EXCEL', text: 'IMEI: Excel shortened this number. Format the column as text.' },
+    ]),
+    row(8, 'CREATE', display({ name: 'Ali Khan', phone: '+44 7700 900456' })),
   ];
   const rows = all.filter((r) => {
     if (q && !`${r.rowNumber} ${r.display.name} ${r.display.phone ?? ''}`.toLowerCase().includes(q.toLowerCase())) return false;
@@ -223,6 +292,8 @@ export interface Sprint7Api {
 }
 
 export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promise<Sprint7Api> {
+  // Preview ids restart per test: the upload is prv_<kind>_1, the first check prv_<kind>_2.
+  previewSeq = 0;
   const base = opts.me ?? ME_WITH_SHOP;
   const world: Sprint7World = {
     emailVerified: true,
@@ -272,7 +343,7 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
       const path = new URL(route.request().url()).pathname;
       if (path === '/help-data/index.json') return json(route, HELP_INDEX);
       if (path === '/help-data/changelog.json') return json(route, { entries: CHANGELOG });
-      const m = /^\/help-data\/articles\/(.+)\.json$/.exec(path);
+      const m = /^\/help-data\/articles\/([^/]+)$/.exec(path);
       if (m) return json(route, helpArticle(decodeURIComponent(m[1]!)));
       return route.fulfill({ status: 404, body: 'not found' });
     });
@@ -364,38 +435,43 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
       r.fulfill({ status: 200, body: 'first_name,last_name,phone\r\nJane,Smith,07700 900123\r\n', headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="repairos-customers-template.csv"' } }),
     'POST /api/imports/:kind/preview': (r) => {
       const kind = new URL(r.request().url()).pathname.split('/')[3] as 'customers' | 'tickets';
-      if (world.runningImport) return json(r, { ...apiError(409, 'CONFLICT', 'An import is running'), code: 'IMPORT_IN_PROGRESS', details: { batchId: world.runningImport.batchId } }, 409);
-      const withMapping = (r.request().postData() ?? '').includes('name="mapping"');
-      return json(r, previewResponse(kind, withMapping));
+      if (kind === 'tickets' && !world.flags['import.openTickets']) return json(r, apiError(404, 'NOT_FOUND', 'Not found'), 404);
+      return json(r, previewResponse(kind));
+    },
+    'POST /api/imports/previews/:id/check': (r) => {
+      const previewId = new URL(r.request().url()).pathname.split('/')[4]!;
+      const body = r.request().postDataJSON() as { mapping?: { index: number; header: string; field: string }[]; statusMapping?: Record<string, string> };
+      return json(r, previewResponse(previewId.includes('tickets') ? 'tickets' : 'customers', body));
     },
     'GET /api/imports/previews/:id/rows': (r) => {
       const s = new URL(r.request().url()).searchParams;
-      return json(r, previewRows(s.get('show') ?? 'all', s.get('q') ?? ''));
+      return json(r, previewRows(s.get('show') ?? 'problems', s.get('q') ?? ''));
     },
     'GET /api/imports/previews/:id/result.csv': (r) =>
-      r.fulfill({ status: 200, body: 'row,outcome\r\n3,ERROR\r\n', headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="repairos-customers-dry-run.csv"' } }),
+      r.fulfill({ status: 200, body: 'row,outcome,messages\r\n3,ERROR,Phone invalid\r\n', headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="repairos-customers-dry-run-2026-12-26.csv"' } }),
     'POST /api/imports/previews/:id/commit': (r) => {
+      if (world.runningImport) return json(r, { ...apiError(409, 'CONFLICT', 'An import is running'), code: 'IMPORT_IN_PROGRESS', details: { batchId: world.runningImport.batchId } }, 409);
       const previewId = new URL(r.request().url()).pathname.split('/')[4]!;
-      const isTickets = previewId.endsWith('tickets');
+      const isTickets = previewId.includes('tickets');
       const id = `imp_${world.batches.length + 1}`;
       world.batches.unshift(
         batchFixture({
           id,
-          kind: isTickets ? 'TICKETS' : 'CUSTOMERS',
+          kind: isTickets ? 'tickets' : 'customers',
           fileName: isTickets ? 'tickets.csv' : 'customers.csv',
           status: 'RUNNING',
           rowCount: isTickets ? 20 : 120,
           progressRows: isTickets ? 8 : 60,
           createdCount: isTickets ? 16 : 104,
+          devicesCreatedCount: isTickets ? 0 : 30,
           customersCreatedCount: isTickets ? 2 : 0,
           errorCount: isTickets ? 0 : 5,
-          ticketNumberFrom: isTickets ? 'T-1043' : null,
-          ticketNumberTo: isTickets ? 'T-1058' : null,
+          ticketNumbers: isTickets ? { from: 1043, to: 1058, fromLabel: 'T-1043', toLabel: 'T-1058' } : null,
           completedAt: null,
           createdAt: new Date().toISOString(),
         }),
       );
-      return json(r, { batchId: id }, 202);
+      return json(r, { batchId: id, status: 'QUEUED' }, 202);
     },
     'GET /api/imports': (r) => json(r, { items: world.batches, nextCursor: null }),
     'GET /api/imports/:id': (r) => {
@@ -406,30 +482,47 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
       polls.set(id, n);
       if ((b.status === 'RUNNING' || b.status === 'QUEUED') && n > world.pollsToFinish) {
         const done: ImportBatchStatus = b.errorCount ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED';
-        Object.assign(b, { status: done, progressRows: b.rowCount, completedAt: new Date().toISOString() });
+        const completedAt = new Date().toISOString();
+        const until = new Date(Date.now() + 7 * 86_400_000).toISOString();
+        Object.assign(b, {
+          status: done,
+          progressRows: b.rowCount,
+          completedAt,
+          undoUntil: until,
+          errorCsvUrl: b.errorCount ? `/api/imports/${id}/errors.csv` : null,
+          undo: { allowed: true, until, blockers: [], deletes: { customers: b.kind === 'tickets' ? b.customersCreatedCount : b.createdCount, devices: b.devicesCreatedCount, tickets: b.kind === 'tickets' ? b.createdCount : 0 } },
+        });
         if (world.runningImport?.batchId === id) world.runningImport = null;
       } else if (b.status === 'UNDOING' && n > world.pollsToFinish) {
-        Object.assign(b, { status: b.errorCount ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED', undoneAt: new Date().toISOString(), undo: { allowed: false, until: null, blockers: [] }, version: b.version + 1 });
+        Object.assign(b, {
+          status: 'UNDONE',
+          undoneAt: new Date().toISOString(),
+          undoneBy: { userId: 'usr_1', name: 'Alex Morgan' },
+          undoUntil: null,
+          undo: { allowed: false, until: null, blockers: [], deletes: b.undo.deletes },
+          version: b.version + 1,
+        });
       }
-      return json(r, ImportBatch.parse(b));
+      return json(r, ImportBatchDetail.parse(b));
     },
     'GET /api/imports/:id/errors.csv': (r) =>
-      r.fulfill({ status: 200, body: 'row,error\r\n3,Phone invalid\r\n', headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="repairos-import-errors.csv"' } }),
+      r.fulfill({ status: 200, body: 'row,outcome,field,problem\r\n3,ERROR,phone,Phone invalid\r\n', headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="repairos-customers-import-errors-2026-12-26.csv"' } }),
     'POST /api/imports/:id/resume': (r) => {
       const id = new URL(r.request().url()).pathname.split('/')[3]!;
       const b = batchById(id);
-      if (b) Object.assign(b, { status: 'RUNNING' });
+      if (!b) return json(r, apiError(404, 'NOT_FOUND', 'x'), 404);
+      Object.assign(b, { status: 'QUEUED', canResume: false });
       polls.set(id, 0);
-      return json(r, {}, 202);
+      return json(r, ImportBatchDetail.parse(b), 202);
     },
     'POST /api/imports/:id/undo': (r) => {
       const id = new URL(r.request().url()).pathname.split('/')[3]!;
       const b = batchById(id);
       if (!b) return json(r, apiError(404, 'NOT_FOUND', 'x'), 404);
-      if (!b.undo.allowed) return json(r, { ...apiError(409, 'CONFLICT', 'Blocked'), code: 'IMPORT_UNDO_BLOCKED', details: { undo: b.undo } }, 409);
+      if (!b.undo.allowed) return json(r, { ...apiError(409, 'CONFLICT', 'Blocked'), code: 'IMPORT_UNDO_BLOCKED', details: { blockers: b.undo.blockers } }, 409);
       Object.assign(b, { status: 'UNDOING' });
       polls.set(id, 0);
-      return json(r, {}, 202);
+      return json(r, ImportBatchDetail.parse(b), 202);
     },
     ...opts.handlers,
   };

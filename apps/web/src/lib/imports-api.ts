@@ -3,21 +3,23 @@
 /* Sprint 7 customer / open-ticket imports (spec sprint7 §8): API calls, query keys and display helpers. */
 
 import {
+  ACTIVE_IMPORT_STATUSES,
   DataImportCommitResponse,
   DataImportPreviewResponse,
   DataImportPreviewRowsResponse,
-  IMPORT_ACTIVE_STATUSES,
   IMPORT_PATHS,
-  ImportBatch,
-  ImportBatchList,
+  ImportBatchDetail,
+  ImportBatchListResponse,
   type ImportBatchStatus,
   type ImportExistingMode,
-  type ImportKind,
-  type ImportRowsFilter,
+  type ImportKindParam,
+  type ImportMapping,
+  type ImportPreviewShow,
+  type ImportRecheckInput,
+  type ImportStatusMapping,
 } from '@repairos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { z } from 'zod';
 import { ApiRequestError, apiFetch, responseError, shopHeaderFor } from './api';
 import { SHOP_SCOPE } from './queries';
 import { apiPath } from './sprint3-queries';
@@ -26,19 +28,19 @@ export const importsKeys = {
   all: (shopId: string) => [SHOP_SCOPE, shopId, 'imports'] as const,
   list: (shopId: string, cursor: string | null) => [SHOP_SCOPE, shopId, 'imports', 'list', cursor] as const,
   batch: (shopId: string, id: string) => [SHOP_SCOPE, shopId, 'imports', 'batch', id] as const,
-  rows: (shopId: string, previewId: string, show: ImportRowsFilter, q: string, cursor: string | null) =>
+  rows: (shopId: string, previewId: string, show: ImportPreviewShow, q: string, cursor: string | null) =>
     [SHOP_SCOPE, shopId, 'imports', 'preview', previewId, show, q, cursor] as const,
 };
 
 export interface PreviewRequest {
-  kind: ImportKind;
+  kind: ImportKindParam;
   file: File;
-  mapping?: { index: number; target: string }[];
+  mapping?: ImportMapping;
   existingMode?: ImportExistingMode;
-  statusMapping?: Record<string, string>;
+  statusMapping?: ImportStatusMapping;
 }
 
-/** POST /api/imports/:kind/preview (multipart). The File stays in the browser for "Check again" (§0.2). */
+/** POST /api/imports/:kind/preview (multipart): the first dry run of a file (auto-matching when `mapping` is absent). */
 export async function postImportPreview(req: PreviewRequest): Promise<DataImportPreviewResponse> {
   const form = new FormData();
   form.append('file', req.file, req.file.name);
@@ -58,7 +60,20 @@ export async function postImportPreview(req: PreviewRequest): Promise<DataImport
   return parsed.data;
 }
 
-export function fetchPreviewRows(previewId: string, show: ImportRowsFilter, q: string, cursor: string | null) {
+/** POST /api/imports/previews/:previewId/check: the same file again with new matching (a new previewId, no re-upload). */
+export function recheckImport(previewId: string, input: ImportRecheckInput) {
+  return apiFetch(apiPath(IMPORT_PATHS.recheck, { previewId }), DataImportPreviewResponse, { method: 'POST', json: input });
+}
+
+export function previewResultCsvPath(previewId: string) {
+  return apiPath(IMPORT_PATHS.previewResultCsv, { previewId });
+}
+
+export function errorsCsvPath(batchId: string) {
+  return apiPath(IMPORT_PATHS.errorsCsv, { batchId });
+}
+
+export function fetchPreviewRows(previewId: string, show: ImportPreviewShow, q: string, cursor: string | null) {
   return apiFetch(apiPath(IMPORT_PATHS.previewRows, { previewId }, { show, q, cursor }), DataImportPreviewRowsResponse);
 }
 
@@ -66,15 +81,15 @@ export function commitImport(previewId: string, idempotencyKey: string) {
   return apiFetch(apiPath(IMPORT_PATHS.commit, { previewId }), DataImportCommitResponse, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } });
 }
 
-export const fetchBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.batch, { batchId: id }), ImportBatch);
-export const resumeBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.resume, { batchId: id }), z.unknown(), { method: 'POST' });
-export const undoBatch = (id: string, version: number) => apiFetch(apiPath(IMPORT_PATHS.undo, { batchId: id }), z.unknown(), { method: 'POST', json: { version } });
+export const fetchBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.detail, { batchId: id }), ImportBatchDetail);
+export const resumeBatch = (id: string) => apiFetch(apiPath(IMPORT_PATHS.resume, { batchId: id }), ImportBatchDetail, { method: 'POST' });
+export const undoBatch = (id: string, version: number) => apiFetch(apiPath(IMPORT_PATHS.undo, { batchId: id }), ImportBatchDetail, { method: 'POST', json: { version } });
 
 export function useImportBatches(shopId: string, cursor: string | null) {
-  return useQuery({ queryKey: importsKeys.list(shopId, cursor), queryFn: () => apiFetch(apiPath(IMPORT_PATHS.list, {}, { cursor }), ImportBatchList) });
+  return useQuery({ queryKey: importsKeys.list(shopId, cursor), queryFn: () => apiFetch(apiPath(IMPORT_PATHS.list, {}, { cursor }), ImportBatchListResponse) });
 }
 
-export const isActiveStatus = (s: ImportBatchStatus) => IMPORT_ACTIVE_STATUSES.includes(s);
+export const isActiveStatus = (s: ImportBatchStatus) => ACTIVE_IMPORT_STATUSES.includes(s);
 
 /** Polls 2 s while QUEUED | RUNNING | UNDOING (10 s after 5 minutes), stops otherwise (§0.2, §8.7). */
 export function useImportBatch(shopId: string, id: string | null) {
@@ -87,7 +102,7 @@ export function useImportBatch(shopId: string, id: string | null) {
   });
 }
 
-export function templatePath(kind: ImportKind) {
+export function templatePath(kind: ImportKindParam) {
   return apiPath(IMPORT_PATHS.template, { kind });
 }
 

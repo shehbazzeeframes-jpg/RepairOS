@@ -163,15 +163,21 @@ describe('imports wizard rules', () => {
     expect(d.get(2)).toBe('Mobile');
     expect(d.has(1)).toBe(false);
   });
-  it('needs a name or phone (customers) and ref + problem (tickets)', () => {
-    expect(mappingProblem('customers', { 0: 'email' })).toMatch(/name or a phone/);
-    expect(mappingProblem('customers', { 0: 'phone' })).toBeNull();
-    expect(mappingProblem('tickets', { 0: 'external_ref' })).toMatch(/old ticket number/);
-    expect(mappingProblem('tickets', { 0: 'external_ref', 1: 'problem' })).toBeNull();
+  it('uses the shared mapping rules (customers need a name or phone)', () => {
+    const one = [{ index: 0, header: 'A' }];
+    expect(mappingProblem('customers', one, { 0: 'email' })).toBeTruthy();
+    expect(mappingProblem('customers', one, { 0: 'phone' })).toBeNull();
+    // A duplicate is shown on the column, not as the page rule.
+    expect(mappingProblem('customers', cols, { 0: 'full_name', 1: 'phone', 2: 'phone' })).toBeNull();
   });
   it('turns upload errors into field or banner copy', () => {
-    const tooBig = new ApiRequestError({ statusCode: 400, code: 'IMPORT_TOO_LARGE' as never, message: 'x', details: { rows: 34000, max: 20000 } });
+    const tooBig = new ApiRequestError({ statusCode: 413, code: 'IMPORT_TOO_LARGE' as never, message: 'x', details: { rowCount: 34000, maxRows: 20000 } });
     expect(uploadProblem(tooBig, 'customers', 'en-GB').banner?.title).toBe('This file has 34,000 rows');
+    expect(uploadProblem(tooBig, 'customers', 'en-GB').banner?.description).toMatch(/20,000/);
+    const bytes = new ApiRequestError({ statusCode: 413, code: 'FILE_TOO_LARGE' as never, message: 'x' });
+    expect(uploadProblem(bytes, 'customers', 'en-GB').field?.message).toMatch(/4 MB/);
+    const off = new ApiRequestError({ statusCode: 404, code: 'NOT_FOUND' as never, message: 'x' });
+    expect(uploadProblem(off, 'tickets', 'en-GB').banner?.title).toMatch(/isn't available/);
     const bad = new ApiRequestError({ statusCode: 400, code: 'CSV_INVALID' as never, message: 'unreadable' });
     expect(uploadProblem(bad, 'customers', 'en-GB').field?.message).toMatch(/CSV UTF-8/);
     const net = new ApiRequestError({ statusCode: 0, code: 'NETWORK_ERROR' as never, message: 'x' });

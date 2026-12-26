@@ -33,7 +33,7 @@ function ImportDoneWatcher() {
     void qc.invalidateQueries({ queryKey: meQueryKey });
     // The wizard and the detail page show the result themselves.
     if (pathname.startsWith('/customers/import') || pathname.startsWith('/tickets/import') || pathname.startsWith(`/settings/imports/${b.id}`)) return;
-    const what = b.kind === 'CUSTOMERS' ? 'customer' : 'open repair';
+    const what = b.kind === 'customers' ? 'customer' : 'open repair';
     const body =
       b.status === 'FAILED'
         ? `Your ${what} import stopped at row ${n(b.progressRows, shop.locale)}`

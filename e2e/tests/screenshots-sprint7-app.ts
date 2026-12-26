@@ -19,7 +19,7 @@ export function sprint7AppScreenshots() {
     { width: 1440, height: 900 },
     { width: 1024, height: 768 },
   ]) {
-    test.describe(`sprint 7 ${viewport.width}x${viewport.height}`, () => {
+    test.describe(`sprint 7 app ${viewport.width}x${viewport.height}`, () => {
       test.use({ viewport, deviceScaleFactor: 1 });
       const suffix = `${viewport.width}x${viewport.height}`;
       const shot = async (page: Page, name: string, fullPage = true) => {
@@ -81,7 +81,7 @@ export function sprint7AppScreenshots() {
       });
 
       test('imports history, detail and undo', async ({ page }) => {
-        await mockSprint7(page, { world: { batches: [batchFixture(), batchFixture({ id: 'imp_2', kind: 'TICKETS', fileName: 'repairs.csv', createdCount: 16, ticketNumberFrom: 'T-1043', ticketNumberTo: 'T-1058', errorCount: 0, status: 'COMPLETED' })] } });
+        await mockSprint7(page, { world: { batches: [batchFixture(), batchFixture({ id: 'imp_2', kind: 'tickets', fileName: 'repairs.csv', createdCount: 16, ticketNumbers: { from: 1043, to: 1058, fromLabel: 'T-1043', toLabel: 'T-1058' }, errorCount: 0, status: 'COMPLETED' })] } });
         await page.goto('/settings/imports');
         await expect(page.getByRole('table', { name: 'Imports' })).toBeVisible();
         await shot(page, 'settings-imports');

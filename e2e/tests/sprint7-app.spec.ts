@@ -86,6 +86,14 @@ test('signed-out notice after a session ends elsewhere', async ({ page }) => {
   await mockSprint7(page, { world: { signedIn: false } });
   await page.goto('/sign-in?signedOut=1');
   await expect(page.getByText('You were signed out.')).toBeVisible();
+  await expect(page.getByText('Sign in again to continue.')).toBeVisible();
+});
+
+test('password changed notice after a reset', async ({ page }) => {
+  await mockSprint7(page, { world: { signedIn: false } });
+  await page.goto('/sign-in?passwordReset=1');
+  await expect(page.getByText('Password changed. You were signed out of other devices.')).toBeVisible();
+  await axe(page);
 });
 
 test('customer import: upload, match, dry run, import, done and history', async ({ page }) => {
@@ -98,7 +106,7 @@ test('customer import: upload, match, dry run, import, done and history', async 
 
   // Match columns: the passcode column is locked to Ignore.
   await expect(page.getByRole('table', { name: 'Match columns' })).toBeVisible();
-  await expect(page.getByText('Never imported')).toBeVisible();
+  await expect(page.getByText('Never imported', { exact: true })).toBeVisible();
   await expect(page.getByText("Passcodes aren't imported. Ask the customer at the counter.")).toBeVisible();
   await axe(page);
   await page.getByRole('button', { name: 'Check rows' }).click();
@@ -112,7 +120,13 @@ test('customer import: upload, match, dry run, import, done and history', async 
   await page.getByRole('button', { name: 'Import 115 rows' }).click();
   await expect(page.getByRole('alertdialog', { name: 'Import 115 customers?' })).toBeVisible();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Import' }).click();
-  expect(api.calls('POST', '/api/imports/previews/prv_customers/commit')).toHaveLength(1);
+  // Check rows re-ran the uploaded file with the matching (no re-upload), then the commit used the new preview.
+  expect(api.calls('POST', '/api/imports/customers/preview')).toHaveLength(1);
+  expect(api.calls('POST', '/api/imports/previews/prv_customers_1/check')[0]?.body).toMatchObject({
+    existingMode: 'SKIP',
+    mapping: expect.arrayContaining([{ index: 4, header: 'Passcode', field: 'IGNORE' }]),
+  });
+  await expect.poll(() => api.calls('POST', '/api/imports/previews/prv_customers_2/commit').length).toBe(1);
 
   await expect(page.getByRole('heading', { name: '104 customers imported, 5 rows left out' })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Download 5 rows with errors' })).toBeVisible();
@@ -122,7 +136,7 @@ test('customer import: upload, match, dry run, import, done and history', async 
 });
 
 test('open-repairs import maps statuses; closed values are locked to Skip row', async ({ page }) => {
-  await mockSprint7(page);
+  const api = await mockSprint7(page);
   await page.goto('/tickets');
   await page.getByRole('button', { name: 'More ticket actions' }).click();
   await page.getByRole('menuitem', { name: 'Import open repairs' }).click();
@@ -132,6 +146,10 @@ test('open-repairs import maps statuses; closed values are locked to Skip row', 
   await expect(page.getByRole('combobox', { name: 'RepairOS status for Completed' })).toBeDisabled();
   await page.getByRole('button', { name: 'Check rows' }).click();
   await expect(page.getByText('16 repairs will get ticket numbers T-1043 to T-1058.')).toBeVisible();
+  // Status choices travel keyed by the API's normalised `key`.
+  expect(api.calls('POST', '/api/imports/previews/prv_tickets_1/check')[0]?.body).toMatchObject({
+    statusMapping: { 'awaiting parts': 'st_parts', completed: 'SKIP', 'in repair': 'st_in_repair' },
+  });
 });
 
 test('tickets import is not found when the flag is off; no access without data.import', async ({ page }) => {
@@ -160,7 +178,7 @@ test('import detail: undo an import within 7 days', async ({ page }) => {
 });
 
 test('blocked undo lists the reasons', async ({ page }) => {
-  const blocked = batchFixture({ undo: { allowed: false, until: new Date(Date.now() + 86_400_000).toISOString(), blockers: [{ code: 'CUSTOMERS_USED', count: 12, text: '12 customers have new tickets, invoices or messages', examples: [{ id: 'c1', label: 'Jane Smith', href: '/customers/c1' }] }] } });
+  const blocked = batchFixture({ undo: { allowed: false, until: new Date(Date.now() + 86_400_000).toISOString(), blockers: [{ code: 'CUSTOMERS_USED', count: 12, text: '12 customers have new tickets, invoices or messages', examples: [{ id: 'c1', label: 'Jane Smith', href: '/customers/c1' }] }], deletes: { customers: 104, devices: 30, tickets: 0 } } });
   await mockSprint7(page, { world: { batches: [blocked] } });
   await page.goto('/settings/imports');
   await page.getByRole('button', { name: /Actions for import of/ }).click();
@@ -186,7 +204,7 @@ test('help panel: page help, helpful vote and contact support', async ({ page })
 
   const support = page.getByRole('dialog', { name: 'Contact support' });
   await expect(support).toBeVisible();
-  await support.getByLabel('Message').fill('The import page asks for a template I cannot find.');
+  await support.getByRole('textbox', { name: 'Message' }).fill('The import page asks for a template I cannot find.');
   await axe(page);
   await support.getByRole('button', { name: 'Send' }).click();
   await expect(support.getByRole('heading', { name: "Thanks. We'll reply by email." })).toBeVisible();
@@ -285,4 +303,22 @@ test('match step: a column can be set to Ignore by keyboard-reachable selector',
   await page.getByRole('listbox').last().getByRole('option', { name: 'Ignore', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Import as Email/ })).toContainText('Ignore');
   await expect(page.getByRole('button', { name: 'Check rows' })).toBeEnabled();
+});
+
+test('contact support opens from the Help menu and from the import page with the import topic', async ({ page }) => {
+  const api = await mockSprint7(page);
+  await page.goto('/customers/import');
+  await page.getByRole('button', { name: 'Need help? Send us your export' }).click();
+  const support = page.getByRole('dialog', { name: 'Contact support' });
+  await expect(support.getByText('Send us your export by email')).toBeVisible();
+  await support.getByRole('textbox', { name: 'Message' }).fill('Here is how my old system exports customers.');
+  await support.getByRole('button', { name: 'Send' }).click();
+  await expect(support.getByRole('heading', { name: "Thanks. We'll reply by email." })).toBeVisible();
+  expect(api.calls('POST', '/api/support/requests')[0]?.body).toMatchObject({ topic: 'IMPORT_HELP' });
+  await support.getByRole('button', { name: 'Close' }).first().click();
+
+  await page.getByRole('button', { name: /^Help/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Contact support' }).click();
+  await expect(page.getByRole('dialog', { name: 'Contact support' })).toBeVisible();
+  await axe(page);
 });

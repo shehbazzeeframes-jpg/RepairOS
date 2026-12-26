@@ -20,7 +20,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowUpTrayIcon } from '@heroicons/react/24/outline';
-import { IMPORT_PATHS, importFieldLabel, importKindOf, type ImportBatch } from '@repairos/contracts';
+import { importErrorsFilename, type ImportBatchSummary } from '@repairos/contracts';
 import { useState } from 'react';
 import { WriteButton } from '@/components/billing/BillingBanner';
 import { NoAccess, PageEmpty, PageIntro, PageLoadError, RowsSkeleton } from '@/components/PageStates';
@@ -29,10 +29,9 @@ import { useCanWrite } from '@/lib/billing';
 import { downloadFile } from '@/lib/download';
 import { errorMessage } from '@/lib/errors';
 import { useFlag } from '@/lib/flags';
-import { isActiveStatus, n, useImportBatch, useImportBatches } from '@/lib/imports-api';
+import { errorsCsvPath, isActiveStatus, n, useImportBatch, useImportBatches } from '@/lib/imports-api';
 import { can } from '@/lib/permissions';
 import { useSession } from '@/lib/shop-context';
-import { apiPath } from '@/lib/sprint3-queries';
 import {
   BatchCounts,
   DownloadErrorsButton,
@@ -44,34 +43,39 @@ import {
   useUndoneToast,
 } from './ImportParts';
 
-function resultText(b: ImportBatch, loc: string): string {
-  if (b.kind === 'TICKETS') {
-    const range = b.ticketNumberFrom && b.ticketNumberTo ? ` · ${b.ticketNumberFrom}–${b.ticketNumberTo}` : '';
+function resultText(b: ImportBatchSummary, loc: string): string {
+  if (b.kind === 'tickets') {
+    const range = b.ticketNumbers ? ` · ${b.ticketNumbers.fromLabel}–${b.ticketNumbers.toLabel}` : '';
     return `${n(b.createdCount, loc)} tickets${range}`;
   }
   return `${n(b.createdCount + b.updatedCount, loc)} imported${b.errorCount ? ` · ${n(b.errorCount, loc)} errors` : ''}`;
 }
 
-function undoText(b: ImportBatch, loc: string, tz: string): string {
+/** The list has `undoUntil` only; the detail's `undo` block says whether undo is allowed right now. */
+function undoExpired(b: ImportBatchSummary, now: number): boolean {
+  return !!b.undoUntil && Date.parse(b.undoUntil) <= now;
+}
+
+function undoText(b: ImportBatchSummary, loc: string, tz: string, now: number): string {
   if (b.undoneAt) return `Undone ${shopDate(b.undoneAt, loc, tz, false)}`;
-  if (b.undo.allowed && b.undo.until) return `Until ${shopDate(b.undo.until, loc, tz, false)}`;
+  if (b.undoUntil && !undoExpired(b, now)) return `Until ${shopDate(b.undoUntil, loc, tz, false)}`;
   return 'Not available';
 }
 
 function useBatchDownload() {
   const showToast = useToast();
-  return (b: ImportBatch) =>
-    void downloadFile(apiPath(IMPORT_PATHS.errors, { batchId: b.id }), `repairos-import-errors-${b.id}.csv`)
+  return (b: ImportBatchSummary) =>
+    void downloadFile(b.errorCsvUrl ?? errorsCsvPath(b.id), importErrorsFilename(b.kind, new Date().toISOString().slice(0, 10)))
       .then((name) => showToast({ body: `Downloaded ${name}` }))
       .catch((e) => showToast({ body: errorMessage(e), type: 'error' }));
 }
 
-function ImportActions({ batch, onUndo }: { batch: ImportBatch; onUndo: () => void }) {
+function ImportActions({ batch, now, onUndo }: { batch: ImportBatchSummary; now: number; onUndo: () => void }) {
   const { shop } = useSession();
   const write = useCanWrite();
   const download = useBatchDownload();
   const day = shopDate(batch.createdAt, shop.locale, shop.timezone, false);
-  const expired = !batch.undoneAt && !batch.undo.allowed && batch.undo.blockers.some((x) => x.code === 'EXPIRED');
+  const expired = !batch.undoneAt && undoExpired(batch, now);
   return (
     <MoreMenu
       label={`Actions for import of ${day}`}
@@ -79,15 +83,15 @@ function ImportActions({ batch, onUndo }: { batch: ImportBatch; onUndo: () => vo
       items={[
         { label: 'View', href: `/settings/imports/${encodeURIComponent(batch.id)}` },
         ...(batch.errorCount > 0 ? [{ label: 'Download errors', onClick: () => download(batch) }] : []),
-        ...(!batch.undoneAt && !isActiveStatus(batch.status)
+        ...(!batch.undoneAt && batch.status !== 'UNDONE' && batch.status !== 'FAILED' && !isActiveStatus(batch.status)
           ? [
               {
                 label: 'Undo import…',
                 isDisabled: !write.canWrite || expired,
                 description: !write.canWrite
                   ? (write.tooltip ?? undefined)
-                  : expired && batch.undo.until
-                    ? `Available for 7 days, until ${shopDate(batch.undo.until, shop.locale, shop.timezone, false)}`
+                  : expired && batch.undoUntil
+                    ? `Available for 7 days, until ${shopDate(batch.undoUntil, shop.locale, shop.timezone, false)}`
                     : undefined,
                 onClick: onUndo,
               },
@@ -105,13 +109,15 @@ export function ImportsHistory() {
   const isNarrow = useMediaQuery('(max-width: 1180px)');
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [undoId, setUndoId] = useState<string | null>(null);
+  // "Until 2 Jan" vs "Not available": compared with the time the page opened.
+  const [now] = useState(() => Date.now());
   const cursor = cursors[cursors.length - 1] ?? null;
   const list = useImportBatches(shop.id, cursor);
   if (!can(me.permissions, 'data.import')) return <NoAccess />;
   const loc = shop.locale;
   const tz = shop.timezone;
 
-  const columns: TableColumn<ImportBatch>[] = [
+  const columns: TableColumn<ImportBatchSummary>[] = [
     {
       key: 'started',
       header: 'Started',
@@ -128,14 +134,14 @@ export function ImportsHistory() {
       width: proportional(2, { minWidth: 160 }),
       renderCell: (b) => (
         <VStack gap={0.5}>
-          <Text>{b.kind === 'CUSTOMERS' ? 'Customers' : 'Open repairs'}</Text>
+          <Text>{b.kind === 'customers' ? 'Customers' : 'Open repairs'}</Text>
           <Text type="supporting" color="secondary" maxLines={1}>
-            {isNarrow ? `${b.fileName} · ${b.createdByName}` : b.fileName}
+            {isNarrow ? `${b.fileName} · ${b.createdBy.name || b.createdByName}` : b.fileName}
           </Text>
         </VStack>
       ),
     },
-    ...(isNarrow ? [] : [{ key: 'by', header: 'By', width: proportional(1, { minWidth: 100 }), renderCell: (b: ImportBatch) => <Text>{b.createdByName}</Text> }]),
+    ...(isNarrow ? [] : [{ key: 'by', header: 'By', width: proportional(1, { minWidth: 100 }), renderCell: (b: ImportBatchSummary) => <Text>{b.createdBy.name || b.createdByName}</Text> }]),
     { key: 'status', header: 'Status', width: pixel(170), renderCell: (b) => <ImportBatchStatusBadge batch={b} /> },
     {
       key: 'result',
@@ -146,7 +152,7 @@ export function ImportsHistory() {
           <Text>{resultText(b, loc)}</Text>
           {isNarrow ? (
             <Text type="supporting" color="secondary">
-              {`Undo: ${undoText(b, loc, tz)}`}
+              {`Undo: ${undoText(b, loc, tz, now)}`}
             </Text>
           ) : null}
         </VStack>
@@ -159,14 +165,14 @@ export function ImportsHistory() {
             key: 'undo',
             header: 'Undo',
             width: pixel(120),
-            renderCell: (b: ImportBatch) => (
+            renderCell: (b: ImportBatchSummary) => (
               <Text type="supporting" color="secondary">
-                {undoText(b, loc, tz)}
+                {undoText(b, loc, tz, now)}
               </Text>
             ),
           },
         ]),
-    { key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(56), renderCell: (b) => <ImportActions batch={b} onUndo={() => setUndoId(b.id)} /> },
+    { key: 'actions', header: <VisuallyHidden>Actions</VisuallyHidden>, width: pixel(56), renderCell: (b) => <ImportActions batch={b} now={now} onUndo={() => setUndoId(b.id)} /> },
   ];
 
   const page = cursors.length;
@@ -253,17 +259,17 @@ export function ImportDetail({ batchId }: { batchId: string }) {
   const tz = shop.timezone;
   const day = shopDate(b.createdAt, loc, tz);
   const when = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(b.createdAt));
-  const canUndo = !b.undoneAt && !isActiveStatus(b.status);
+  const canUndo = !b.undoneAt && b.status !== 'UNDONE' && b.status !== 'FAILED' && !isActiveStatus(b.status);
   return (
     <>
-      <title>{`${b.kind === 'CUSTOMERS' ? 'Customer' : 'Open repair'} import · RepairOS`}</title>
+      <title>{`${b.kind === 'customers' ? 'Customer' : 'Open repair'} import · RepairOS`}</title>
       <VStack gap={6}>
         <Breadcrumbs>
           <BreadcrumbItem href="/settings/imports">Imports</BreadcrumbItem>
           <BreadcrumbItem isCurrent>{when}</BreadcrumbItem>
         </Breadcrumbs>
         <HStack gap={2} vAlign="center" wrap="wrap">
-          <Heading level={1}>{`${b.kind === 'CUSTOMERS' ? 'Customer' : 'Open repair'} import, ${day}`}</Heading>
+          <Heading level={1}>{`${b.kind === 'customers' ? 'Customer' : 'Open repair'} import, ${day}`}</Heading>
           <ImportBatchStatusBadge batch={b} />
         </HStack>
         {isActiveStatus(b.status) ? <ImportProgressCard batch={b} /> : null}
@@ -271,7 +277,7 @@ export function ImportDetail({ batchId }: { batchId: string }) {
           <MetadataListItem label="File">
             <Text>{b.fileName}</Text>
           </MetadataListItem>
-          <MetadataListItem label="Started by">{b.createdByName}</MetadataListItem>
+          <MetadataListItem label="Started by">{b.createdBy.name || b.createdByName}</MetadataListItem>
           <MetadataListItem label="Started">
             <Timestamp value={b.startedAt ?? b.createdAt} format="date_time" timezoneID={tz} />
           </MetadataListItem>
@@ -281,13 +287,21 @@ export function ImportDetail({ batchId }: { batchId: string }) {
             </MetadataListItem>
           ) : null}
           <MetadataListItem label="Rows">{n(b.rowCount, loc)}</MetadataListItem>
-          {b.kind === 'CUSTOMERS' && b.existingMode ? (
+          {b.undoneAt ? (
+            <MetadataListItem label="Undone">
+              <HStack gap={1} vAlign="center">
+                <Timestamp value={b.undoneAt} format="date_time" timezoneID={tz} />
+                {b.undoneBy ? <Text color="secondary">{`by ${b.undoneBy.name}`}</Text> : null}
+              </HStack>
+            </MetadataListItem>
+          ) : null}
+          {b.kind === 'customers' ? (
             <MetadataListItem label="When a customer existed">{b.existingMode === 'SKIP' ? 'Skip the row' : 'Fill in empty fields only'}</MetadataListItem>
           ) : null}
         </MetadataList>
         <BatchCounts batch={b} />
         <HStack gap={2} wrap="wrap" vAlign="center">
-          {b.status === 'FAILED' ? <ResumeButton batch={b} /> : null}
+          {b.status === 'FAILED' && b.canResume ? <ResumeButton batch={b} /> : null}
           {b.errorCount > 0 ? <DownloadErrorsButton batch={b} /> : null}
           {canUndo ? (
             <WriteButton label="Undo import" variant="secondary" onClick={() => setUndoOpen(true)} />
@@ -307,7 +321,21 @@ export function ImportDetail({ batchId }: { batchId: string }) {
               idKey="id"
               columns={[
                 { key: 'header', header: 'File column', width: proportional(1), renderCell: (m) => <Text>{m.header}</Text> },
-                { key: 'target', header: 'Imported as', width: proportional(1), renderCell: (m) => <Text>{importFieldLabel(importKindOf(b.kind), m.target)}</Text> },
+                { key: 'field', header: 'Imported as', width: proportional(1), renderCell: (m) => <Text color={m.field ? 'primary' : 'secondary'}>{m.field ?? 'Ignored'}</Text> },
+              ]}
+            />
+          </Collapsible>
+        ) : null}
+        {b.statusMapping?.length ? (
+          <Collapsible defaultIsOpen={false} trigger={<Text weight="semibold">Statuses used</Text>}>
+            <Table
+              aria-label="Statuses used"
+              density="compact"
+              data={b.statusMapping.map((m, i) => ({ ...m, id: String(i) }))}
+              idKey="id"
+              columns={[
+                { key: 'value', header: 'Status in the file', width: proportional(1), renderCell: (m) => <Text>{m.value === '' ? '(empty)' : m.value}</Text> },
+                { key: 'statusName', header: 'Imported as', width: proportional(1), renderCell: (m) => <Text color={m.statusName ? 'primary' : 'secondary'}>{m.statusName ?? 'Skipped'}</Text> },
               ]}
             />
           </Collapsible>

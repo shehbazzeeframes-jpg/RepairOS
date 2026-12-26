@@ -20,21 +20,22 @@ import { useToast } from '@astryxdesign/core/Toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import {
-  IMPORT_PATHS,
-  ImportUndoBlockedDetails,
-  type ImportBatch,
+  ImportUndoBlocker,
+  importErrorsFilename,
+  type ImportBatchDetail,
   type ImportBatchStatus,
-  type ImportUndo,
+  type ImportBatchSummary,
+  type ImportUndoState,
 } from '@repairos/contracts';
+import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { WriteButton } from '@/components/billing/BillingBanner';
 import { isApiRequestError } from '@/lib/api';
 import { downloadFile } from '@/lib/download';
 import { errorMessage } from '@/lib/errors';
-import { fetchBatch, importsKeys, n, resumeBatch, undoBatch } from '@/lib/imports-api';
+import { errorsCsvPath, fetchBatch, importsKeys, n, resumeBatch, undoBatch } from '@/lib/imports-api';
 import { useSession } from '@/lib/shop-context';
-import { apiPath } from '@/lib/sprint3-queries';
 import { openSupport } from '@/lib/support';
 
 type BadgeVariant = 'info' | 'success' | 'warning' | 'error' | 'neutral';
@@ -46,23 +47,27 @@ export const BATCH_STATUS: Record<ImportBatchStatus, { label: string; variant: B
   COMPLETED_WITH_ERRORS: { label: 'Imported with errors', variant: 'warning' },
   FAILED: { label: 'Stopped', variant: 'error' },
   UNDOING: { label: 'Undoing…', variant: 'info' },
+  UNDONE: { label: 'Undone', variant: 'neutral' },
 };
 
-export function ImportBatchStatusBadge({ batch }: { batch: Pick<ImportBatch, 'status' | 'undoneAt'> }) {
+/** `details` of 409 IMPORT_UNDO_BLOCKED / IMPORT_UNDO_EXPIRED (sprint7-import-api-notes). */
+const UndoBlockedDetails = z.object({ blockers: z.array(ImportUndoBlocker).optional(), until: z.string().nullable().optional() });
+
+export function ImportBatchStatusBadge({ batch }: { batch: Pick<ImportBatchSummary, 'status' | 'undoneAt'> }) {
   if (batch.undoneAt) return <Badge variant="neutral" label="Undone" />;
   const s = BATCH_STATUS[batch.status];
   return <Badge variant={s.variant} label={s.label} />;
 }
 
-export const kindNoun = (b: Pick<ImportBatch, 'kind'>, count = 2) =>
-  b.kind === 'CUSTOMERS' ? (count === 1 ? 'customer' : 'customers') : count === 1 ? 'open repair' : 'open repairs';
+export const kindNoun = (b: Pick<ImportBatchSummary, 'kind'>, count = 2) =>
+  b.kind === 'customers' ? (count === 1 ? 'customer' : 'customers') : count === 1 ? 'open repair' : 'open repairs';
 
 /** "2 Jan 2027" in the shop's zone. */
 export function shopDate(iso: string, locale: string, timeZone: string, withYear = true): string {
   return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}), timeZone }).format(new Date(iso));
 }
 
-export function ImportProgressCard({ batch }: { batch: ImportBatch }) {
+export function ImportProgressCard({ batch }: { batch: ImportBatchSummary }) {
   const { shop } = useSession();
   const loc = shop.locale;
   // Screen readers hear at most one update every 10 s.
@@ -102,7 +107,7 @@ export function ImportProgressCard({ batch }: { batch: ImportBatch }) {
   );
 }
 
-function useResume(batch: ImportBatch) {
+function useResume(batch: ImportBatchSummary) {
   const { shop } = useSession();
   const qc = useQueryClient();
   const showToast = useToast();
@@ -113,12 +118,12 @@ function useResume(batch: ImportBatch) {
   });
 }
 
-export function ResumeButton({ batch }: { batch: ImportBatch }) {
+export function ResumeButton({ batch }: { batch: ImportBatchSummary }) {
   const resume = useResume(batch);
   return <WriteButton label="Resume" variant="primary" isLoading={resume.isPending} onClick={() => resume.mutate()} />;
 }
 
-export function DownloadErrorsButton({ batch, label }: { batch: ImportBatch; label?: string }) {
+export function DownloadErrorsButton({ batch, label }: { batch: ImportBatchSummary; label?: string }) {
   const showToast = useToast();
   const [busy, setBusy] = useState(false);
   return (
@@ -128,7 +133,7 @@ export function DownloadErrorsButton({ batch, label }: { batch: ImportBatch; lab
       isLoading={busy}
       onClick={() => {
         setBusy(true);
-        void downloadFile(apiPath(IMPORT_PATHS.errors, { batchId: batch.id }), `repairos-import-errors-${batch.id}.csv`)
+        void downloadFile(batch.errorCsvUrl ?? errorsCsvPath(batch.id), importErrorsFilename(batch.kind, new Date().toISOString().slice(0, 10)))
           .then((name) => showToast({ body: `Downloaded ${name}` }))
           .catch((e) => showToast({ body: errorMessage(e), type: 'error' }))
           .finally(() => setBusy(false));
@@ -137,17 +142,17 @@ export function DownloadErrorsButton({ batch, label }: { batch: ImportBatch; lab
   );
 }
 
-export function undoUntilText(batch: ImportBatch, locale: string, timeZone: string): string | null {
+export function undoUntilText(batch: ImportBatchDetail, locale: string, timeZone: string): string | null {
   return batch.undo.allowed && batch.undo.until ? `You can undo this import until ${shopDate(batch.undo.until, locale, timeZone)} in Settings → Imports.` : null;
 }
 
-export function ImportDone({ batch, headingRef, onImportAnother }: { batch: ImportBatch; headingRef?: Ref<HTMLHeadingElement>; onImportAnother?: () => void }) {
+export function ImportDone({ batch, headingRef, onImportAnother }: { batch: ImportBatchDetail; headingRef?: Ref<HTMLHeadingElement>; onImportAnother?: () => void }) {
   const { shop } = useSession();
   const loc = shop.locale;
-  const isTickets = batch.kind === 'TICKETS';
+  const isTickets = batch.kind === 'tickets';
   const undo = undoUntilText(batch, loc, shop.timezone);
   if (batch.status === 'FAILED') {
-    const at = batch.failedAtRow ?? batch.progressRows;
+    const at = batch.progressRows;
     return (
       <VStack gap={4}>
         <Heading level={2} ref={headingRef} tabIndex={-1}>
@@ -159,8 +164,8 @@ export function ImportDone({ batch, headingRef, onImportAnother }: { batch: Impo
           description={`The first ${n(at, loc)} rows are imported. Resume to continue from there.`}
           endContent={
             <HStack gap={2}>
-              <ResumeButton batch={batch} />
-              <Button label="Contact support" variant="ghost" onClick={() => openSupport({ topic: 'BROKEN', message: `Import ${batch.id} stopped at row ${at}.\n\n` })} />
+              {batch.canResume ? <ResumeButton batch={batch} /> : null}
+              <Button label="Contact support" variant="ghost" onClick={() => openSupport({ topic: 'IMPORT_HELP' })} />
             </HStack>
           }
         />
@@ -210,13 +215,13 @@ export function ImportDone({ batch, headingRef, onImportAnother }: { batch: Impo
   );
 }
 
-export function BatchCounts({ batch }: { batch: ImportBatch }) {
+export function BatchCounts({ batch }: { batch: ImportBatchSummary }) {
   const { shop } = useSession();
   const loc = shop.locale;
-  if (batch.kind === 'TICKETS') {
+  if (batch.kind === 'tickets') {
     return (
       <MetadataList label={{ position: 'start', width: 200 }}>
-        {batch.ticketNumberFrom && batch.ticketNumberTo ? <MetadataListItem label="Tickets">{`${batch.ticketNumberFrom} to ${batch.ticketNumberTo}`}</MetadataListItem> : null}
+        {batch.ticketNumbers ? <MetadataListItem label="Tickets">{`${batch.ticketNumbers.fromLabel} to ${batch.ticketNumbers.toLabel}`}</MetadataListItem> : null}
         <MetadataListItem label="New customers">{n(batch.customersCreatedCount, loc)}</MetadataListItem>
         <MetadataListItem label="Skipped">{n(batch.skippedCount, loc)}</MetadataListItem>
         <MetadataListItem label="Errors">{n(batch.errorCount, loc)}</MetadataListItem>
@@ -226,9 +231,10 @@ export function BatchCounts({ batch }: { batch: ImportBatch }) {
   return (
     <MetadataList label={{ position: 'start', width: 200 }}>
       <MetadataListItem label="Customers created">{n(batch.createdCount, loc)}</MetadataListItem>
-      <MetadataListItem label="Devices added">{n(batch.devicesCount, loc)}</MetadataListItem>
+      <MetadataListItem label="Devices added">{n(batch.devicesCreatedCount, loc)}</MetadataListItem>
       <MetadataListItem label="Filled in">{n(batch.updatedCount, loc)}</MetadataListItem>
       <MetadataListItem label="Skipped (already in RepairOS)">{n(batch.skippedCount, loc)}</MetadataListItem>
+      {batch.mergedCount > 0 ? <MetadataListItem label="Merged rows">{n(batch.mergedCount, loc)}</MetadataListItem> : null}
       <MetadataListItem label="Errors">{n(batch.errorCount, loc)}</MetadataListItem>
     </MetadataList>
   );
@@ -236,12 +242,13 @@ export function BatchCounts({ batch }: { batch: ImportBatch }) {
 
 // ---------- Undo (§8.11) ----------
 
-function undoDescription(b: ImportBatch, loc: string): string {
-  if (b.kind === 'TICKETS') {
-    const range = b.ticketNumberFrom && b.ticketNumberTo ? ` (${b.ticketNumberFrom} to ${b.ticketNumberTo})` : '';
-    return `This permanently deletes the ${n(b.createdCount, loc)} tickets${range} and the ${n(b.customersCreatedCount, loc)} customers this import created.${b.ticketNumberFrom ? ` The next new ticket will be ${b.ticketNumberFrom} again.` : ''} Nothing else in your shop changes. This can't be reversed.`;
+function undoDescription(b: ImportBatchDetail, loc: string): string {
+  const d = b.undo.deletes;
+  if (b.kind === 'tickets') {
+    const range = b.ticketNumbers ? ` (${b.ticketNumbers.fromLabel} to ${b.ticketNumbers.toLabel})` : '';
+    return `This permanently deletes the ${n(d.tickets, loc)} tickets${range} and the ${n(d.customers, loc)} customers this import created.${b.ticketNumbers ? ` The next new ticket will be ${b.ticketNumbers.fromLabel} again.` : ''} Nothing else in your shop changes. This can't be reversed.`;
   }
-  return `This permanently deletes the ${n(b.createdCount, loc)} customers and ${n(b.devicesCount, loc)} devices this import created. Details it filled in on existing customers stay as they are. Nothing else in your shop changes. This can't be reversed.`;
+  return `This permanently deletes the ${n(d.customers, loc)} customers and ${n(d.devices, loc)} devices this import created. Details it filled in on existing customers stay as they are. Nothing else in your shop changes. This can't be reversed.`;
 }
 
 /**
@@ -260,7 +267,7 @@ export function UndoImportDialog({ batchId, onClose }: { batchId: string; onClos
     retry: false,
   });
   const batch = check.data ?? null;
-  const [raceBlocked, setRaceBlocked] = useState<ImportUndo | null>(null);
+  const [raceBlocked, setRaceBlocked] = useState<ImportUndoState | null>(null);
   const [stale, setStale] = useState(false);
   const loadError = check.error;
   const load = () => {
@@ -270,19 +277,18 @@ export function UndoImportDialog({ batchId, onClose }: { batchId: string; onClos
   };
   const blocked = raceBlocked ?? (batch && !batch.undo.allowed ? batch.undo : null);
   const undo = useMutation({
-    mutationFn: (b: ImportBatch) => undoBatch(b.id, b.version),
+    mutationFn: (b: ImportBatchDetail) => undoBatch(b.id, b.version),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: importsKeys.all(shop.id) });
       onClose();
     },
     onError: (e) => {
       if (isApiRequestError(e) && (e.body.code === 'IMPORT_UNDO_BLOCKED' || e.body.code === 'IMPORT_UNDO_EXPIRED')) {
-        const d = ImportUndoBlockedDetails.safeParse(e.body.details);
-        setRaceBlocked(
-          d.success
-            ? d.data.undo
-            : { allowed: false, until: batch?.undo.until ?? null, blockers: [{ code: 'EXPIRED', count: 1, text: e.body.message, examples: [] }] },
-        );
+        const d = UndoBlockedDetails.safeParse(e.body.details);
+        const until = (d.success ? d.data.until : null) ?? batch?.undo.until ?? null;
+        const blockers =
+          d.success && d.data.blockers?.length ? d.data.blockers : [{ code: 'EXPIRED' as const, count: 1, text: e.body.message, examples: [] }];
+        setRaceBlocked({ allowed: false, until, blockers, deletes: batch?.undo.deletes ?? { customers: 0, devices: 0, tickets: 0 } });
       } else if (isApiRequestError(e) && e.body.code === 'STALE_RECORD') setStale(true);
       else showToast({ body: errorMessage(e), type: 'error' });
     },
@@ -372,14 +378,14 @@ export function UndoImportDialog({ batchId, onClose }: { batchId: string; onClos
 }
 
 /** Toasts once when a batch goes UNDOING → undone (§8.11). */
-export function useUndoneToast(batch: ImportBatch | undefined) {
+export function useUndoneToast(batch: ImportBatchSummary | undefined) {
   const showToast = useToast();
   const { shop } = useSession();
-  const prev = useRef<ImportBatch | undefined>(undefined);
+  const prev = useRef<ImportBatchSummary | undefined>(undefined);
   useEffect(() => {
     const p = prev.current;
     prev.current = batch;
-    if (p && batch && p.status === 'UNDOING' && !p.undoneAt && batch.undoneAt) {
+    if (p && batch && p.status === 'UNDOING' && batch.status === 'UNDONE') {
       showToast({ body: `Import undone: ${n(batch.createdCount, shop.locale)} ${kindNoun(batch, batch.createdCount)} removed` });
     }
   }, [batch, shop.locale, showToast]);

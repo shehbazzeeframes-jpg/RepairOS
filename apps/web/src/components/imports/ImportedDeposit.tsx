@@ -4,7 +4,7 @@
 
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
-import { PAID_BEFORE_REPAIROS_LABEL, type CurrencyCode, type OtherPaymentMethod } from '@repairos/contracts';
+import { PAID_BEFORE_REPAIROS_LABEL, PAID_BEFORE_REPAIROS_METHOD_KEY, type CurrencyCode, type OtherPaymentMethod } from '@repairos/contracts';
 import type { ReactNode } from 'react';
 import { formatMoney } from '@/lib/format';
 import { useSession } from '@/lib/shop-context';
@@ -24,9 +24,13 @@ export function ImportedDepositBanner({ deposit, endContent }: { deposit: Import
   return <Banner status="info" title={title} description="Record it at checkout as “Paid before RepairOS”." endContent={endContent} />;
 }
 
-/** The shop's active "Paid before RepairOS" Other method (created by the first ticket import). */
+/** The shop's active "Paid before RepairOS" Other method (`systemKey`, created by the first ticket import). */
 export function paidBeforeMethod(methods: readonly OtherPaymentMethod[]): OtherPaymentMethod | null {
-  return methods.find((m) => m.active && m.label.trim().toLowerCase() === PAID_BEFORE_REPAIROS_LABEL.toLowerCase()) ?? null;
+  return (
+    methods.find((m) => m.active && m.systemKey === PAID_BEFORE_REPAIROS_METHOD_KEY) ??
+    methods.find((m) => m.active && m.label.trim().toLowerCase() === PAID_BEFORE_REPAIROS_LABEL.toLowerCase()) ??
+    null
+  );
 }
 
 export function AddPaidBeforeButton({ onAdd, isDisabled }: { onAdd: () => void; isDisabled?: boolean }) {

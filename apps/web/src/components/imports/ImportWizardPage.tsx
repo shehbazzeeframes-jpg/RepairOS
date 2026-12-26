@@ -33,37 +33,33 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ArrowDownTrayIcon, ExclamationCircleIcon } from '@heroicons/react/24/outline';
 import {
-  CUSTOMER_IMPORT_FIELD_GROUPS,
-  CUSTOMER_IMPORT_FIELD_LABELS,
-  CUSTOMER_IMPORT_IDENTITY_FIELDS,
-  IMPORT_IGNORE,
-  IMPORT_LIMITS,
-  IMPORT_PATHS,
+  IMPORT_FIELD_GROUPS,
+  IMPORT_FIELD_LABELS,
+  IMPORT_MAX_BYTES,
+  IMPORT_MAX_ROWS,
+  IMPORT_PREVIEW_PAGE_SIZE,
   IMPORT_STATUS_SKIP,
-  ImportInProgressDetails,
-  ImportTooLargeDetails,
-  TICKET_IMPORT_FIELD_GROUPS,
-  TICKET_IMPORT_FIELD_LABELS,
-  TICKET_IMPORT_REQUIRED_FIELDS,
-  importDateOrder,
-
+  PASSCODE_COLUMN_MESSAGE,
+  importDryRunFilename,
+  importMappingProblems,
+  importTemplateFilename,
   type DataImportPreviewResponse,
   type DataImportPreviewRow,
   type ImportExistingMode,
-  type ImportKind,
-  type ImportRowsFilter,
+  type ImportFieldTarget,
+  type ImportKindParam,
+  type ImportMapping,
+  type ImportPreviewShow,
+  type ImportStatusMapping,
   type TicketStatus,
 } from '@repairos/contracts';
+import { z } from 'zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WriteButton } from '@/components/billing/BillingBanner';
 import { PageHelpButton } from '@/components/help/HelpUi';
 import { NoAccess, PageIntro } from '@/components/PageStates';
-
-type Counts = NonNullable<DataImportPreviewResponse['counts']>;
-type CustomerImportCounts = Extract<Counts, { addDevice: number }>;
-type TicketImportCounts = Exclude<Counts, CustomerImportCounts>;
 import { NotFoundView } from '@/components/NotFoundView';
 import { isApiRequestError } from '@/lib/api';
 import { useCanWrite } from '@/lib/billing';
@@ -78,6 +74,8 @@ import {
   n,
   newIdempotencyKey,
   postImportPreview,
+  previewResultCsvPath,
+  recheckImport,
   templatePath,
   useImportBatch,
 } from '@/lib/imports-api';
@@ -87,7 +85,6 @@ import { can } from '@/lib/permissions';
 import { useSession } from '@/lib/shop-context';
 import { RowsSkeleton } from '@/components/PageStates';
 import { useTicketStatuses } from '@/lib/sprint2-queries';
-import { apiPath } from '@/lib/sprint3-queries';
 import { openSupport } from '@/lib/support';
 import { ImportDone, ImportProgressCard } from './ImportParts';
 
@@ -101,7 +98,7 @@ interface KindCopy {
   noun: string;
 }
 
-const COPY: Record<ImportKind, KindCopy> = {
+const COPY: Record<ImportKindParam, KindCopy> = {
   customers: {
     title: 'Import customers and devices',
     crumb: 'Customers',
@@ -124,27 +121,37 @@ interface UploadProblem {
   banner: { status: 'warning' | 'error'; title: string; description: string } | null;
 }
 
-/** Spec §8.3 error table. */
-export function uploadProblem(err: unknown, kind: ImportKind, locale: string): UploadProblem {
+const TooLargeDetails = z.object({ rowCount: z.number().int().optional(), maxRows: z.number().int().optional() });
+const InProgressDetails = z.object({ batchId: z.string().optional() });
+const CsvInvalidDetails = z.object({ reason: z.string().optional() });
+const TOO_BIG = 'This file is larger than 4 MB. Split it into smaller files.';
+
+/** Spec §8.3 error table, on the API codes in sprint7-import-api-notes. */
+export function uploadProblem(err: unknown, kind: ImportKindParam, locale: string): UploadProblem {
   if (!isApiRequestError(err) || err.status === 0) {
     return { field: null, banner: { status: 'error', title: 'The upload failed', description: 'Check your connection and choose the file again.' } };
   }
   const code = err.body.code as string;
+  if (code === 'FILE_TOO_LARGE') return { field: { type: 'error', message: TOO_BIG }, banner: null };
   if (code === 'IMPORT_TOO_LARGE') {
-    const d = ImportTooLargeDetails.safeParse(err.body.details);
-    const max = IMPORT_LIMITS.maxRows[kind];
-    if (d.success && d.data.bytes) return { field: { type: 'error', message: 'This file is larger than 4 MB. Split it into smaller files.' }, banner: null };
+    const d = TooLargeDetails.safeParse(err.body.details);
+    const max = (d.success ? d.data.maxRows : undefined) ?? IMPORT_MAX_ROWS[kind];
+    const rows = d.success ? d.data.rowCount : undefined;
     return {
       field: null,
       banner: {
         status: 'warning',
-        title: d.success && d.data.rows ? `This file has ${n(d.data.rows, locale)} rows` : 'This file has too many rows',
+        title: rows ? `This file has ${n(rows, locale)} rows` : 'This file has too many rows',
         description: `Split it into files of up to ${n(max, locale)} rows and import them one after another.`,
       },
     };
   }
+  if (err.status === 404) {
+    return { field: null, banner: { status: 'error', title: "Importing open repairs isn't available yet", description: 'Import your customers first. We will switch this on for your shop.' } };
+  }
   if (code === 'CSV_INVALID') {
-    const empty = /no rows|empty|header only/i.test(err.body.message);
+    const d = CsvInvalidDetails.safeParse(err.body.details);
+    const empty = /no rows|no data|empty|header only/i.test(`${d.success ? (d.data.reason ?? '') : ''} ${err.body.message}`);
     return {
       field: { type: 'error', message: empty ? 'This file has no rows under the header.' : "We couldn't read this file as CSV. In Excel, use File → Save as → CSV UTF-8." },
       banner: null,
@@ -153,12 +160,23 @@ export function uploadProblem(err: unknown, kind: ImportKind, locale: string): U
   return { field: { type: 'error', message: errorMessage(err) }, banner: null };
 }
 
+const IGNORE = 'IGNORE' satisfies ImportFieldTarget;
 type Mapping = Record<number, string>;
 
 function initialMapping(p: DataImportPreviewResponse): Mapping {
   const out: Mapping = {};
-  for (const c of p.columns) out[c.index] = c.neverImported ? IMPORT_IGNORE : (c.suggestedField ?? IMPORT_IGNORE);
+  for (const c of p.columns) out[c.index] = c.neverImported ? IGNORE : (c.field ?? IGNORE);
   return out;
+}
+
+function toImportMapping(columns: readonly { index: number; header: string }[], m: Mapping): ImportMapping {
+  return columns.map((c) => ({ index: c.index, header: c.header, field: (m[c.index] ?? IGNORE) as ImportFieldTarget }));
+}
+
+function initialStatusMap(p: DataImportPreviewResponse): Record<string, string> {
+  const sm: Record<string, string> = {};
+  for (const v of p.statusValues ?? []) sm[v.key] = v.closedOnly ? IMPORT_STATUS_SKIP : (v.mappedTo ?? v.suggestedStatusId ?? '');
+  return sm;
 }
 
 /** Second column mapped to a field already used → "Already used by “Mobile”". */
@@ -167,7 +185,7 @@ export function duplicateTargets(columns: { index: number; header: string }[], m
   const dup = new Map<number, string>();
   for (const c of columns) {
     const t = mapping[c.index];
-    if (!t || t === IMPORT_IGNORE) continue;
+    if (!t || t === IGNORE) continue;
     const first = firstBy.get(t);
     if (first !== undefined) dup.set(c.index, first);
     else firstBy.set(t, c.header);
@@ -175,18 +193,22 @@ export function duplicateTargets(columns: { index: number; header: string }[], m
   return dup;
 }
 
-export function mappingProblem(kind: ImportKind, mapping: Mapping): string | null {
-  const used = new Set(Object.values(mapping));
-  if (kind === 'customers') return CUSTOMER_IMPORT_IDENTITY_FIELDS.some((f) => used.has(f)) ? null : 'Match a name or a phone column to continue.';
-  return TICKET_IMPORT_REQUIRED_FIELDS.every((f) => used.has(f)) ? null : 'Match the old ticket number and problem columns to continue.';
+/**
+ * The first rule problem of the current matching (the shared `importMappingProblems`, so the page and the API agree),
+ * ignoring "used twice", which shows on the column itself.
+ */
+export function mappingProblem(kind: ImportKindParam, columns: readonly { index: number; header: string }[], mapping: Mapping): string | null {
+  const dups = duplicateTargets([...columns], mapping);
+  const deduped: Mapping = { ...mapping };
+  for (const i of dups.keys()) deduped[i] = IGNORE;
+  return importMappingProblems(kind, toImportMapping(columns, deduped))[0] ?? null;
 }
 
-function fieldOptions(kind: ImportKind) {
-  const groups = kind === 'customers' ? CUSTOMER_IMPORT_FIELD_GROUPS : TICKET_IMPORT_FIELD_GROUPS;
-  const labels: Record<string, string> = kind === 'customers' ? CUSTOMER_IMPORT_FIELD_LABELS : TICKET_IMPORT_FIELD_LABELS;
+function fieldOptions(kind: ImportKindParam) {
+  const labels = IMPORT_FIELD_LABELS[kind];
   return [
-    ...groups.map((g) => ({ type: 'section' as const, title: g.label, options: g.fields.map((f) => ({ value: f, label: labels[f] ?? f })) })),
-    { value: IMPORT_IGNORE, label: 'Ignore' },
+    ...IMPORT_FIELD_GROUPS[kind].map((g) => ({ type: 'section' as const, title: g.label, options: g.fields.map((f) => ({ value: f, label: labels[f] ?? f })) })),
+    { value: IGNORE, label: 'Ignore' },
   ];
 }
 
@@ -206,43 +228,44 @@ const OUTCOME: Record<string, { label: string; variant: 'success' | 'info' | 'ne
   CREATE: { label: 'Create', variant: 'success' },
   ADD_DEVICE: { label: 'Add device', variant: 'info' },
   FILL: { label: 'Fill empty fields', variant: 'info' },
-  SKIP: { label: 'Skip (exists)', variant: 'neutral' },
+  SKIP: { label: 'Skip', variant: 'neutral' },
   MERGE: { label: 'Merged', variant: 'neutral' },
   ERROR: { label: 'Error', variant: 'error' },
   CREATE_WITH_CUSTOMER: { label: 'Create + new customer', variant: 'success' },
-  SKIP_CLOSED: { label: 'Skip (finished)', variant: 'neutral' },
-  SKIP_IMPORTED: { label: 'Skip (imported)', variant: 'neutral' },
 };
+
+function outcomeLabel(r: DataImportPreviewRow): string {
+  if (r.outcome === 'SKIP') {
+    if (r.skipReason === 'ALREADY_IMPORTED') return r.existingTicket ? `Already imported (${r.existingTicket.numberLabel})` : 'Already imported';
+    if (r.skipReason === 'CLOSED_STATUS') return 'Skip (finished)';
+    return 'Skip (exists)';
+  }
+  if (r.outcome === 'MERGE' && r.mergeWithRow) return `Merged with row ${r.mergeWithRow}`;
+  return OUTCOME[r.outcome]?.label ?? r.outcome;
+}
 
 function Totals({ preview }: { preview: DataImportPreviewResponse }) {
   const { shop } = useSession();
   const loc = shop.locale;
-  const c = preview.counts;
-  if (!c) return null;
+  const x = preview.counts;
   const items: { label: string; value: number; isError?: boolean }[] =
     preview.kind === 'customers'
-      ? (() => {
-          const x = c as CustomerImportCounts;
-          return [
-            { label: 'Create customer', value: x.create },
-            { label: 'Add device', value: x.addDevice },
-            ...(x.fill ? [{ label: 'Fill empty fields', value: x.fill }] : []),
-            { label: 'Skip (exists)', value: x.skip },
-            { label: 'Merged rows', value: x.merge },
-            { label: 'Errors', value: x.error, isError: true },
-            { label: 'Warnings', value: x.warning },
-          ];
-        })()
-      : (() => {
-          const x = c as TicketImportCounts;
-          return [
-            { label: 'Create ticket', value: x.create + x.createWithCustomer },
-            { label: 'New customers', value: x.createWithCustomer },
-            { label: 'Skipped', value: x.skip },
-            { label: 'Errors', value: x.error, isError: true },
-            { label: 'Warnings', value: x.warning },
-          ];
-        })();
+      ? [
+          { label: 'Create customer', value: x.create },
+          { label: 'Add device', value: x.addDevice },
+          ...(x.fill ? [{ label: 'Fill empty fields', value: x.fill }] : []),
+          { label: 'Skip (exists)', value: x.skip },
+          { label: 'Merged rows', value: x.merge },
+          { label: 'Errors', value: x.error, isError: true },
+          { label: 'Warnings', value: x.warning },
+        ]
+      : [
+          { label: 'Create ticket', value: x.create + x.createWithCustomer },
+          { label: 'New customers', value: x.createWithCustomer },
+          { label: 'Skipped', value: x.skip },
+          { label: 'Errors', value: x.error, isError: true },
+          { label: 'Warnings', value: x.warning },
+        ];
   return (
     <Grid columns={{ minWidth: 150, max: 6 }} gap={3}>
       {items.map((i) => (
@@ -266,8 +289,8 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
   const { shop } = useSession();
   const showToast = useToast();
   const isNarrow = useMediaQuery('(max-width: 1180px)');
-  const hasProblems = !!preview.counts && (preview.counts.error > 0 || preview.counts.warning > 0);
-  const [show, setShow] = useState<ImportRowsFilter>(hasProblems ? 'problems' : 'all');
+  const hasProblems = preview.counts.error > 0 || preview.counts.warning > 0;
+  const [show, setShow] = useState<ImportPreviewShow>(hasProblems ? 'problems' : 'all');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
@@ -305,13 +328,13 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
         const warnings = r.messages.filter((m) => m.level === 'warning').length;
         return (
           <VStack gap={1} hAlign="start">
-            <Badge variant={o.variant} label={r.outcome === 'SKIP_IMPORTED' && r.existingTicketLabel ? `Imported as ${r.existingTicketLabel}` : o.label} />
+            <Badge variant={o.variant} label={outcomeLabel(r)} />
             {warnings ? <Badge variant="warning" label={`${warnings} warning${warnings === 1 ? '' : 's'}`} /> : null}
           </VStack>
         );
       },
     },
-    ...(isTickets ? [{ key: 'old', header: 'Old #', width: pixel(88), renderCell: (r: Row) => <Text>{r.display.oldRef ?? '—'}</Text> }] : []),
+    ...(isTickets ? [{ key: 'old', header: 'Old #', width: pixel(88), renderCell: (r: Row) => <Text>{r.display.externalRef ?? '—'}</Text> }] : []),
     {
       key: 'customer',
       header: 'Customer',
@@ -320,6 +343,11 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
         <VStack gap={0.5}>
           <Text>{r.display.name ?? '—'}</Text>
           {r.display.phone ? <Text type="supporting">{r.display.phone}</Text> : null}
+          {r.existingCustomer && r.outcome !== 'SKIP' ? (
+            <Text type="supporting" color="secondary">
+              {`Existing customer: ${r.existingCustomer.name}`}
+            </Text>
+          ) : null}
           {r.display.email ? (
             <Text type="supporting" color="secondary">
               {r.display.email}
@@ -334,7 +362,7 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
       ),
     },
     ...(isNarrow ? [] : [{ key: 'device', header: 'Device', width: proportional(2, { minWidth: 140 }), renderCell: (r: Row) => <Text>{deviceText(r)}</Text> }]),
-    ...(isTickets ? [{ key: 'status', header: 'Status', width: pixel(120), renderCell: (r: Row) => <Text>{r.display.status ?? '—'}</Text> }] : []),
+    ...(isTickets ? [{ key: 'status', header: 'Status', width: pixel(120), renderCell: (r: Row) => <Text>{r.display.statusName ?? '—'}</Text> }] : []),
     {
       key: 'messages',
       header: 'Messages',
@@ -347,12 +375,7 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
                 key={i}
                 label={
                   <Text type="supporting" weight={m.level === 'error' ? 'semibold' : undefined}>
-                    {m.text}{' '}
-                    {m.link ? (
-                      <Link href={m.link.href} target="_blank" type="supporting">
-                        {m.link.label}
-                      </Link>
-                    ) : null}
+                    {m.text}
                   </Text>
                 }
               />
@@ -378,7 +401,7 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
               size="sm"
               value={show}
               onChange={(v) => {
-                setShow(v as ImportRowsFilter);
+                setShow(v as ImportPreviewShow);
                 setCursors([null]);
               }}
             >
@@ -400,7 +423,7 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
             onClick={() => {
               setDownloading(true);
               const date = new Date().toISOString().slice(0, 10);
-              void downloadFile(apiPath(IMPORT_PATHS.previewResult, { previewId: preview.previewId }), `repairos-${preview.kind}-dry-run-${date}.csv`)
+              void downloadFile(previewResultCsvPath(preview.previewId), importDryRunFilename(preview.kind, date))
                 .then((name) => showToast({ body: `Downloaded ${name}` }))
                 .catch((e) => showToast({ body: errorMessage(e), type: 'error' }))
                 .finally(() => setDownloading(false));
@@ -425,7 +448,7 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
             variant="compact"
             page={page}
             hasMore={!!rows.data.nextCursor}
-            pageSize={IMPORT_LIMITS.rowsPageSize}
+            pageSize={IMPORT_PREVIEW_PAGE_SIZE}
             totalItems={rows.data.total}
             onChange={(p) => {
               if (p > page && rows.data?.nextCursor) setCursors((c) => [...c, rows.data!.nextCursor]);
@@ -434,6 +457,19 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
           />
         </HStack>
       ) : null}
+    </VStack>
+  );
+}
+
+/** File-level notes from the API (passcodes ignored, full-name split, UK consent proof, phone region, dates, tax, deposits). */
+function PreviewNotices({ notices }: { notices: DataImportPreviewResponse['notices'] }) {
+  const shown = notices.filter((x) => x.code !== 'ENCODING_CONVERTED' && x.code !== 'NO_NOTIFICATIONS');
+  if (!shown.length) return null;
+  return (
+    <VStack gap={2}>
+      {shown.map((x) => (
+        <Banner key={x.code} status={x.level} title={x.text} />
+      ))}
     </VStack>
   );
 }
@@ -479,7 +515,7 @@ function useLeaveGuard(isDirty: boolean) {
   return dialog;
 }
 
-export function ImportWizardPage({ kind }: { kind: ImportKind }) {
+export function ImportWizardPage({ kind }: { kind: ImportKindParam }) {
   const { me } = useSession();
   const ticketsFlag = useFlag('import.openTickets');
   if (!can(me.permissions, 'data.import')) return <NoAccessImport />;
@@ -498,7 +534,7 @@ function NoAccessImport() {
   );
 }
 
-function Wizard({ kind }: { kind: ImportKind }) {
+function Wizard({ kind }: { kind: ImportKindParam }) {
   const { me, shop } = useSession();
   const qc = useQueryClient();
   const copy = COPY[kind];
@@ -509,6 +545,7 @@ function Wizard({ kind }: { kind: ImportKind }) {
 
   const [step, setStep] = useState(running ? 3 : 0);
   const [file, setFile] = useState<File | null>(null);
+  // The latest preview (from the upload or the last check): its previewId is what "Check rows" re-runs.
   const [upload, setUpload] = useState<DataImportPreviewResponse | null>(null);
   const [problem, setProblem] = useState<UploadProblem | null>(null);
   const [mapping, setMapping] = useState<Mapping>({});
@@ -518,9 +555,10 @@ function Wizard({ kind }: { kind: ImportKind }) {
   const [expired, setExpired] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [batchId, setBatchId] = useState<string | null>(running?.batchId ?? null);
-  const [inProgress, setInProgress] = useState<{ batchId: string; by?: string; at?: string } | null>(
-    running && !running.startedByMe ? { batchId: running.batchId, by: running.startedByName, at: running.startedAt } : null,
+  const [inProgress, setInProgress] = useState<{ batchId: string | null; byMe: boolean } | null>(
+    running && !running.startedByMe ? { batchId: running.batchId, byMe: false } : null,
   );
+  const [serverProblems, setServerProblems] = useState<string[]>([]);
   const doneHeading = useRef<HTMLHeadingElement>(null);
   const statuses = useTicketStatuses(kind === 'tickets');
 
@@ -531,9 +569,8 @@ function Wizard({ kind }: { kind: ImportKind }) {
     onSuccess: (p) => {
       setUpload(p);
       setMapping(initialMapping(p));
-      const sm: Record<string, string> = {};
-      for (const v of p.statusValues ?? []) sm[v.value] = v.closedOnly ? IMPORT_STATUS_SKIP : (v.suggestedStatusId ?? '');
-      setStatusMap(sm);
+      setStatusMap(initialStatusMap(p));
+      setServerProblems([]);
       setStep(1);
     },
     onError: (e) => handleBusy(e) || setProblem(uploadProblem(e, kind, loc)),
@@ -541,23 +578,39 @@ function Wizard({ kind }: { kind: ImportKind }) {
 
   const firstOpen = statuses.data?.items.find((s) => s.category === 'OPEN' && !s.isHidden)?.id ?? '';
   const effectiveStatusMap = useMemo(() => {
-    const out: Record<string, string> = {};
+    const out: ImportStatusMapping = {};
     for (const [k, v] of Object.entries(statusMap)) out[k] = v || (k === '' ? firstOpen : '');
     return out;
   }, [statusMap, firstOpen]);
 
   const check = useMutation({
-    mutationFn: () =>
-      postImportPreview({
-        kind,
-        file: file!,
-        mapping: Object.entries(mapping).map(([index, target]) => ({ index: Number(index), target })),
+    mutationFn: async () => {
+      const input = {
+        mapping: toImportMapping(upload!.columns, mapping),
         existingMode: kind === 'customers' ? existingMode : undefined,
         statusMapping: kind === 'tickets' ? effectiveStatusMap : undefined,
-      }),
+      };
+      try {
+        // "Check rows" / "Check again": the file already uploaded with this preview, new matching (no re-upload).
+        return await recheckImport((dryRun ?? upload)!.previewId, input);
+      } catch (e) {
+        // 410: the uploaded file is gone after 30 minutes; the browser still has it, so send it again.
+        if (isApiRequestError(e) && e.body.code === 'IMPORT_PREVIEW_EXPIRED' && file) return postImportPreview({ kind, file, ...input });
+        throw e;
+      }
+    },
     onSuccess: (p) => {
-      setDryRun(p);
+      setUpload(p);
       setExpired(false);
+      if (p.mappingProblems.length) {
+        // The API's rules win: stay on Match columns with its sentences.
+        setServerProblems(p.mappingProblems);
+        setDryRun(null);
+        setStep(1);
+        return;
+      }
+      setServerProblems([]);
+      setDryRun(p);
       setStep(2);
     },
     onError: (e) => {
@@ -582,10 +635,11 @@ function Wizard({ kind }: { kind: ImportKind }) {
 
   function handleBusy(e: unknown): boolean {
     if (isApiRequestError(e) && e.body.code === 'IMPORT_IN_PROGRESS') {
-      const d = ImportInProgressDetails.safeParse(e.body.details);
-      setInProgress({ batchId: d.success ? d.data.batchId : '' });
-      if (d.success) {
-        setBatchId(d.data.batchId);
+      const d = InProgressDetails.safeParse(e.body.details);
+      const id = d.success ? (d.data.batchId ?? null) : null;
+      setInProgress({ batchId: id, byMe: false });
+      if (id) {
+        setBatchId(id);
         setStep(3);
       }
       return true;
@@ -617,14 +671,15 @@ function Wizard({ kind }: { kind: ImportKind }) {
     setBatchId(null);
     setInProgress(null);
     setProblem(null);
+    setServerProblems([]);
   };
 
   const choose = (f: File | null) => {
     setProblem(null);
     setFile(f);
     if (!f) return;
-    if (f.size > IMPORT_LIMITS.maxBytes) {
-      setProblem({ field: { type: 'error', message: 'This file is larger than 4 MB. Split it into smaller files.' }, banner: null });
+    if (f.size > IMPORT_MAX_BYTES) {
+      setProblem({ field: { type: 'error', message: TOO_BIG }, banner: null });
       return;
     }
     readPreview.mutate(f);
@@ -632,10 +687,9 @@ function Wizard({ kind }: { kind: ImportKind }) {
 
   const columns = upload?.columns ?? [];
   const dups = duplicateTargets(columns, mapping);
-  const ruleProblem = mappingProblem(kind, mapping);
+  const ruleProblem = mappingProblem(kind, columns, mapping);
   const unchosenStatuses = Object.entries(effectiveStatusMap).filter(([, v]) => !v).length;
   const canCheck = !!file && dups.size === 0 && !ruleProblem && unchosenStatuses === 0 && online && write.canWrite;
-  const used = new Set(Object.values(mapping));
 
   const fieldOpts = useMemo(() => fieldOptions(kind), [kind]);
   type ColRow = (typeof columns)[number] & { id: string };
@@ -659,7 +713,7 @@ function Wizard({ kind }: { kind: ImportKind }) {
           ) : null}
           {c.neverImported ? (
             <Text type="supporting" color="secondary">
-              Passcodes aren&apos;t imported. Ask the customer at the counter.
+              {PASSCODE_COLUMN_MESSAGE}
             </Text>
           ) : null}
         </VStack>
@@ -678,8 +732,8 @@ function Wizard({ kind }: { kind: ImportKind }) {
             size="sm"
             hasSearch
             isDisabled={c.neverImported}
-            value={mapping[c.index] ?? IMPORT_IGNORE}
-            onChange={(v) => setMapping((m) => ({ ...m, [c.index]: v ?? IMPORT_IGNORE }))}
+            value={mapping[c.index] ?? IGNORE}
+            onChange={(v) => setMapping((m) => ({ ...m, [c.index]: v ?? IGNORE }))}
             options={fieldOpts}
             status={dup ? { type: 'error', message: `Already used by “${dup}”` } : undefined}
           />
@@ -691,16 +745,16 @@ function Wizard({ kind }: { kind: ImportKind }) {
       header: 'Status',
       width: pixel(140),
       renderCell: (c) => {
-        const t = mapping[c.index] ?? IMPORT_IGNORE;
+        const t = mapping[c.index] ?? IGNORE;
         if (c.neverImported) return <Badge variant="warning" label="Never imported" />;
-        if (t === IMPORT_IGNORE) return <Badge label="Ignored" />;
+        if (t === IGNORE) return <Badge label="Ignored" />;
         if (c.autoMatched && c.suggestedField === t) return <Badge variant="info" label="Auto-matched" />;
         return <Badge variant="success" label="Matched" />;
       },
     },
   ];
 
-  const statusRows = (upload?.statusValues ?? []).map((v) => ({ ...v, id: v.value || '(empty)' }));
+  const statusRows = (upload?.statusValues ?? []).map((v) => ({ ...v, id: v.key || '(empty)' }));
   const statusOpts = useMemo(() => statusOptions(statuses.data?.items ?? []), [statuses.data]);
   const statusColumns: TableColumn<(typeof statusRows)[number]>[] = [
     { key: 'value', header: 'Status in your file', width: proportional(2, { minWidth: 160 }), renderCell: (v) => <Text>{v.value || '(empty)'}</Text> },
@@ -718,23 +772,23 @@ function Wizard({ kind }: { kind: ImportKind }) {
             isDisabled={v.closedOnly}
             disabledMessage={v.closedOnly ? 'Only repairs still in the shop are imported.' : undefined}
             placeholder="Choose a status"
-            value={effectiveStatusMap[v.value] ?? ''}
-            onChange={(x) => setStatusMap((m) => ({ ...m, [v.value]: x ?? '' }))}
+            value={effectiveStatusMap[v.key] ?? ''}
+            onChange={(x) => setStatusMap((m) => ({ ...m, [v.key]: x ?? '' }))}
             options={statusOpts}
           />
-          {!v.closedOnly && v.suggestedStatusId && statusMap[v.value] === v.suggestedStatusId ? <Badge variant="info" label="Suggested" /> : null}
+          {!v.closedOnly && v.suggestedStatusId && statusMap[v.key] === v.suggestedStatusId ? <Badge variant="info" label="Suggested" /> : null}
         </HStack>
       ),
     },
   ];
 
-  const importable = dryRun?.importableRows ?? 0;
+  const importable = dryRun?.counts.importable ?? 0;
   const tnp = dryRun?.ticketNumberPreview ?? null;
   const confirmTitle = kind === 'customers' ? `Import ${n(importable, loc)} customers?` : `Import ${n(importable, loc)} open repairs?`;
   const confirmDescription =
     kind === 'customers'
       ? 'No messages are sent to customers. You can undo this import for 7 days, as long as nothing it created has been used.'
-      : `${tnp ? `They get ticket numbers ${tnp.from} to ${tnp.to}. ` : ''}No messages are sent to customers. You can undo for 7 days if nothing has changed on them and no new ticket was created after them.`;
+      : `${tnp ? `They get ticket numbers ${tnp.fromLabel} to ${tnp.toLabel}. ` : ''}No messages are sent to customers. You can undo for 7 days if nothing has changed on them and no new ticket was created after them.`;
   const offlineTip = online ? undefined : "You're offline";
 
   const footer = (back: (() => void) | null, primary: React.ReactNode) => (
@@ -780,13 +834,8 @@ function Wizard({ kind }: { kind: ImportKind }) {
           <Banner
             status="info"
             title="An import is running"
-            description={
-              inProgress.by
-                ? `${inProgress.by} started importing ${running?.kind === 'TICKETS' ? 'open repairs' : 'customers'}${
-                    inProgress.at ? ` at ${new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', timeZone: shop.timezone }).format(new Date(inProgress.at))}` : ''
-                  }. You can start another one when it finishes.`
-                : 'You can start another one when it finishes.'
-            }
+            description={`Someone in your shop is importing ${running?.kind === 'tickets' ? 'open repairs' : 'customers'}. You can start another one when it finishes.`}
+            endContent={inProgress.batchId ? <Button label="View it" size="sm" variant="ghost" href={`/settings/imports/${encodeURIComponent(inProgress.batchId)}`} /> : undefined}
           />
         ) : null}
 
@@ -798,7 +847,7 @@ function Wizard({ kind }: { kind: ImportKind }) {
                 label="CSV file"
                 mode="dropzone"
                 accept=".csv,text/csv"
-                maxSize={IMPORT_LIMITS.maxBytes}
+                maxSize={IMPORT_MAX_BYTES}
                 value={file}
                 onChange={(f) => choose(Array.isArray(f) ? (f[0] ?? null) : f)}
                 description={copy.uploadDescription}
@@ -813,7 +862,7 @@ function Wizard({ kind }: { kind: ImportKind }) {
                   label="Download the template"
                   variant="secondary"
                   icon={<Icon icon={ArrowDownTrayIcon} size="sm" />}
-                  onClick={() => void downloadFile(templatePath(kind), `repairos-${kind}-template.csv`).catch(() => undefined)}
+                  onClick={() => void downloadFile(templatePath(kind), importTemplateFilename(kind)).catch(() => undefined)}
                 />
                 <Text type="supporting" color="secondary">
                   {`The template has example rows for ${countryLabel(shop.country)}. Keep the header row.`}
@@ -839,7 +888,11 @@ function Wizard({ kind }: { kind: ImportKind }) {
               <Banner status="error" title="The check failed" description={errorMessage(check.error)} />
             ) : null}
             <Table aria-label="Match columns" data={columns.map((c) => ({ ...c, id: String(c.index) }))} idKey="id" columns={matchColumns} density="compact" />
-            {ruleProblem ? <Banner status="error" title={ruleProblem} /> : null}
+            {ruleProblem ? (
+              <Banner status="error" title={ruleProblem} />
+            ) : serverProblems.length ? (
+              <Banner status="error" title={serverProblems[0]!} description={serverProblems.length > 1 ? serverProblems.slice(1).join(' ') : undefined} />
+            ) : null}
 
             {kind === 'customers' ? (
               <VStack gap={2}>
@@ -864,32 +917,10 @@ function Wizard({ kind }: { kind: ImportKind }) {
                     <Text color="secondary">No status column matched. Every repair starts in your first open status.</Text>
                   )}
                   {unchosenStatuses ? <Banner status="error" title={`Choose a status for ${unchosenStatuses} value${unchosenStatuses === 1 ? '' : 's'}`} /> : null}
-                  <Banner status="info" title={`Dates are read as ${importDateOrder(shop.country)}, your shop's format. 2025-03-04 also works.`} />
-                  <Text type="supporting" color="secondary">
-                    Estimates become one line “Estimate from previous system” using your services tax. Check tax on imported estimates.
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    Deposits paid before aren&apos;t recorded as payments. They show on the ticket, and you record them at checkout as “Paid before RepairOS”.
-                  </Text>
                 </VStack>
               </Section>
             )}
-            {kind === 'customers' && shop.country === 'GB' && used.has('marketing_consent') ? (
-              <VStack gap={1}>
-                <Banner status="warning" title="Only import consent you can prove you collected." />
-                <Text type="supporting" color="secondary">
-                  Imported consent is labelled “Imported from previous system” on each customer.
-                </Text>
-              </VStack>
-            ) : null}
-            <Banner
-              status="info"
-              title={
-                shop.country === 'PK'
-                  ? 'Numbers like 0300 1234567 become +92 300 1234567.'
-                  : `Phone numbers without a country code are read as ${shop.country === 'GB' ? 'UK' : 'US'} numbers.`
-              }
-            />
+            <PreviewNotices notices={upload.notices} />
             {footer(
               () => setStep(0),
               <WriteButton
@@ -911,7 +942,7 @@ function Wizard({ kind }: { kind: ImportKind }) {
               {kind === 'customers'
                 ? `${n(dryRun.rowCount, loc)} rows: ${n(importable, loc)} will be imported${dryRun.counts?.error ? `, ${n(dryRun.counts.error, loc)} have errors and will be left out` : ''}.`
                 : tnp
-                  ? `${n(importable, loc)} repairs will get ticket numbers ${tnp.from} to ${tnp.to}.`
+                  ? `${n(importable, loc)} repairs will get ticket numbers ${tnp.fromLabel} to ${tnp.toLabel}.`
                   : `${n(importable, loc)} repairs will be imported.`}
             </Text>
             {expired ? (
@@ -929,7 +960,7 @@ function Wizard({ kind }: { kind: ImportKind }) {
               <WriteButton
                 label={`Import ${n(importable, loc)} rows`}
                 variant="primary"
-                isDisabled={importable === 0 || expired || !online}
+                isDisabled={!dryRun.canCommit || importable === 0 || expired || !online}
                 tooltip={importable === 0 ? 'Nothing to import' : offlineTip}
                 onClick={() => setConfirming(true)}
               />,

@@ -1042,7 +1042,7 @@ Staging QA uses the existing `/dev/outbox` to read the new emails (verification,
 
 | Item | Ruling |
 |---|---|
-| U10 | Widen CSP `frame-src` to `https://www.youtube-nocookie.com` and `https://player.vimeo.com` only. Videos play in-app after the click-to-load step (nothing loads before the click). |
+| U10 | **Revised after QA (OBS-2):** `frame-src` allows `https://www.youtube-nocookie.com` and `https://player.vimeo.com` only on `/help/*`; app pages send `frame-src 'none'`. In-app slots (side panel, welcome dialog) show **Watch video** and open `/help/{slug}?play=1#video` in a new tab. Smaller CSP surface on signed-in pages; the first ruling (play in-app) is withdrawn. |
 | U14 | Accepted: "Was this helpful?" only in the in-app panel. |
 | U26 | Accepted: Subscribe and Shop details can't be skipped. |
 | U28 | Accepted: "We'll reply by email." until the product owner sets P16. |

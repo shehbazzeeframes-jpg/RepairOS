@@ -31,6 +31,7 @@ import { downloadFile } from '@/lib/download';
 import { errorMessage } from '@/lib/errors';
 import { useFlag } from '@/lib/flags';
 import { errorsCsvPath, isActiveStatus, n, useImportBatch, useImportBatches } from '@/lib/imports-api';
+import { countLabel } from '@/lib/plural';
 import { can } from '@/lib/permissions';
 import { useSession } from '@/lib/shop-context';
 import {
@@ -45,12 +46,13 @@ import {
   useUndoneToast,
 } from './ImportParts';
 
-function resultText(b: ImportBatchSummary, loc: string): string {
+/** The history row's result (exported for the copy tests). */
+export function resultText(b: ImportBatchSummary, loc: string): string {
   if (b.kind === 'tickets') {
     const range = b.ticketNumbers ? ` · ${b.ticketNumbers.fromLabel}–${b.ticketNumbers.toLabel}` : '';
-    return `${n(b.createdCount, loc)} tickets${range}`;
+    return `${countLabel(b.createdCount, 'ticket', loc)}${range}`;
   }
-  return `${n(b.createdCount + b.updatedCount, loc)} imported${b.errorCount ? ` · ${n(b.errorCount, loc)} errors` : ''}`;
+  return `${n(b.createdCount + b.updatedCount, loc)} imported${b.errorCount ? ` · ${countLabel(b.errorCount, 'error', loc)}` : ''}`;
 }
 
 /** The list has `undoUntil` only; the detail's `undo` block says whether undo is allowed right now. */

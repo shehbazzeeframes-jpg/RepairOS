@@ -53,7 +53,7 @@ test('price list: services table, search, new service, import wizard with error 
   await wizard.getByRole('button', { name: 'Import 3 valid rows' }).click();
   await expect(wizard.getByText('2 created · 1 updated · 1 skipped').first()).toBeVisible();
   const errs = page.waitForEvent('download');
-  await wizard.getByRole('button', { name: 'Download 1 rows with errors' }).click();
+  await wizard.getByRole('button', { name: 'Download 1 row with errors' }).click();
   expect((await errs).suggestedFilename()).toBe('price-list-errors.csv');
   await wizard.getByRole('button', { name: 'Close', exact: true }).last().click();
 

@@ -44,6 +44,7 @@ import {
   retryAtLabel,
   supportContext,
 } from '@/lib/support';
+import { countLabel } from '@/lib/plural';
 
 const TOPIC_OPTIONS = SupportTopic.options.map((t) => ({
   value: t,
@@ -215,7 +216,7 @@ function ContactSupportBody({
             {/* TextArea shows the count (maxLength); a polite announcement only near the limit (spec §6). */}
             <VisuallyHidden aria-live="polite">
               {nearLimit
-                ? `${(SUPPORT_MESSAGE_MAX - message.length).toLocaleString('en-US')} characters left`
+                ? `${countLabel(SUPPORT_MESSAGE_MAX - message.length, 'character', 'en-US')} left`
                 : ''}
             </VisuallyHidden>
             <Text>

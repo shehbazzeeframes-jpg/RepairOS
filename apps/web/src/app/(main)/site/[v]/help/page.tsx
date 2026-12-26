@@ -12,6 +12,7 @@ import { SiteFrame } from '@/components/site/SiteFrame';
 import { helpAreas, loadHelpArticles, searchTextOf } from '@/lib/content/load';
 import type { HelpSearchEntry } from '@/lib/help/search';
 import { pageMetadata, sessionVariantParams } from '@/lib/site/metadata';
+import { countLabel } from '@/lib/plural';
 
 export const dynamicParams = false;
 export const generateStaticParams = sessionVariantParams;
@@ -80,7 +81,7 @@ export default function HelpIndexPage() {
                   <VStack gap={1}>
                     <Heading level={2}>{area.label}</Heading>
                     <Text type="supporting" color="secondary">
-                      {area.count === 1 ? '1 article' : `${area.count} articles`}
+                      {countLabel(area.count, 'article')}
                     </Text>
                     <Text>{area.purpose}</Text>
                   </VStack>

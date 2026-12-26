@@ -35,6 +35,7 @@ import { isApiRequestError } from '@/lib/api';
 import { downloadFile } from '@/lib/download';
 import { errorMessage } from '@/lib/errors';
 import { cancelBatch, errorsCsvPath, fetchBatch, importsKeys, n, resumeBatch, retryBatch, undoBatch } from '@/lib/imports-api';
+import { countLabel, pluralNoun } from '@/lib/plural';
 import { useSession } from '@/lib/shop-context';
 import { openSupport } from '@/lib/support';
 
@@ -60,7 +61,7 @@ export function ImportBatchStatusBadge({ batch }: { batch: Pick<ImportBatchSumma
 }
 
 export const kindNoun = (b: Pick<ImportBatchSummary, 'kind'>, count = 2) =>
-  b.kind === 'customers' ? (count === 1 ? 'customer' : 'customers') : count === 1 ? 'open repair' : 'open repairs';
+  pluralNoun(count, b.kind === 'customers' ? 'customer' : 'open repair');
 
 /** "2 Jan 2027" in the shop's zone. */
 export function shopDate(iso: string, locale: string, timeZone: string, withYear = true): string {
@@ -94,11 +95,11 @@ export function ImportProgressCard({ batch }: { batch: ImportBatchSummary }) {
           value={batch.progressRows}
           max={Math.max(batch.rowCount, 1)}
           hasValueLabel
-          formatValueLabel={(v, m) => `${n(v, loc)} of ${n(m, loc)} rows`}
+          formatValueLabel={(v, m) => `${n(v, loc)} of ${countLabel(m, 'row', loc)}`}
         />
       )}
       {undoing ? null : (
-        <Text aria-live="polite">{`${n(spoken, loc)} of ${n(batch.rowCount, loc)} rows imported.`}</Text>
+        <Text aria-live="polite">{`${n(spoken, loc)} of ${countLabel(batch.rowCount, 'row', loc)} imported.`}</Text>
       )}
       <Text type="supporting" color="secondary">
         You can leave this page. The import keeps running, and we&apos;ll email you when it&apos;s done. <Link href="/settings/imports">Imports history</Link>
@@ -169,7 +170,7 @@ export function ImportDone({ batch, headingRef, onImportAnother }: { batch: Impo
         <Banner
           status="error"
           title={`The import stopped at row ${n(at, loc)}`}
-          description={`The first ${n(at, loc)} rows are imported. Resume to continue from there.`}
+          description={`${at === 1 ? 'The first row is' : `The first ${n(at, loc)} rows are`} imported. Resume to continue from there.`}
           endContent={
             <HStack gap={2}>
               {batch.canResume ? <ResumeButton batch={batch} /> : null}
@@ -183,8 +184,8 @@ export function ImportDone({ batch, headingRef, onImportAnother }: { batch: Impo
   const withErrors = batch.status === 'COMPLETED_WITH_ERRORS' && batch.errorCount > 0;
   const imported = batch.createdCount;
   const title = isTickets
-    ? `${n(imported, loc)} open repair${imported === 1 ? '' : 's'} imported${withErrors ? `, ${n(batch.errorCount, loc)} rows left out` : ''}`
-    : `${n(imported + batch.updatedCount, loc)} customers imported${withErrors ? `, ${n(batch.errorCount, loc)} rows left out` : ''}`;
+    ? `${countLabel(imported, 'open repair', loc)} imported${withErrors ? `, ${countLabel(batch.errorCount, 'row', loc)} left out` : ''}`
+    : `${countLabel(imported + batch.updatedCount, 'customer', loc)} imported${withErrors ? `, ${countLabel(batch.errorCount, 'row', loc)} left out` : ''}`;
   return (
     <VStack gap={4} hAlign="start">
       <HStack gap={2} vAlign="center">
@@ -210,7 +211,7 @@ export function ImportDone({ batch, headingRef, onImportAnother }: { batch: Impo
           variant="primary"
           href={`${isTickets ? '/tickets' : '/customers'}?importBatchId=${encodeURIComponent(batch.id)}`}
         />
-        {withErrors && !batch.errorsPurged ? <DownloadErrorsButton batch={batch} label={`Download ${n(batch.errorCount, loc)} rows with errors`} /> : null}
+        {withErrors && !batch.errorsPurged ? <DownloadErrorsButton batch={batch} label={`Download ${countLabel(batch.errorCount, 'row', loc)} with errors`} /> : null}
         {onImportAnother ? <Button label="Import another file" variant="secondary" onClick={onImportAnother} /> : null}
         <Button label="Imports history" variant="ghost" href="/settings/imports" />
       </HStack>
@@ -255,13 +256,14 @@ export function BatchCounts({ batch }: { batch: ImportBatchSummary }) {
 
 // ---------- Undo (§8.11) ----------
 
-function undoDescription(b: ImportBatchDetail, loc: string): string {
+/** The undo dialog's description (exported for the copy tests). */
+export function undoDescription(b: Pick<ImportBatchDetail, 'kind' | 'undo' | 'ticketNumbers'>, loc: string): string {
   const d = b.undo.deletes;
   if (b.kind === 'tickets') {
     const range = b.ticketNumbers ? ` (${b.ticketNumbers.fromLabel} to ${b.ticketNumbers.toLabel})` : '';
-    return `This permanently deletes the ${n(d.tickets, loc)} tickets${range} and the ${n(d.customers, loc)} customers this import created.${b.ticketNumbers ? ` The next new ticket will be ${b.ticketNumbers.fromLabel} again.` : ''} Nothing else in your shop changes. This can't be reversed.`;
+    return `This permanently deletes the ${countLabel(d.tickets, 'ticket', loc)}${range} and the ${countLabel(d.customers, 'customer', loc)} this import created.${b.ticketNumbers ? ` The next new ticket will be ${b.ticketNumbers.fromLabel} again.` : ''} Nothing else in your shop changes. This can't be reversed.`;
   }
-  return `This permanently deletes the ${n(d.customers, loc)} customers and ${n(d.devices, loc)} devices this import created. Details it filled in on existing customers stay as they are. Nothing else in your shop changes. This can't be reversed.`;
+  return `This permanently deletes the ${countLabel(d.customers, 'customer', loc)} and ${countLabel(d.devices, 'device', loc)} this import created. Details it filled in on existing customers stay as they are. Nothing else in your shop changes. This can't be reversed.`;
 }
 
 /**
@@ -399,7 +401,7 @@ export function useUndoneToast(batch: ImportBatchSummary | undefined) {
     const p = prev.current;
     prev.current = batch;
     if (p && batch && p.status === 'UNDOING' && batch.status === 'UNDONE') {
-      showToast({ body: `Import undone: ${n(batch.createdCount, shop.locale)} ${kindNoun(batch, batch.createdCount)} removed` });
+      showToast({ body: `Import undone: ${countLabel(batch.createdCount, kindNoun(batch, 1), shop.locale)} removed` });
     }
   }, [batch, shop.locale, showToast]);
 }

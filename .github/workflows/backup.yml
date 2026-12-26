@@ -1,0 +1,80 @@
+name: Backups
+# Story §6.5: nightly encrypted pg_dump of production + a monthly restore drill. Disabled until the product owner
+# creates the bucket and the age key pair: set repository variable BACKUPS_ENABLED=true and the secrets below
+# (docs/runbooks/backup-restore.md). Neon's own point-in-time restore stays the first line; this is the off-platform
+# copy that survives losing the Neon account.
+on:
+  schedule:
+    - cron: '23 2 * * *' # 02:23 UTC nightly (quiet for US, UK and PK shops)
+    - cron: '41 3 1 * *' # 03:41 UTC on the 1st: restore drill
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'backup or drill'
+        default: backup
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backups
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.BACKUPS_ENABLED == 'true' && (github.event.schedule == '23 2 * * *' || inputs.job == 'backup')
+    runs-on: ubuntu-latest
+    environment: production-backups # secrets live in this GitHub environment, reviewers optional
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }} # public key: not a secret
+      BACKUP_DEST: ${{ vars.BACKUP_DEST }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL: ${{ vars.BACKUP_S3_ENDPOINT }}
+      AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (Postgres 16 client, age)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16 age
+      - run: scripts/ops/backup.sh
+      - name: Heartbeat (uptime monitor expects one ping a day)
+        if: success() && env.BACKUP_HEARTBEAT_URL != ''
+        env:
+          BACKUP_HEARTBEAT_URL: ${{ secrets.BACKUP_HEARTBEAT_URL }}
+        run: curl -fsS -m 10 "$BACKUP_HEARTBEAT_URL" > /dev/null
+
+  drill:
+    if: vars.BACKUPS_ENABLED == 'true' && (github.event.schedule == '41 3 1 * *' || inputs.job == 'drill')
+    runs-on: ubuntu-latest
+    environment: production-backups
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: drill
+          POSTGRES_PASSWORD: drill
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U drill" --health-interval 5s --health-retries 10
+    env:
+      RESTORE_ADMIN_URL: postgresql://drill:drill@localhost:5432/postgres
+      BACKUP_SOURCE: ${{ vars.BACKUP_DEST }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+      AWS_ENDPOINT_URL: ${{ vars.BACKUP_S3_ENDPOINT }}
+      AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16 age || sudo apt-get install -y -qq postgresql-client age
+      - name: Restore newest backup into the throwaway service database and check it
+        env:
+          DRILL_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+        run: |
+          umask 077
+          printf '%s\n' "$DRILL_AGE_IDENTITY" > "$RUNNER_TEMP/id.txt"
+          BACKUP_AGE_IDENTITY="$RUNNER_TEMP/id.txt" scripts/ops/restore-drill.sh
+          rm -f "$RUNNER_TEMP/id.txt"

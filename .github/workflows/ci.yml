@@ -43,6 +43,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Vercel crons fit the plan (BF5; repository variable VERCEL_PLAN, default hobby)
+        run: node scripts/ops/vercel-crons.mjs --check
+        env:
+          VERCEL_PLAN: ${{ vars.VERCEL_PLAN || 'hobby' }}
       - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck

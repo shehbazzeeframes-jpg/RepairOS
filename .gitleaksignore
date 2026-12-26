@@ -1,0 +1,12 @@
+# gitleaks: reviewed findings that are test fixtures, not secrets (story §1.6, SEC-19). Reviewed 2026-12-26 by DevOps.
+# One line per finding (commit:file:rule:line). A new finding is never added here without a review note in the PR.
+aad97a599dab54b46410aa593f28169c70e04c04:packages/observability/src/observability.test.ts:generic-api-key:9
+9d963192d9ab30f2a3fb1ee6a875acf84f009991:apps/api/test/imports.test.ts:generic-api-key:314
+ac72145445c18978bc131ffb97653be2116c6cf3:apps/api/test/api.test.ts:stripe-access-token:420
+ac72145445c18978bc131ffb97653be2116c6cf3:apps/api/test/sprint2-db.test.ts:stripe-access-token:420
+b7dbb73601e1f5fe7aa87e94f4ec885da6e443ac:apps/api/test/vercel-queues.test.ts:generic-api-key:19
+957d18a4c4daf189c9149edaa0423cdfdae28bb8:e2e/tests/support/ssr.ts:generic-api-key:8
+c0ae42e67f26e79c8c8bedb3e10e8e8b688f1989:apps/api/src/common/log-redact.test.ts:generic-api-key:4
+fc4154b6e47d883fc2bf54bd160a51655f158ff2:apps/api/test/public-client-ip.test.ts:generic-api-key:22
+f92c6b91236ecc9056413a0c6c90799e8145ea7a:apps/api/test/sprint2-db.test.ts:generic-api-key:407
+e3d7ce0728e3ae0dad04b16f6675e055b7bb2e35:apps/api/test/api.test.ts:generic-api-key:383

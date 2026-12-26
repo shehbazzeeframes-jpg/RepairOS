@@ -319,6 +319,15 @@ export type MeResponse = z.infer<typeof MeResponse>;
 export const SetActiveShopInput = z.object({ shopId: z.string() });
 export type SetActiveShopInput = z.infer<typeof SetActiveShopInput>;
 
-/** GET /api/health */
-export const HealthResponse = z.object({ status: z.literal('ok'), db: z.enum(['up', 'down']), version: z.string() });
+/**
+ * GET /api/health (Sprint 7 PB5.1): 200 with `status: "ok"`, or 503 `"degraded"` when the database or Redis is down.
+ * `cron`: the daily job's last run (`unknown` before the first heartbeat). `version` only for internal callers (SEC-18).
+ */
+export const HealthResponse = z.object({
+  status: z.enum(['ok', 'degraded']),
+  db: z.enum(['up', 'down']),
+  redis: z.enum(['up', 'down']),
+  cron: z.enum(['ok', 'stale', 'unknown']),
+  version: z.string().optional(),
+});
 export type HealthResponse = z.infer<typeof HealthResponse>;

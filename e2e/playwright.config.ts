@@ -62,6 +62,9 @@ export default defineConfig({
             NEXT_TELEMETRY_DISABLED: '1',
             // The dev outbox page is a 404 in production builds; the e2e build opts in.
             NEXT_PUBLIC_DEV_OUTBOX: '1',
+            // Sprint 7 S8: every mocked spec (incl. print documents) runs under the ENFORCED page CSP, so a script
+            // or style the policy would block fails a test instead of only filing a report in production.
+            CSP_MODE: 'enforce',
           },
         },
       ],

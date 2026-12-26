@@ -24,6 +24,11 @@ export class RateLimitStore implements OnModuleDestroy {
     this.prefix = config.rateLimitPrefix;
   }
 
+  /** Sprint 7 (health, cron heartbeat): the shared connection, for short operational reads/writes only. */
+  get client(): Redis {
+    return this.redis;
+  }
+
   /** Counts one hit; returns whether it is within `max` per `windowSeconds` and the seconds until the window resets. */
   async hit(name: string, subject: string, max: number, windowSeconds: number): Promise<{ allowed: boolean; retryAfter: number; count: number }> {
     const key = `${this.prefix}:${name}:${subject}`;

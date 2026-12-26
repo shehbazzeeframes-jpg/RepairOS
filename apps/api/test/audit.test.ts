@@ -400,7 +400,9 @@ describe('Sprint 2 audit rows (A12)', () => {
     expect(label('ticket_status.reordered')).toBe('Audit Shop 2');
     expect(label('shop.ticket_settings_updated')).toBe('Audit Shop 2');
     const all = JSON.stringify(await auditOf(adminDb, owner.shopId));
-    for (const pii of ['Audrey', 'Audit Audit', sprint2.ticket.customer.phones[0]!.e164, sprint2.ticket.device.imei!, '5555']) expect(all).not.toContain(pii);
+    for (const pii of ['Audrey', 'Audit Audit', sprint2.ticket.customer.phones[0]!.e164, sprint2.ticket.device.imei!]) expect(all).not.toContain(pii);
+    // Sprint 7 BF2: the PIN as a whole token only: generated ids may contain the substring "5555".
+    expect(all).not.toMatch(/(?<![A-Za-z0-9])5555(?![A-Za-z0-9])/);
     const settings = AuditEventDetail.parse(
       (await owner.agent.get(`/api/audit-events/${page.items.find((i) => i.action === 'shop.ticket_settings_updated')!.id}`).expect(200)).body,
     );

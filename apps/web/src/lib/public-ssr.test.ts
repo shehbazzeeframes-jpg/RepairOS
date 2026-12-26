@@ -6,11 +6,19 @@ import { CLIENT_IP_HEADER, DEV_INTERNAL_SSR_SECRET, INTERNAL_SECRET_HEADER, clie
 const h = (o: Record<string, string>) => new Headers(o);
 
 describe('public page server loader (H1)', () => {
-  it('takes the first x-forwarded-for hop, else x-real-ip', () => {
-    expect(clientIpFrom(h({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'x-real-ip': '10.0.0.1' }))).toBe('203.0.113.7');
-    expect(clientIpFrom(h({ 'x-real-ip': '198.51.100.4' }))).toBe('198.51.100.4');
-    expect(clientIpFrom(h({ 'x-forwarded-for': 'garbage', 'x-real-ip': '2001:db8::1' }))).toBe('2001:db8::1');
-    expect(clientIpFrom(h({}))).toBeNull();
+  it('SEC-13: takes the hop the platform appended (right-most by default, TRUST_PROXY hops), else x-real-ip', () => {
+    const env = {};
+    // A client-written left-most entry is never trusted.
+    expect(clientIpFrom(h({ 'x-forwarded-for': '1.2.3.4, 203.0.113.7' }), env)).toBe('203.0.113.7');
+    expect(clientIpFrom(h({ 'x-forwarded-for': '1.2.3.4, 203.0.113.7, 10.0.0.1' }), { TRUST_PROXY: '2' })).toBe('203.0.113.7');
+    expect(clientIpFrom(h({ 'x-forwarded-for': '203.0.113.7' }), { TRUST_PROXY: '3' })).toBe('203.0.113.7');
+    expect(clientIpFrom(h({ 'x-forwarded-for': '1.2.3.4, 203.0.113.7' }), { TRUST_PROXY: 'loopback' })).toBe('203.0.113.7');
+    // Vercel: its own header wins over anything in X-Forwarded-For.
+    expect(clientIpFrom(h({ 'x-forwarded-for': '1.2.3.4', 'x-vercel-forwarded-for': '198.51.100.9' }), { VERCEL: '1' })).toBe('198.51.100.9');
+    expect(clientIpFrom(h({ 'x-forwarded-for': '1.2.3.4', 'x-vercel-forwarded-for': '198.51.100.9' }), env)).toBe('1.2.3.4');
+    expect(clientIpFrom(h({ 'x-real-ip': '198.51.100.4' }), env)).toBe('198.51.100.4');
+    expect(clientIpFrom(h({ 'x-forwarded-for': 'garbage', 'x-real-ip': '2001:db8::1' }), env)).toBeNull();
+    expect(clientIpFrom(h({}), env)).toBeNull();
     expect(normalizeIp('[2001:db8::1]:443')).toBe('2001:db8::1');
     expect(normalizeIp('203.0.113.7:5123')).toBe('203.0.113.7');
     expect(normalizeIp('fe80::1%eth0')).toBe('fe80::1');

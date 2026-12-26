@@ -1,0 +1,21 @@
+# gitleaks config (story §1.6). Default rules plus allow-lists for values that are fake on purpose and never used
+# outside local/CI stacks. Add a path here only with a comment saying why the value is not a secret.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known fake values"
+paths = [
+  # Load-test stack: fixed, documented throwaway values for a local Docker stack (loadtest/README.md).
+  '''^loadtest/config/''',
+  # Documentation of variable names with placeholder values.
+  '''^\.env\.example$''',
+  '''^pnpm-lock\.yaml$''',
+]
+regexes = [
+  # CI-only values visible in .github/workflows/ci.yml (named as CI-only there).
+  '''ci-only-secret-not-used-anywhere-else-000''',
+  '''Y2ktb25seS1rZXktMzItYnl0ZXMtbG9uZy0wMDAwMDA=''',
+  # Stripe/Twilio documented test fixtures used by unit tests.
+  '''whsec_test_[A-Za-z0-9_]*''',
+]

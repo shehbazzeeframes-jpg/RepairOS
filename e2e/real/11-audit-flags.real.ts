@@ -82,35 +82,68 @@ test('AUD-03 merely viewing Timesheets must not write "Exported timesheet" audit
 });
 
 test.describe('Timesheet flags and the long-shift clock warning (C1.4, C2.4)', () => {
-  test('FLAG-01 a >14h open entry shows the top-bar warning and "Long shift"/"Still open" flags with Needs review', async ({
-    page,
-  }) => {
-    const owner = await newOwnerShop('US', 'Flags');
-    const tEmail = uniqueEmail('longshift');
-    const tech = await addMemberApi(owner.ctx, tEmail, 'TECHNICIAN', 'Larry Long');
-    expect(
-      (await tech.post('/api/timeclock/clock-in', { headers: jsonHeaders, data: {} })).status(),
-    ).toBeLessThan(300);
-    sql(
-      `UPDATE time_entries SET "clockInAt" = now() - interval '15 hours' WHERE "shopId" = '${owner.shop.id}' AND "clockOutAt" IS NULL`,
+  /**
+   * Sprint 7 BF2: FLAG-01 used to pass only when "now - 15 h" fell on the previous New York day. "Still open" means
+   * "open, and its shop-local start day has ended", so the test now picks the shop's clock instead of the wall
+   * clock: it moves the shop to time zones whose local "today" is not a Monday (the timesheet's default range is this
+   * week, Monday-based) and clocks the technician in at 01:00 on the shop-local *yesterday*. That entry is always
+   * > 14 h old ("Long shift", top-bar warning), always from an ended day ("Still open") and always in "This week".
+   * Two zones with different local hours = two simulated times on every run; run with --repeat-each=20 to check.
+   */
+  const CANDIDATE_ZONES = ['America/New_York', 'Pacific/Kiritimati', 'Pacific/Tongatapu', 'Pacific/Honolulu', 'Pacific/Pago_Pago', 'Asia/Karachi', 'Europe/London', 'America/Los_Angeles'];
+  const local = (tz: string) => {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', hourCycle: 'h23' })
+        .formatToParts(new Date())
+        .map((p) => [p.type, p.value]),
     );
+    return { weekday: parts.weekday!, hour: Number(parts.hour) };
+  };
+  const zones = (() => {
+    const ok = CANDIDATE_ZONES.filter((tz) => local(tz).weekday !== 'Mon');
+    const second = ok.find((tz) => local(tz).hour !== local(ok[0]!).hour) ?? ok[0]!;
+    return [ok[0]!, second];
+  })();
 
-    await signInContext(page, tEmail);
-    await page.goto('/');
-    await page.getByRole('button', { name: /Clocked in/ }).click();
-    await expect(page.getByText(/Still clocked in since .+\./)).toBeVisible();
-    await expect(page.getByText('Clock out and ask a manager to fix the time.')).toBeVisible();
-    await page.screenshot({ path: shot('flag-01-long-shift-warning') });
-    await page.keyboard.press('Escape');
+  for (const [i, tz] of zones.entries()) {
+    test(`FLAG-01 a >14h open entry shows the top-bar warning and "Long shift"/"Still open" flags with Needs review (simulated clock ${i + 1})`, async ({
+      page,
+    }) => {
+      const owner = await newOwnerShop('US', 'Flags');
+      sql(`UPDATE shops SET timezone = '${tz}' WHERE id = '${owner.shop.id}'`);
+      const tEmail = uniqueEmail('longshift');
+      const tech = await addMemberApi(owner.ctx, tEmail, 'TECHNICIAN', 'Larry Long');
+      expect(
+        (await tech.post('/api/timeclock/clock-in', { headers: jsonHeaders, data: {} })).status(),
+      ).toBeLessThan(300);
+      // 01:00 on the shop-local yesterday (≥ 24 h ago, an ended day, inside this Monday-based week).
+      sql(
+        `UPDATE time_entries SET "clockInAt" = ((date_trunc('day', now() AT TIME ZONE '${tz}') - interval '23 hours') AT TIME ZONE '${tz}') AT TIME ZONE 'UTC' WHERE "shopId" = '${owner.shop.id}' AND "clockOutAt" IS NULL`,
+      );
+      // The rule, from the database's own clock: the entry's local day has ended and it is over 14 h long.
+      expect(
+        sql(
+          `SELECT (("clockInAt" AT TIME ZONE 'UTC' AT TIME ZONE '${tz}')::date < (now() AT TIME ZONE '${tz}')::date) AND (now() - ("clockInAt" AT TIME ZONE 'UTC')) > interval '14 hours' FROM time_entries WHERE "shopId" = '${owner.shop.id}' AND "clockOutAt" IS NULL`,
+        ),
+      ).toBe('t');
 
-    await signInContext(page, owner.email);
-    await page.goto('/settings/timesheets');
-    await expect(page.getByRole('switch', { name: /Needs review \(1\)/ })).toBeVisible();
-    await expect(page.getByText('Still open').first()).toBeVisible();
-    await expect(page.getByText('Long shift').first()).toBeVisible();
+      await signInContext(page, tEmail);
+      await page.goto('/');
+      await page.getByRole('button', { name: /Clocked in/ }).click();
+      await expect(page.getByText(/Still clocked in since .+\./)).toBeVisible();
+      await expect(page.getByText('Clock out and ask a manager to fix the time.')).toBeVisible();
+      if (i === 0) await page.screenshot({ path: shot('flag-01-long-shift-warning') });
+      await page.keyboard.press('Escape');
 
-    // Range over 93 days is refused by the API.
-    const r = await owner.ctx.get('/api/timesheets?from=2026-01-01&to=2026-06-01');
-    expect(r.status()).toBe(400);
-  });
+      await signInContext(page, owner.email);
+      await page.goto('/settings/timesheets');
+      await expect(page.getByRole('switch', { name: /Needs review \(1\)/ })).toBeVisible();
+      await expect(page.getByText('Still open').first()).toBeVisible();
+      await expect(page.getByText('Long shift').first()).toBeVisible();
+
+      // Range over 93 days is refused by the API.
+      const r = await owner.ctx.get('/api/timesheets?from=2026-01-01&to=2026-06-01');
+      expect(r.status()).toBe(400);
+    });
+  }
 });

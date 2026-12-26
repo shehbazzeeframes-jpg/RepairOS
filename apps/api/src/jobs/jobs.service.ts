@@ -11,10 +11,12 @@ import {
 import { dueStorageCleanup, finishStorageCleanup, purgeExpiredIdempotencyKeys, retrySupportEmails, sweepUnusedPasscodes } from '@repairos/db';
 import { EMAIL_JOB_OPTIONS, type EmailProvider, type SendEmailJobData } from '@repairos/email';
 import { runLowStockDigests, runSchedulerTick, runStockIntegrityCheck, type SendMessageJob } from '@repairos/notifications';
+import { recordCronRun } from '@repairos/observability';
 import { runStorageCleanup } from '@repairos/storage';
 import { waitUntil } from '@vercel/functions';
 import { supportInboxMessage } from '../beta/support-email';
 import { BillingJobsService } from '../billing/billing-jobs.service';
+import { RateLimitStore } from '../common/rate-limit-store';
 import { ImportRunner } from '../imports/import-runner';
 import { CONFIG, type AppConfig } from '../config';
 import { EMAIL_PROVIDER, EmailService } from '../email/email.service';
@@ -47,6 +49,7 @@ export class JobsService implements OnModuleDestroy {
     @Inject(EmailService) private readonly emails: EmailService,
     @Inject(FileStorageService) private readonly storage: FileStorageService,
     @Inject(BillingJobsService) private readonly billingJobs: BillingJobsService,
+    @Inject(RateLimitStore) private readonly limits: RateLimitStore,
     @Inject(ImportRunner) private readonly imports: ImportRunner,
   ) {}
 
@@ -186,6 +189,31 @@ export class JobsService implements OnModuleDestroy {
     await step('supportEmailRetry', async () => (await this.runSupportEmailRetry(now)).sent);
     await step('notifyTick', async () => (await this.runNotifyTick(now)).dispatched);
     this.logger.log(`daily jobs: ${JSON.stringify(out)}`);
+    // Sprint 7 PB5.1: heartbeat for GET /api/health (`cron: ok|stale`).
+    await recordCronRun((k, v, ttl) => this.limits.client.set(k, v, 'EX', ttl), now);
+    return out;
+  }
+
+  /**
+   * Sprint 7 BF5: hourly Vercel Cron (Pro plan only, see DEPLOY.md "Production"): the low-stock digest for shops whose
+   * local hour is 8 (once per shop-local date, so the daily catch-up never sends a second one), then a notification
+   * tick (the same work as the Pro plan's 5-minute notify safety net).
+   */
+  async runHourly(now = new Date()): Promise<Record<string, number | string>> {
+    const out: Record<string, number | string> = {};
+    try {
+      out.lowStockDigest = (await this.runLowStockDigest(now, 'hourly')).sent;
+    } catch (err) {
+      out.lowStockDigest = 'failed';
+      this.logger.error(`hourly lowStockDigest failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      out.notifyTick = (await this.runNotifyTick(now)).dispatched;
+    } catch (err) {
+      out.notifyTick = 'failed';
+      this.logger.error(`hourly notifyTick failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    this.logger.log(`hourly jobs: ${JSON.stringify(out)}`);
     return out;
   }
 

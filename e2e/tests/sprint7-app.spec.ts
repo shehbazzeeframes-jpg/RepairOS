@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ShopProfile } from '@repairos/contracts';
 import { SHOP_SETTINGS, meAs } from './support/fixtures';
 import { toast } from './support/mock-api';
-import { BACKUP_CODES, GOOD_CODE, batchFixture, mockSprint7 } from './support/sprint7-app';
+import { BACKUP_CODES, GOOD_CODE, batchFixture, helpArticle, mockSprint7 } from './support/sprint7-app';
 
 /** Sprint 7 in-app screens (spec sprint7 §3.4, §5–§11): happy paths, keyboard and an axe sweep at 1440 and 1024. */
 
@@ -338,3 +338,42 @@ test('contact support opens from the Help menu and from the import page with the
   await expect(page.getByRole('dialog', { name: 'Contact support' })).toBeVisible();
   await axe(page);
 });
+
+for (const provider of ['youtube', 'vimeo'] as const) {
+  test(`help panel video (${provider}) plays under the enforced app CSP; nothing loads before the click (U10)`, async ({ page }) => {
+    await mockSprint7(page);
+    // Registered after mockSprint7, so this route wins for the article.
+    await page.route('**/help-data/articles/**', (route) => {
+      const slug = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '');
+      const article = { ...helpArticle(slug), video: { provider, id: provider === 'youtube' ? 'abc123XYZ_-' : '76979871', title: 'Import walkthrough', durationSec: 95 } };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(article) });
+    });
+    const providerRequests: string[] = [];
+    // Stand-in for the provider (no network in e2e): any page is fine, the CSP decision is the browser's.
+    await page.route(/https:\/\/(www\.youtube-nocookie\.com|player\.vimeo\.com)\//, (route) => {
+      providerRequests.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>player</title><p>player</p>' });
+    });
+    const violations: string[] = [];
+    page.on('console', (m) => {
+      if (/Content Security Policy|Refused to/i.test(m.text())) violations.push(m.text());
+    });
+    const response = await page.goto('/customers/import');
+    // The mocked suite runs with CSP_MODE=enforce (playwright.config.ts): app pages carry the enforcing header.
+    const csp = response?.headers()['content-security-policy'] ?? '';
+    expect(csp).toContain('frame-src https://www.youtube-nocookie.com https://player.vimeo.com');
+    expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+
+    await page.getByRole('button', { name: 'Help for this page' }).click();
+    const panel = page.getByRole('dialog', { name: /Help: Import customers and devices/ });
+    const play = panel.getByRole('button', { name: /Play video: Import walkthrough/ });
+    await expect(play).toBeVisible();
+    expect(providerRequests).toEqual([]);
+    await play.click();
+    const frame = panel.locator('iframe[data-video-frame]');
+    await expect(frame).toHaveAttribute('src', provider === 'youtube' ? /^https:\/\/www\.youtube-nocookie\.com\/embed\/abc123XYZ_-/ : /^https:\/\/player\.vimeo\.com\/video\/76979871/);
+    await expect.poll(() => providerRequests.length).toBeGreaterThan(0);
+    await expect(page.frameLocator('iframe[data-video-frame]').getByText('player')).toBeVisible();
+    expect(violations).toEqual([]);
+  });
+}

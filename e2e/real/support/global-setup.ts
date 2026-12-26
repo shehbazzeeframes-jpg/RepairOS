@@ -30,6 +30,17 @@ export default async function globalSetup() {
       `The real stack is not reachable at ${base}/api/health. Start API, worker and web first.`,
     );
 
+  // Sprint 7 BF2: INV-01, PWD-01 and A11Y-public read emails on the web app's /dev/outbox page, which exists only
+  // when the web app was BUILT with NEXT_PUBLIC_DEV_OUTBOX=1. Fail once, up front, with the reason, instead of three
+  // confusing failures later.
+  const outboxPage = await fetch(`${base}/dev/outbox`, { redirect: 'manual' }).catch(() => null);
+  if (outboxPage?.status === 404 && process.env.REAL_ALLOW_NO_OUTBOX !== '1')
+    throw new Error(
+      `${base}/dev/outbox is a 404: build the web app with NEXT_PUBLIC_DEV_OUTBOX=1 (pnpm --filter @repairos/web build) ` +
+        'before the real-stack suite; the invite, password-reset and public-page specs read emails there. ' +
+        'REAL_ALLOW_NO_OUTBOX=1 runs anyway (those specs will fail).',
+    );
+
   if (process.env.REAL_SKIP_RESET === '1') return;
   const env = readEnv();
   const url = env.DATABASE_URL;

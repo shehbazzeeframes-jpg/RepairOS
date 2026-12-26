@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { PrismaClient } from '@repairos/db';
 import request from 'supertest';
 import { createApp, type CreateAppOptions } from '../src/app.factory';
 import { type AppConfig, loadConfig } from '../src/config';
@@ -55,8 +56,31 @@ export function uniqueEmail(prefix = 'user'): string {
   return `${prefix}-${randomUUID().slice(0, 8)}@test.repairos.dev`;
 }
 
-export async function signUp(agent: Agent, name = 'Test User', email = uniqueEmail()) {
-  const res = await agent.post('/api/auth/sign-up/email').send({ name, email, password: 'Password123!' });
+export const TEST_PASSWORD = 'Password123!';
+
+let verifyDb: PrismaClient | null = null;
+/** Owner connection used only to mark test users' emails verified (AS4). */
+function adminForVerify(): PrismaClient {
+  if (!verifyDb) {
+    const url = process.env.DATABASE_URL_TEST;
+    if (!url) throw new Error('DATABASE_URL_TEST must be set');
+    verifyDb = new PrismaClient({ datasourceUrl: url });
+  }
+  return verifyDb;
+}
+
+/**
+ * Signs up and signs in (sign-up no longer signs in: SEC-06). The email is marked verified unless
+ * `{ verified: false }` (AS4: Subscribe and Invite need it).
+ */
+export async function signUp(agent: Agent, name = 'Test User', email = uniqueEmail(), opts: { verified?: boolean; pilotCode?: string } = {}) {
+  const res = await agent
+    .post('/api/auth/sign-up/email')
+    .send({ name, email, password: TEST_PASSWORD, ...(opts.pilotCode ? { pilotCode: opts.pilotCode } : {}) });
   if (res.status !== 200) throw new Error(`sign-up failed: ${res.status} ${JSON.stringify(res.body)}`);
-  return { email, userId: (res.body as { user: { id: string } }).user.id };
+  const userId = (res.body as { user: { id: string } }).user.id;
+  if (opts.verified !== false) await adminForVerify().user.update({ where: { id: userId }, data: { emailVerified: true } });
+  const signIn = await agent.post('/api/auth/sign-in/email').send({ email, password: TEST_PASSWORD });
+  if (signIn.status !== 200) throw new Error(`sign-in after sign-up failed: ${signIn.status} ${JSON.stringify(signIn.body)}`);
+  return { email, userId };
 }

@@ -9,7 +9,10 @@ import {
 import {
   assertStripeEnv,
   type BillingProviderName,
+  type FeatureFlagKey,
   parseBillingEnv,
+  parseFlagList,
+  type SignupMode,
   UPLOAD_RATE_LIMIT,
 } from '@repairos/contracts';
 import {
@@ -38,6 +41,11 @@ export interface AppConfig {
   authSecret: string;
   /** Sign-in / sign-up / password-reset requests per IP per minute. */
   authRateLimitMax: number;
+  /**
+   * SEC-01: failed sign-ins per account (any IP) before 429, in a sliding window. SIGN_IN_ACCOUNT_MAX (20) /
+   * SIGN_IN_ACCOUNT_WINDOW_SECONDS (900).
+   */
+  signInPerAccount: { max: number; windowSeconds: number };
   /** express "trust proxy" setting (TRUST_PROXY), used for client IPs in logs and rate limits. */
   trustProxy: boolean | number | string;
   logLevel: string;
@@ -54,7 +62,7 @@ export interface AppConfig {
   redisUrl: string;
   /** §7 / F28: max shops a user may own (ACTIVE OWNER memberships). SHOP_OWNED_LIMIT, default 10. */
   shopOwnedLimit: number;
-  /** §7: max shops a user may create per hour (in-memory, per process). SHOP_CREATE_PER_HOUR, default 5. */
+  /** §7: max shops a user may create per hour (Redis, shared by every instance; S11). SHOP_CREATE_PER_HOUR, default 5. */
   shopCreatePerHour: number;
   /** §3: public invite preview requests per IP per minute. INVITE_PREVIEW_RATE_LIMIT, default 30. */
   invitePreviewRateLimit: number;
@@ -119,6 +127,19 @@ export interface AppConfig {
   queueTransport: 'bullmq' | 'vercel' | 'inline';
   /** CRON_SECRET: Vercel Cron sends `Authorization: Bearer <it>`; required outside development/test with QUEUE_TRANSPORT=vercel. */
   cronSecret: string | null;
+  /**
+   * Sprint 7 (G28) SIGNUP_MODE: `code` (sign-up needs a pilot code or an invite) or `open`. Default `code` in
+   * production, `open` in development/test and on staging.
+   */
+  signupMode: SignupMode;
+  /** Sprint 7 (CS1, PB1.6, P16) SUPPORT_EMAIL: the support inbox. Unset → requests are stored, not emailed (warning). */
+  supportEmail: string | null;
+  /** Sprint 7 (PB6.2) FLAGS_FORCE_OFF / FLAGS_FORCE_ON: comma-separated feature flag kill switches. */
+  flags: { forceOff: FeatureFlagKey[]; forceOn: FeatureFlagKey[] };
+  /** Git commit of this build (VERCEL_GIT_COMMIT_SHA or GIT_SHA), for support context; null when unknown. */
+  gitSha: string | null;
+  /** Startup warnings logged by createApp (besides billing's). */
+  warnings: string[];
   /**
    * Sprint 7 §3.2: open-ticket import gate (IMPORT_OPEN_TICKETS=1|0; default on outside production). Stands in for the
    * `import.openTickets` feature flag until the flags module is merged; off → the ticket import routes answer 404.
@@ -239,14 +260,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (nodeEnv !== 'test' && (WEAK_SECRETS.has(secret) || secret.length < 32)) {
     throw new Error('BETTER_AUTH_SECRET must be at least 32 characters and not a placeholder (openssl rand -base64 32)');
   }
+  const appUrl = loadAppUrl(env.APP_URL, nodeEnv);
+  const supportEmail = env.SUPPORT_EMAIL?.trim() || null;
+  if (supportEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)) throw new Error('SUPPORT_EMAIL must be an email address');
+  const warnings: string[] = [];
+  if (!supportEmail && !isDevNodeEnv(nodeEnv)) {
+    warnings.push('SUPPORT_EMAIL is not set: support and early-access requests are stored but not emailed');
+  }
   const config: AppConfig = {
     nodeEnv,
     staging: isStagingEnv(env),
     port: Number(env.PORT ?? 4000),
-    appUrl: (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, ''),
+    appUrl,
     databaseUrl,
     authSecret: secret,
     authRateLimitMax: Number(env.AUTH_RATE_LIMIT_MAX ?? 10),
+    signInPerAccount: {
+      max: positiveInt(env.SIGN_IN_ACCOUNT_MAX, 20),
+      windowSeconds: positiveInt(env.SIGN_IN_ACCOUNT_WINDOW_SECONDS, 900),
+    },
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     logLevel: env.LOG_LEVEL ?? 'info',
     slowQueryMs: Math.max(0, Number(env.SLOW_QUERY_MS ?? 200) || 0),
@@ -265,18 +297,43 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     messaging: loadMessagingConfig({ ...env, NODE_ENV: nodeEnv }),
     messageDispatch: parseMessageDispatch(env.MESSAGE_DISPATCH, nodeEnv),
     rateLimitPrefix: env.RATE_LIMIT_PREFIX?.trim() || 'rl',
-    storage: loadApiStorageConfig(env, (env.APP_URL ?? 'http://localhost:3000').replace(/\/$/, '')),
+    storage: loadApiStorageConfig(env, appUrl),
     uploadRateLimit: { max: positiveInt(env.UPLOAD_RATE_LIMIT_MAX, UPLOAD_RATE_LIMIT.max), windowSeconds: UPLOAD_RATE_LIMIT.windowSeconds },
     internalSsrSecret: loadInternalSsrSecret(env.INTERNAL_SSR_SECRET, nodeEnv),
     webhookRateLimitPerMinute: positiveInt(env.WEBHOOK_RATE_LIMIT_MAX, 600),
     queueTransport,
     cronSecret: loadCronSecret(env.CRON_SECRET, nodeEnv, queueTransport),
+    signupMode: parseSignupMode(env.SIGNUP_MODE, nodeEnv, isStagingEnv(env)),
+    supportEmail,
+    flags: { forceOff: parseFlagList(env.FLAGS_FORCE_OFF), forceOn: parseFlagList(env.FLAGS_FORCE_ON) },
+    gitSha: (env.VERCEL_GIT_COMMIT_SHA ?? env.GIT_SHA)?.trim().slice(0, 40) || null,
+    warnings,
     importOpenTickets: parseFlag(env.IMPORT_OPEN_TICKETS, nodeEnv !== 'production'),
     importWorker: queueTransport === 'bullmq' && parseFlag(env.IMPORT_WORKER, nodeEnv !== 'test'),
   };
   // Review fix 1: one source of truth for the billing provider (the notification engine reads notify.billingProvider).
   config.notify.billingProvider = config.billing.provider;
   return config;
+}
+
+/**
+ * SEC-16: production needs an explicit https APP_URL (cookie `Secure` flag, links in emails, the trusted origin).
+ * Development/test default to http://localhost:3000.
+ */
+export function loadAppUrl(raw: string | undefined, nodeEnv: string): string {
+  const v = raw?.trim().replace(/\/$/, '');
+  if (isDevNodeEnv(nodeEnv)) return v || 'http://localhost:3000';
+  if (!v) throw new Error('Missing required environment variable APP_URL (the https URL of the web app)');
+  if (!/^https:\/\/[^/]+$/.test(v)) throw new Error('APP_URL must be an https:// origin in production (e.g. https://app.example.com)');
+  return v;
+}
+
+/** G28: SIGNUP_MODE `code` | `open`; default `code` in production, `open` in development/test and on staging. */
+export function parseSignupMode(raw: string | undefined, nodeEnv: string, staging: boolean): SignupMode {
+  const v = raw?.trim().toLowerCase();
+  if (v === 'code' || v === 'open') return v;
+  if (v) throw new Error('SIGNUP_MODE must be "code" or "open"');
+  return isDevNodeEnv(nodeEnv) || staging ? 'open' : 'code';
 }
 
 /** F23 / B9.2: strict BILLING_PROVIDER (required in production) and, for `stripe`, both Stripe keys. */

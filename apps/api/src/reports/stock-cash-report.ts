@@ -7,10 +7,13 @@
  * excluded. As of a date: the last ledger movement at or before the end of that shop-local day gives `onHandAfter`
  * and `avgCostAfterMinor` (products with no movement by then are left out); price is today's price.
  *
- * Low stock: active tracked products with a reorder point and on hand ≤ it; on order = open PO lines (the Sprint 4
- * `poCoverageByProduct` rule: DRAFT / ORDERED / PARTIALLY_RECEIVED); suggested = reorder qty, else reorder point −
- * on hand − on order, never below 0 (contracts `lowStockSuggestedOrder`, mirrored in SQL); last cost = the latest
- * purchase receipt's unit cost, else the average cost.
+ * Low stock (Sprint 7 BF4 / G35: the Sprint 4 rule everywhere, contracts `isLowStock` + `suggestReorderQty`): active
+ * tracked products that are negative, or have a reorder point and on hand ≤ it; negative products without a reorder
+ * point form the "Below zero" group (`belowZero`, last). On order = open PO lines (the Sprint 4 `poCoverageByProduct`
+ * rule: DRAFT / ORDERED / PARTIALLY_RECEIVED). Suggested = `suggestReorderQty` (max(reorder qty, needed, 1) with
+ * needed = (reorder point ?? −1) − (on hand + on order) + 1), mirrored in SQL; rows already covered by open POs
+ * (needed ≤ 0) are `covered` with suggestion 0. Last cost = the latest purchase receipt's unit cost, else the average
+ * cost.
  *
  * Registers: sessions CLOSED in the period (shop-local date of `closedAt`), the stored close columns (E13), never
  * recomputed; open sessions listed apart.
@@ -133,9 +136,11 @@ interface LowSql {
   name: string;
   categoryName: string | null;
   onHand: number;
-  reorderPoint: number;
+  reorderPoint: number | null;
   onOrder: bigint;
   suggested: bigint;
+  covered: boolean;
+  belowZero: boolean;
   supplierSku: string | null;
   supplierId: string | null;
   supplierName: string | null;
@@ -145,13 +150,15 @@ interface LowSql {
   totalValue: bigint | null;
 }
 
+type LowStockGroup = { supplierId: string | null; supplierName: string | null; belowZero?: true; rows: LowStockReportRow[] };
+
 export async function lowStock(
   db: ReportDb,
   shop: ReportShop,
   o: { supplierId?: string; categoryId?: string; viewCost: boolean },
 ): Promise<{
   totals: { products: number; suggestedUnits: number; orderValueMinor?: number };
-  groups: { supplierId: string | null; supplierName: string | null; rows: LowStockReportRow[] }[];
+  groups: LowStockGroup[];
 }> {
   const rows = await db.rows<LowSql>(Prisma.sql`
     WITH low AS (
@@ -167,30 +174,38 @@ export async function lowStock(
         LEFT JOIN "product_categories" c ON c."shopId" = p."shopId" AND c."id" = p."categoryId"
         LEFT JOIN "suppliers" sup ON sup."shopId" = p."shopId" AND sup."id" = p."preferredSupplierId"
         LEFT JOIN "stock_levels" l ON l."shopId" = p."shopId" AND l."productId" = p."id" AND l."locationId" = ${PRIMARY_LOCATION(shop.id)}
-       WHERE p."shopId" = ${shop.id} AND p."archivedAt" IS NULL AND p."trackStock" AND p."reorderPoint" IS NOT NULL
-         AND coalesce(l."onHand", 0) <= p."reorderPoint"${andEq(Prisma.sql`p."preferredSupplierId"`, o.supplierId)}${andEq(Prisma.sql`p."categoryId"`, o.categoryId)}
+       WHERE p."shopId" = ${shop.id} AND p."archivedAt" IS NULL AND p."trackStock"
+         AND (coalesce(l."onHand", 0) < 0 OR (p."reorderPoint" IS NOT NULL AND coalesce(l."onHand", 0) <= p."reorderPoint"))${andEq(Prisma.sql`p."preferredSupplierId"`, o.supplierId)}${andEq(Prisma.sql`p."categoryId"`, o.categoryId)}
+    ), n AS (
+      SELECT low.*, (coalesce(rp, -1) - (oh + oo) + 1)::bigint AS needed, (rp IS NULL) AS below_zero FROM low
     ), s AS (
-      SELECT low.*, (CASE WHEN rq IS NOT NULL AND rq > 0 THEN rq ELSE GREATEST(0, rp - oh - oo) END)::bigint AS sug FROM low
+      SELECT n.*, (needed <= 0) AS covered,
+             (CASE WHEN needed <= 0 THEN 0 ELSE GREATEST(coalesce(rq, 0), needed, 1) END)::bigint AS sug FROM n
     )
     SELECT s."id" AS "productId", s."sku", s."name", s.cat AS "categoryName", s.oh::int AS "onHand", s.rp AS "reorderPoint", s.oo AS "onOrder", s.sug AS "suggested",
+           s.covered AS "covered", s.below_zero AS "belowZero",
            s."supplierSku", s.sid AS "supplierId", s.sname AS "supplierName", s.last_cost AS "lastCost",
            count(*) OVER ()::bigint AS "totalProducts", sum(s.sug) OVER ()::bigint AS "totalSuggested",
            sum(s.sug * s.last_cost) OVER ()::bigint AS "totalValue"
       FROM s
-     ORDER BY (s.sid IS NULL), lower(s.sname), s.sid, lower(s."name"), s."id"`);
-  const groups: { supplierId: string | null; supplierName: string | null; rows: LowStockReportRow[] }[] = [];
+     ORDER BY s.below_zero, (s.sid IS NULL), lower(s.sname), s.sid, lower(s."name"), s."id"`);
+  const groups: LowStockGroup[] = [];
   for (const r of rows) {
     let g = groups[groups.length - 1];
-    if (!g || g.supplierId !== r.supplierId) groups.push((g = { supplierId: r.supplierId, supplierName: r.supplierName, rows: [] }));
+    const belowZero = r.belowZero === true;
+    if (!g || (g.belowZero === true) !== belowZero || (!belowZero && g.supplierId !== r.supplierId)) {
+      groups.push((g = belowZero ? { supplierId: null, supplierName: null, belowZero: true, rows: [] } : { supplierId: r.supplierId, supplierName: r.supplierName, rows: [] }));
+    }
     g.rows.push({
       productId: r.productId,
       sku: r.sku,
       name: r.name,
       categoryName: r.categoryName,
       onHand: num(r.onHand),
-      reorderPoint: num(r.reorderPoint),
+      reorderPoint: r.reorderPoint === null ? null : num(r.reorderPoint),
       onOrder: num(r.onOrder),
       suggestedOrder: num(r.suggested),
+      ...(r.covered ? { covered: true } : {}),
       supplierSku: r.supplierSku,
       ...(o.viewCost ? { lastCostMinor: r.lastCost === null ? null : num(r.lastCost), orderValueMinor: r.lastCost === null ? null : num(r.suggested) * num(r.lastCost) } : {}),
     });

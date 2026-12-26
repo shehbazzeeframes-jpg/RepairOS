@@ -78,7 +78,7 @@ describe('onboarding: sign up → create shop → me', () => {
     const me = MeResponse.parse((await agent.get('/api/me').expect(200)).body);
     expect(me.activeShop?.id).toBe(shop.id);
     expect(me.role).toBe('OWNER');
-    expect(me.memberships).toEqual([{ shopId: shop.id, shopName: 'Fix It Fast', role: 'OWNER', status: 'ACTIVE', membershipId: expect.any(String), lowStockDigest: true }]);
+    expect(me.memberships).toEqual([{ shopId: shop.id, shopName: 'Fix It Fast', role: 'OWNER', status: 'ACTIVE', membershipId: expect.any(String), lowStockDigest: true, isOwner: true, welcomeSeenAt: null }]);
     expect(me.permissions).toContain('settings.manage');
     expect(me.accessRemoved).toBeNull();
 
@@ -396,13 +396,17 @@ describe('security hardening', () => {
     const base = { BETTER_AUTH_SECRET: 'x'.repeat(40), APP_DATABASE_URL: 'postgresql://repairos_app:pw@localhost/db' };
     expect(() => loadConfig(base)).toThrow(/NODE_ENV/);
     expect(() => loadConfig({ ...base, NODE_ENV: '' })).toThrow(/NODE_ENV/);
-    expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/RESEND_API_KEY and EMAIL_FROM/);
-    expect(() => loadConfig({ ...base, NODE_ENV: 'staging', RESEND_API_KEY: 're_x' })).toThrow(/EMAIL_FROM/);
+    // SEC-16: production needs an https APP_URL.
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/APP_URL/);
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production', APP_URL: 'http://app.example.com' })).toThrow(/https/);
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production', APP_URL: 'https://app.example.com' })).toThrow(/RESEND_API_KEY and EMAIL_FROM/);
+    expect(() => loadConfig({ ...base, NODE_ENV: 'staging', APP_URL: 'https://staging.example.com', RESEND_API_KEY: 're_x' })).toThrow(/EMAIL_FROM/);
     const key = process.env.FIELD_ENCRYPTION_KEY ?? 'Y2ktb25seS1rZXktMzItYnl0ZXMtbG9uZy0wMDAwMDA=';
     // Sprint 3 (tech lead): production also refuses to start without S3/R2 storage credentials, like email.
     const prodBase = {
       ...base,
       NODE_ENV: 'production',
+      APP_URL: 'https://app.repairos.example',
       RESEND_API_KEY: 're_x',
       EMAIL_FROM: 'a@b.c',
       DEV_OUTBOX: '1',
@@ -417,7 +421,7 @@ describe('security hardening', () => {
       INTERNAL_SSR_SECRET: 'p'.repeat(40),
       // Sprint 6 (F23): production bills through Stripe (test-mode placeholders; nothing calls Stripe here).
       BILLING_PROVIDER: 'stripe',
-      STRIPE_SECRET_KEY: 'sk_test_placeholder',
+      STRIPE_SECRET_KEY: 'sk_live_placeholder',
       STRIPE_WEBHOOK_SECRET: 'whsec_placeholder',
     };
     expect(() => loadConfig(prodBase)).toThrow(/STORAGE_PROVIDER/);
@@ -436,7 +440,7 @@ describe('security hardening', () => {
 
     // Staging tester deployment: no Resend, SMS/WhatsApp off; a real deployment still refuses the same settings.
     const { RESEND_API_KEY: _k, RESEND_WEBHOOK_SECRET: _w, EMAIL_FROM: _f, ...noResend } = prodEnv;
-    const stagingEnv = { ...noResend, REPAIROS_ENV: 'staging', EMAIL_PROVIDER: 'disabled' };
+    const stagingEnv = { ...noResend, REPAIROS_ENV: 'staging', EMAIL_PROVIDER: 'disabled', STRIPE_SECRET_KEY: 'sk_test_placeholder' };
     const staging = loadConfig(stagingEnv);
     expect(staging).toMatchObject({ staging: true, email: { provider: 'disabled' }, messaging: { sms: 'none', whatsapp: 'none' } });
     // On Vercel (VERCEL=1) work goes to Vercel Queues and the daily jobs need the cron secret.

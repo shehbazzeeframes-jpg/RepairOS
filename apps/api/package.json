@@ -18,7 +18,10 @@
     "billing:sms-credits": "dotenv -e ../../.env -- tsx scripts/billing-support.ts sms-credits",
     "billing:sync": "dotenv -e ../../.env -- tsx scripts/billing-support.ts sync",
     "billing:clear-fake": "dotenv -e ../../.env -- tsx scripts/billing-support.ts clear-fake",
-    "billing:stripe-setup": "dotenv -e ../../.env -- tsx scripts/billing-support.ts stripe-setup"
+    "billing:stripe-setup": "dotenv -e ../../.env -- tsx scripts/billing-support.ts stripe-setup",
+    "auth:reset-2fa": "dotenv -e ../../.env -- tsx scripts/account-support.ts reset-2fa",
+    "pilot:code": "dotenv -e ../../.env -- tsx scripts/account-support.ts pilot-code",
+    "flags:set": "dotenv -e ../../.env -- tsx scripts/account-support.ts flags-set"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",

@@ -17,6 +17,7 @@ import { TicketQueryService } from './tickets/ticket-query.service';
 import { TicketExtrasController, TicketsController } from './tickets/tickets.controller';
 import { TicketsService } from './tickets/tickets.service';
 import { AUTH, createAuth } from './auth/auth';
+import { SecurityEvents } from './auth/security-events';
 import { AuthGuard, PermissionGuard } from './auth/guards';
 import { CONFIG, type AppConfig } from './config';
 import { DevOutboxController } from './email/dev-outbox.controller';
@@ -26,6 +27,11 @@ import { jobTransportFactory } from './jobs/transport.provider';
 import { EmailService, emailProviderFactory } from './email/email.service';
 import { HealthController } from './health/health.controller';
 import { MeController } from './me/me.controller';
+import { AccountController } from './account/account.controller';
+import { AccountService } from './account/account.service';
+import { BetaController } from './beta/beta.controller';
+import { BetaService } from './beta/beta.service';
+import { FeatureFlagGuard, FeatureFlagsService } from './beta/feature-flags.service';
 import { MeService } from './me/me.service';
 import { PrismaService } from './prisma/prisma.service';
 import { ShopSettingsController } from './shop-settings/shop-settings.controller';
@@ -73,6 +79,9 @@ import type { StripeClient } from './billing/stripe.provider';
 export const CONTROLLERS = [
   HealthController,
   MeController,
+  // Sprint 7: account security and beta operations.
+  AccountController,
+  BetaController,
   ShopsController,
   ShopSettingsController,
   StaffController,
@@ -151,6 +160,10 @@ export class AppModule {
           inject: [PrismaService, EmailService],
           useFactory: (p: PrismaService, email: EmailService) => createAuth(p.base, config, (message) => email.dispatch(message), logger),
         },
+        SecurityEvents,
+        FeatureFlagsService,
+        AccountService,
+        BetaService,
         MeService,
         ShopsService,
         ShopSettingsService,
@@ -204,6 +217,8 @@ export class AppModule {
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },
         { provide: APP_GUARD, useClass: ReadOnlyGuard },
+        // Sprint 7 (PB6.3): @RequireFlag routes answer 404 while the flag is off.
+        { provide: APP_GUARD, useClass: FeatureFlagGuard },
       ],
       exports: [CONFIG, PrismaService, AUTH, BillingAccessService],
     };

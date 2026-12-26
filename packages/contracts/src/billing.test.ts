@@ -125,6 +125,10 @@ describe('billingAccess (F20, B6 table)', () => {
     const d7 = billingAccess(b, new Date('2026-12-31T15:00:00Z'));
     expect(d7.banner.member).toMatchObject({ kind: 'BILLING_NEEDS_ATTENTION', tone: 'info', dismiss: 'day' });
     expect(billingAccess(b, grace).mode).toBe('FULL');
+    // BF7 / O6: members see it from exactly 7 whole days (≥ 7 × 24 h), not one ms earlier.
+    const seven = new Date(since.getTime() + 7 * 86_400_000);
+    expect(billingAccess(b, new Date(seven.getTime() - 1)).banner.member).toBeNull();
+    expect(billingAccess(b, seven).banner.member).toMatchObject({ kind: 'BILLING_NEEDS_ATTENTION', pastDueDays: 7 });
     const ro = billingAccess(b, new Date(grace.getTime() + 1));
     expect(ro).toMatchObject({ mode: 'READ_ONLY', reason: 'PAYMENT_FAILED', smsAllowance: 0 });
   });
@@ -166,7 +170,7 @@ describe('billingAccess (F20, B6 table)', () => {
     expect(bannerFor(a, false)).toBeNull();
   });
   it('exports the read-only allow-list (G9)', () => {
-    expect(READ_ONLY_ALLOWED_ACTIONS).toEqual(['auth', 'billing', 'read', 'print_log', 'customer_privacy', 'register_close', 'clock_out', 'staff_deactivate']);
+    expect(READ_ONLY_ALLOWED_ACTIONS).toEqual(['auth', 'billing', 'read', 'print_log', 'customer_privacy', 'register_close', 'clock_out', 'staff_deactivate', 'support']);
   });
 });
 
@@ -227,20 +231,22 @@ describe('environment (F23, B9.2)', () => {
     expect(parseBillingEnv({ NODE_ENV: 'production', BILLING_PROVIDER: 'stripe' }).provider).toBe('stripe');
     expect(() => parseBillingEnv({ NODE_ENV: 'test', BILLING_PROVIDER: 'paypal' })).toThrow();
   });
-  it('BILLING_ASSUME_PAID=1 still means none, with a warning', () => {
+  it('BF6: BILLING_ASSUME_PAID has no effect (warning) and production refuses to start with it', () => {
     const r = parseBillingEnv({ NODE_ENV: 'test', BILLING_ASSUME_PAID: '1' });
-    expect(r.provider).toBe('none');
-    expect(r.warnings[0]).toMatch(/BILLING_PROVIDER=none/);
-  });
-  it('review fix 1: BILLING_PROVIDER set → BILLING_ASSUME_PAID ignored with a warning; production refuses it', () => {
-    const r = parseBillingEnv({ NODE_ENV: 'production', REPAIROS_ENV: 'staging', BILLING_PROVIDER: 'stripe', BILLING_ASSUME_PAID: '1' });
-    expect(r.provider).toBe('stripe');
-    expect(r.warnings[0]).toMatch(/ignored/);
+    expect(r.provider).toBe('fake');
+    expect(r.warnings[0]).toMatch(/no effect/);
+    const staging = parseBillingEnv({ NODE_ENV: 'production', REPAIROS_ENV: 'staging', BILLING_PROVIDER: 'stripe', BILLING_ASSUME_PAID: '1' });
+    expect(staging.provider).toBe('stripe');
     expect(parseBillingEnv({ NODE_ENV: 'test', BILLING_PROVIDER: 'fake', BILLING_ASSUME_PAID: '1' }).provider).toBe('fake');
     expect(() => parseBillingEnv({ NODE_ENV: 'production', BILLING_PROVIDER: 'stripe', BILLING_ASSUME_PAID: '1' })).toThrow(/not allowed in production/);
     expect(() =>
       parseBillingEnv({ NODE_ENV: 'production', BILLING_PROVIDER: 'stripe', BILLING_ASSUME_PAID: '1' }, { requireExplicitInProduction: false }),
     ).toThrow(/not allowed in production/);
+  });
+  it('PB8.3: production refuses a Stripe test-mode key', () => {
+    expect(() => assertStripeEnv({ NODE_ENV: 'production', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' })).toThrow(/live Stripe key/);
+    expect(assertStripeEnv({ NODE_ENV: 'production', STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' }).secretKey).toBe('sk_live_x');
+    expect(assertStripeEnv({ NODE_ENV: 'test', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' }).secretKey).toBe('sk_test_x');
   });
   it('stripe keys: both required, staging refuses live keys', () => {
     expect(() => assertStripeEnv({ STRIPE_SECRET_KEY: 'sk_test_x' })).toThrow(/STRIPE_WEBHOOK_SECRET/);

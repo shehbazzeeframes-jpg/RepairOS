@@ -69,20 +69,111 @@ enum TimeEntryClosedReason {
 // ---------- Better Auth ----------
 
 model User {
-  id            String       @id
-  name          String
-  email         String       @unique
-  emailVerified Boolean      @default(false)
-  image         String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  sessions      Session[]
-  accounts      Account[]
-  memberships   Membership[]
-  auditLogs     AuditLog[]
-  timeEntries   TimeEntry[]
+  id                         String                      @id
+  name                       String
+  email                      String                      @unique
+  emailVerified              Boolean                     @default(false)
+  image                      String?
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  sessions                   Session[]
+  accounts                   Account[]
+  memberships                Membership[]
+  auditLogs                  AuditLog[]
+  timeEntries                TimeEntry[]
+  /// Sprint 7 (AS1): Better Auth twoFactor plugin. true only after the first authenticator code was confirmed.
+  twoFactorEnabled           Boolean                     @default(false)
+  twoFactors                 TwoFactor[]
+  /// Sprint 7 (AS1.5): the owner dismissed the "turn on two-step verification" banner (shown again after 14 days).
+  twoFactorPromptDismissedAt DateTime?
+  /// Sprint 7 (PB2.1): opening What's new sets it; entries newer than this show the dot.
+  lastSeenChangelogAt        DateTime?
+  /// Sprint 7 (PB1): the pilot code this user signed up with, until their first shop is created with it.
+  pendingPilotCodeId         String?
+  announcementDismissals     UserAnnouncementDismissal[]
 
   @@map("users")
+}
+
+/// Sprint 7 (AS1, story §1.5): Better Auth twoFactor plugin table (platform, per user). `secret` is encrypted by Better
+/// Auth with BETTER_AUTH_SECRET; `backupCodes` is the encrypted JSON list of unused codes. Lockout after 5 wrong codes
+/// (failedVerificationCount / lockedUntil, see apps/api/src/auth/auth.ts).
+model TwoFactor {
+  id                      String    @id
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+
+  @@index([userId])
+  @@index([secret])
+  @@map("two_factors")
+}
+
+/// Sprint 7: account and support events that belong to no shop (2FA, sessions, pilot codes). Append-only (the app role
+/// has no UPDATE/DELETE). Support reads it; it is never shown in a shop's audit log. No codes, passwords or tokens.
+model PlatformAuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  userId    String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@map("platform_audit_logs")
+}
+
+/// Sprint 7 (PB1, G28): pilot codes, created by the support CLI (`pnpm pilot:code`). Only the SHA-256 of the
+/// normalised code is stored (`hint` = its last 4 characters for support lookups).
+model PilotCode {
+  id                String       @id @default(cuid())
+  codeHash          String       @unique
+  hint              String
+  /// Presets (and locks) the onboarding country; null = any.
+  market            CountryCode?
+  /// The new shop starts COMPLIMENTARY until the end of this many shop-local days; null = the normal 14-day trial.
+  complimentaryDays Int?
+  maxUses           Int          @default(1)
+  usedCount         Int          @default(0)
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  note              String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  shops             Shop[]
+
+  @@map("pilot_codes")
+}
+
+/// Sprint 7 (PB1.6, G29): "Request early access" (public form). Platform table; support reads it.
+model EarlyAccessRequest {
+  id          String    @id @default(cuid())
+  name        String
+  shopName    String
+  email       String
+  country     String
+  currentTool String?
+  staffCount  String
+  createdAt   DateTime  @default(now())
+  emailedAt   DateTime?
+
+  @@index([createdAt])
+  @@map("early_access_requests")
+}
+
+/// Sprint 7 (PB2.2): announcement banners a user closed (announcement = changelog file slug). Platform table.
+model UserAnnouncementDismissal {
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcementId String
+  dismissedAt    DateTime @default(now())
+
+  @@id([userId, announcementId])
+  @@map("user_announcement_dismissals")
 }
 
 model Session {
@@ -197,7 +288,19 @@ model Shop {
   billing                   ShopBilling?
   smsCreditGrants           SmsCreditGrant[]
   smsCredits                ShopSmsCredits?
+  // Sprint 7: beta operations
+  /// The pilot code the shop was created with (support lookups, `flags:set --all-pilots`).
+  pilotCodeId               String?
+  pilotCode                 PilotCode?                   @relation(fields: [pilotCodeId], references: [id], onDelete: SetNull)
+  /// PB4.4: "Share anonymous usage data with RepairOS" (default on during the pilot).
+  usageAnalytics            Boolean                      @default(true)
+  /// OB1.1: the tour video was opened (Getting started "Watch the 3-minute tour").
+  tourOpenedAt              DateTime?
+  featureFlags              ShopFeatureFlag[]
+  supportRequests           SupportRequest[]
+  onboardingSkips           ShopOnboardingSkip[]
 
+  @@index([pilotCodeId])
   @@map("shops")
 }
 
@@ -230,6 +333,8 @@ model Membership {
   deactivatedByUserId String?
   /// Sprint 4 LS3.6: daily low-stock email for this membership (only Owners/Managers receive it).
   lowStockDigest      Boolean          @default(true)
+  /// Sprint 7 (OB1.4): the first sign-in welcome dialog was seen for this shop.
+  welcomeSeenAt       DateTime?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
   assignedTickets     Ticket[]
@@ -2402,6 +2507,58 @@ model ShopSmsCredits {
   updatedAt DateTime @updatedAt
 
   @@map("shop_sms_credits")
+}
+
+// =====================================================================================================================
+// Sprint 7: beta operations (docs/stories/sprint7-beta-and-launch.md §4.4, §4.5, §6.5)
+// =====================================================================================================================
+
+/// PB6 (G31): per-shop feature flag override (CLI `flags:set`). No row = the declared default.
+model ShopFeatureFlag {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  flagKey   String
+  enabled   Boolean
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, flagKey])
+  @@map("shop_feature_flags")
+}
+
+/// CS1 (G22): a Contact support request. Emailed to the support inbox after commit; the daily job retries unsent rows.
+model SupportRequest {
+  id            String    @id @default(cuid())
+  shopId        String
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  userId        String
+  /// QUESTION | BROKEN | IMPORT_HELP | BILLING | IDEA (contracts SupportTopic).
+  topic         String
+  message       String
+  /// contracts SupportRequestContext.
+  context       Json
+  emailedAt     DateTime?
+  emailAttempts Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([userId, createdAt])
+  @@map("support_requests")
+}
+
+/// OB1.2 (G21): a Getting started item marked "Not needed" (one row per item key).
+model ShopOnboardingSkip {
+  id              String   @id @default(cuid())
+  shopId          String
+  shop            Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  itemKey         String
+  skippedByUserId String
+  createdAt       DateTime @default(now())
+
+  @@unique([shopId, itemKey])
+  @@map("shop_onboarding_skips")
 }
 
 // =====================================================================================================

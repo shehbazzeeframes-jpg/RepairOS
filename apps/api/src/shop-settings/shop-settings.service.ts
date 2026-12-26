@@ -31,6 +31,7 @@ export function toShopProfile(row: ShopRow): ShopProfile {
     postcode: row.postcode,
     updatedAt: row.updatedAt.toISOString(),
     taxReviewedAt: row.taxReviewedAt?.toISOString() ?? null,
+    usageAnalytics: row.usageAnalytics,
   };
 }
 
@@ -98,8 +99,10 @@ export class ShopSettingsService {
       const shop = await tx.shop.findFirst();
       if (!shop) throw notFound();
       const input = new ZodValidationPipe(shopProfileSchema(shop.country)).transform(body ?? {});
-      const patch: Partial<Record<(typeof PROFILE_FIELDS)[number], string | null>> = {};
+      const patch: Partial<Record<(typeof PROFILE_FIELDS)[number], string | null> & { usageAnalytics: boolean }> = {};
       for (const f of PROFILE_FIELDS) if (input[f] !== undefined) patch[f] = input[f];
+      // Sprint 7 (PB4.4).
+      if (input.usageAnalytics !== undefined) patch.usageAnalytics = input.usageAnalytics;
       const diff = changedFields(shop as unknown as Record<string, unknown>, patch);
       if (!diff) return toShopProfile(shop);
       const updated = await tx.shop.update({ where: { id: shop.id }, data: diff.after as Partial<ShopRow> });

@@ -46,12 +46,17 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * it before and after a request to enforce per-route statement budgets (requests in one test run one after another).
    */
   statementCount = 0;
+  /** Tests: when set, the normalised text of every counted statement is appended (to see what a budget is made of). */
+  statementLog: string[] | null = null;
 
   constructor(@Inject(CONFIG) config: AppConfig) {
     const slowMs = config.slowQueryMs;
     this.base = createPrismaClient(config.databaseUrl, {
       onQuery: (e) => {
-        if (!NOT_COUNTED.test(e.query)) this.statementCount += 1;
+        if (!NOT_COUNTED.test(e.query)) {
+          this.statementCount += 1;
+          this.statementLog?.push(normaliseSql(e.query).slice(0, 160));
+        }
         // P4.3: the normalised text only (Prisma sends parameters separately; they are never logged).
         if (slowMs > 0 && e.durationMs >= slowMs) this.slowLogger.warn(`ALERT slow-query ms=${e.durationMs} sql=${normaliseSql(e.query)}`);
       },

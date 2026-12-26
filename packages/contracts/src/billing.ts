@@ -91,6 +91,12 @@ export interface RegionPrices {
   extraUser: Record<BillingInterval, number>;
   /** 1,000-segment SMS bundle, one-off; null = not offered (PK, F32). */
   smsBundle: { segments: number; amountMinor: number } | null;
+  /**
+   * Sprint 7 (screen spec §17 ask 2, P1): a display-only price in another currency (e.g. a PKR figure for Pakistan).
+   * Billing still charges `currency` / `standard`. Unset until the product owner decides.
+   */
+  displayCurrency?: CurrencyCode;
+  displayAmounts?: Record<BillingInterval, number>;
 }
 
 /** Display table (F24). Amounts in minor units, tax-exclusive (F34). */
@@ -99,6 +105,23 @@ export const PLAN_DISPLAY_PRICES: Record<PriceRegion, RegionPrices> = {
   GB: { currency: 'GBP', standard: { month: 4000, year: 38400 }, extraUser: { month: 400, year: 3840 }, smsBundle: { segments: SMS_BUNDLE_SEGMENTS, amountMinor: 1200 } },
   PK: { currency: 'USD', standard: { month: 2000, year: 19200 }, extraUser: { month: 200, year: 1920 }, smsBundle: null },
 };
+
+const CURRENCY_SYMBOL: Record<CurrencyCode, string> = { USD: '$', GBP: '£', PKR: 'Rs ' };
+
+/**
+ * Sprint 7 (ask 2): the plan price as the site, home band and Billing page show it: "$50", "£384", "Rs 5,600". Uses the
+ * display price when set, whole units when the amount is whole, else two decimals. No "/month" suffix (callers add it).
+ */
+export function formatPlanPrice(region: PriceRegion, interval: BillingInterval): string {
+  const p = PLAN_DISPLAY_PRICES[region];
+  const currency = p.displayCurrency ?? p.currency;
+  const minor = p.displayAmounts?.[interval] ?? p.standard[interval];
+  const major = currency === 'PKR' ? Math.round(minor / 100) : minor / 100;
+  const text = Number.isInteger(major)
+    ? major.toLocaleString('en-US')
+    : major.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${CURRENCY_SYMBOL[currency]}${text}`;
+}
 
 export const PriceItem = z.enum(['standard', 'extra_user', 'sms_bundle']);
 export type PriceItem = z.infer<typeof PriceItem>;
@@ -253,7 +276,8 @@ const banner = (kind: BillingBannerKind, tone: BillingBanner['tone'], p: Partial
  * - `customer_privacy`: GDPR export and erase;
  * - `register_close`: close an open register session (count attempts included);
  * - `clock_out`: clock out of an open time entry;
- * - `staff_deactivate`: deactivate a member.
+ * - `staff_deactivate`: deactivate a member;
+ * - `support`: Contact support (Sprint 7, CS1.4).
  */
 export const READ_ONLY_ALLOWED_ACTIONS = [
   'auth',
@@ -264,6 +288,8 @@ export const READ_ONLY_ALLOWED_ACTIONS = [
   'register_close',
   'clock_out',
   'staff_deactivate',
+  // Sprint 7 (CS1.4): Contact support (a read-only shop must be able to ask for help).
+  'support',
 ] as const;
 export const ReadOnlyAllowedAction = z.enum(READ_ONLY_ALLOWED_ACTIONS);
 export type ReadOnlyAllowedAction = z.infer<typeof ReadOnlyAllowedAction>;
@@ -616,10 +642,8 @@ export interface BillingEnvResult {
  * - default: `fake` in development/test and on staging; production (NODE_ENV not development/test and no
  *   REPAIROS_ENV=staging) must say `stripe`;
  * - `fake` / `none` need development/test or staging;
- * - the removed BILLING_ASSUME_PAID=1 still works as `none` when BILLING_PROVIDER is unset in development/test/staging
- *   (backward compatibility for tests and demos) and adds a warning naming the replacement; with BILLING_PROVIDER set it
- *   is ignored (warning); in production it refuses to start. The returned `provider` is the ONLY source of truth: no
- *   caller reads BILLING_ASSUME_PAID itself.
+ * - BF6 (Sprint 7): the removed BILLING_ASSUME_PAID has no effect (warning); production refuses to start while it is set.
+ *   The returned `provider` is the ONLY source of truth.
  * Stripe keys are checked by the API (the worker never calls Stripe): `assertStripeEnv`.
  */
 export function parseBillingEnv(
@@ -637,24 +661,18 @@ export function parseBillingEnv(
   const staging = env.REPAIROS_ENV?.trim().toLowerCase() === 'staging';
   const warnings: string[] = [];
   const raw = env.BILLING_PROVIDER?.trim().toLowerCase() || '';
+  // BF6: BILLING_ASSUME_PAID has no effect anywhere; production still refuses to start while it is set (a leftover there
+  // would otherwise hide a misconfiguration), elsewhere it only warns.
   const assumePaidSet = env.BILLING_ASSUME_PAID !== undefined && env.BILLING_ASSUME_PAID.trim() !== '';
-  const assumePaid = env.BILLING_ASSUME_PAID?.trim() === '1';
   if (assumePaidSet && !dev && !staging) {
-    // Review fix: production never reads the removed flag; refusing to start beats silently ignoring a leftover.
     throw new Error('BILLING_ASSUME_PAID is removed and not allowed in production: delete it (BILLING_PROVIDER decides billing)');
   }
-  if (assumePaidSet && raw) {
-    warnings.push(`BILLING_ASSUME_PAID is removed and ignored because BILLING_PROVIDER=${raw} is set: delete it`);
-  } else if (assumePaidSet) {
-    warnings.push('BILLING_ASSUME_PAID is removed: use BILLING_PROVIDER=none (every shop complimentary) instead');
-  }
+  if (assumePaidSet) warnings.push('BILLING_ASSUME_PAID is removed and has no effect: delete it (BILLING_PROVIDER=none turns billing off)');
   let provider: BillingProviderName;
   if (raw) {
     const parsed = BillingProviderName.safeParse(raw);
     if (!parsed.success) throw new Error(`BILLING_PROVIDER must be stripe, fake or none (got "${raw}")`);
     provider = parsed.data;
-  } else if (assumePaid && (dev || staging)) {
-    provider = 'none';
   } else if (dev || staging) {
     provider = 'fake';
   } else if (opts.requireExplicitInProduction === false) {
@@ -676,6 +694,12 @@ export function assertStripeEnv(env: Record<string, string | undefined>): { secr
   if (!webhookSecret) throw new Error('Missing required environment variable STRIPE_WEBHOOK_SECRET (BILLING_PROVIDER=stripe)');
   if (env.REPAIROS_ENV?.trim().toLowerCase() === 'staging' && /^(sk|rk)_live_/.test(secretKey)) {
     throw new Error('Staging must use a Stripe test-mode key (sk_test_… / rk_test_…), not a live key');
+  }
+  // Sprint 7 (PB8.3): production (not development/test, not staging) refuses a test-mode key.
+  const nodeEnv = env.NODE_ENV?.trim() ?? '';
+  const prod = nodeEnv !== '' && nodeEnv !== 'development' && nodeEnv !== 'test' && env.REPAIROS_ENV?.trim().toLowerCase() !== 'staging';
+  if (prod && /^(sk|rk)_test_/.test(secretKey)) {
+    throw new Error('Production must use a live Stripe key (sk_live_… / rk_live_…), not a test-mode key');
   }
   return { secretKey, webhookSecret };
 }
@@ -754,6 +778,8 @@ export const BillingDetails = BillingStatusResponse.extend({
   readOnlySince: IsoDateTime.nullable(),
   trial: z.object({ endsAt: IsoDateTime, daysLeft: Count, daysUsed: Count }).nullable(),
   complimentaryUntil: IsoDateTime.nullable(),
+  /** Sprint 7 (ask 4): the pilot code the shop was created with ("Pilot" badge); absent otherwise. */
+  pilotCode: z.string().optional(),
   maxExtraSeats: z.number().int(),
   /** SMS block with the bundle offer (BL8–BL9). */
   smsBundle: z.object({ available: z.boolean(), segments: z.number().int(), amountMinor: z.number().int().nullable() }),

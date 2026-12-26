@@ -21,7 +21,7 @@ import {
 } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import type { z } from 'zod';
 import { AuthLayout } from '@/components/AuthLayout';
@@ -35,6 +35,7 @@ import { shopCreationCopy } from '@/lib/shop-creation';
 import { meQueryKey } from '@/lib/me';
 import { SHOP_SCOPE } from '@/lib/queries';
 import { useSessionGate } from '@/lib/session-gate';
+import { useOnboardingDefaults } from '@/lib/signup';
 import { useGoToShopBilling, useSignOut } from '@/lib/shops';
 
 type FormInput = z.input<typeof CreateShopInput>;
@@ -109,7 +110,7 @@ function Onboarding() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const { control, handleSubmit, setError } = useForm<FormInput, unknown, CreateShopInput>({
+  const { control, handleSubmit, setError, setValue } = useForm<FormInput, unknown, CreateShopInput>({
     // zod 3 types ParseParams with every key required; the resolver only reads errorMap.
     resolver: zodResolver(CreateShopInput, { errorMap: shopErrorMap } as z.ParseParams),
     defaultValues: {
@@ -122,6 +123,12 @@ function Onboarding() {
     },
   });
   const country = useWatch({ control, name: 'country' });
+  // Sprint 7 (U18): a pilot code can reserve the shop's country; it's pre-selected and locked.
+  const defaults = useOnboardingDefaults();
+  const lockedCountry = defaults.data?.lockedCountry ?? null;
+  useEffect(() => {
+    if (lockedCountry) setValue('country', lockedCountry, { shouldValidate: true });
+  }, [lockedCountry, setValue]);
 
   const createShop = useMutation({
     mutationFn: (input: CreateShopInput) =>
@@ -234,9 +241,15 @@ function Onboarding() {
             render={({ field, fieldState }) => (
               <Selector
                 label="Country"
-                description="Sets your currency, tax and date formats."
+                description={
+                  lockedCountry
+                    ? 'Set by your pilot code. Contact us if your shop is in another country.'
+                    : 'Sets your currency, tax and date formats.'
+                }
                 placeholder="Select a country"
                 options={COUNTRY_OPTIONS}
+                isDisabled={lockedCountry !== null}
+                startIcon={lockedCountry ? 'lock' : undefined}
                 value={field.value}
                 onChange={(v) => field.onChange(v ?? undefined)}
                 ref={field.ref}

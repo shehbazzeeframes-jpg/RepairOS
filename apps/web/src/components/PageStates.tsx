@@ -13,6 +13,7 @@ import { DocumentDuplicateIcon, LockClosedIcon } from '@heroicons/react/24/outli
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 import { isApiRequestError } from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
+import { noteErrorRequestId } from '@/lib/support';
 
 /** h1 + one-line intro + optional actions on the right. */
 export function PageIntro({
@@ -95,7 +96,12 @@ export function PageEmpty({
   description?: string;
   icon?: ComponentType<SVGProps<SVGSVGElement>>;
   /** First use: the primary action (only when permitted and writable); no results: Clear filters / search. */
-  action?: { label: string; onClick?: () => void; href?: string; variant?: 'primary' | 'secondary' | 'ghost' } | null;
+  action?: {
+    label: string;
+    onClick?: () => void;
+    href?: string;
+    variant?: 'primary' | 'secondary' | 'ghost';
+  } | null;
   headingLevel?: 1 | 2 | 3;
 }) {
   const button = action ? (
@@ -110,7 +116,9 @@ export function PageEmpty({
     <EmptyState
       headingLevel={headingLevel}
       isCompact={kind === 'no-results'}
-      icon={icon && kind === 'first-use' ? <Icon icon={icon} size="lg" color="secondary" /> : undefined}
+      icon={
+        icon && kind === 'first-use' ? <Icon icon={icon} size="lg" color="secondary" /> : undefined
+      }
       title={title}
       description={description}
       actions={button}
@@ -171,6 +179,8 @@ export function PageLoadError({
 }) {
   const status = isApiRequestError(error) ? error.status : null;
   const id = requestIdOf(error);
+  // Contact support includes the last request id the app showed (CS1, spec §6).
+  useEffect(() => noteErrorRequestId(id), [id]);
   const t = title ?? (status === 429 ? 'Too many requests' : "We couldn't load this page");
   const d =
     description ??

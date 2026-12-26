@@ -1,4 +1,11 @@
-import { type ApiError, EMAIL_VERIFY_ERROR_REDIRECT, PILOT_CODE_CHECKS_PER_HOUR, RESET_PASSWORD_PAGE } from '@repairos/contracts';
+import {
+  type ApiError,
+  EMAIL_VERIFY_ERROR_REDIRECT,
+  PILOT_CODE_CHECKS_PER_HOUR,
+  RESET_PASSWORD_PAGE,
+  TWO_FACTOR_LOCK_SECONDS,
+  TWO_FACTOR_MAX_FAILURES,
+} from '@repairos/contracts';
 import { fromNodeHeaders } from 'better-auth/node';
 import { symmetricDecrypt } from 'better-auth/crypto';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
@@ -24,7 +31,8 @@ import type { SecurityEvents } from './security-events';
  *  - rate limits in the shared Redis store (B32, SEC-01 per-account sign-in bucket, 2FA attempts per IP);
  *  - new passwords: min 10 + common list (S1, SEC-15); change-password always revokes other sessions (SEC-02);
  *  - sign-up: name 1–80, no image, SIGNUP_MODE / pilot code / invite token (PB1), verification redirect (AS4);
- *  - turning 2FA off also needs a current code (AS1.4);
+ *  - turning 2FA off also needs a current code (AS1.4); new backup codes need a current authenticator code, and
+ *    `enable` is refused while 2FA is on (review B1); these session-side codes count towards the per-user lockout;
  * and `authHandler` serves BA itself, removing session tokens from JSON bodies (SEC-03), adding Retry-After to the
  * 2FA lockout and recording security events (AS3 emails, platform audit).
  */
@@ -217,20 +225,88 @@ export function authFront(deps: AuthFrontDeps): Router {
       }
     }),
   );
+  /**
+   * Review B1: a code typed while signed in (disable, generate-backup-codes). Better Auth checks these with no
+   * per-user lockout (only its sign-in step counts failures), so this does the same bookkeeping on the same
+   * `two_factors` columns: a lock set here also stops the sign-in step, and the other way round.
+   *  - locked → 429 with Retry-After; a wrong code → +1 failure (5 → locked for 15 minutes) and `auth.2fa_failed`;
+   *  - a right code clears the count.
+   * Returns false when there is no signed-in user with 2FA on (Better Auth then answers as it does without a code).
+   */
+  async function verifySessionCode(req: Request, res: Response, code: string, kind: 'totp' | 'backup_code'): Promise<boolean> {
+    const headers = fromNodeHeaders(req.headers);
+    const session = await deps.auth.api.getSession({ headers }).catch(() => null);
+    if (!session || !(session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled) return false;
+    const userId = session.user.id;
+    const tf = await deps.prisma.base.twoFactor.findFirst({ where: { userId }, select: { id: true, lockedUntil: true } });
+    if (!tf) return false;
+    const now = Date.now();
+    if (tf.lockedUntil && tf.lockedUntil.getTime() > now) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((tf.lockedUntil.getTime() - now) / 1000))));
+      throw new ApiException(429, 'RATE_LIMITED', 'Too many wrong codes. Try again in 15 minutes.');
+    }
+    let ok: boolean;
+    try {
+      if (kind === 'totp') await deps.auth.api.verifyTOTP({ body: { code }, headers });
+      else await deps.auth.api.verifyBackupCode({ body: { code, disableSession: true }, headers });
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    if (ok) {
+      await deps.prisma.base.twoFactor.updateMany({ where: { id: tf.id }, data: { failedVerificationCount: 0, lockedUntil: null } });
+      return true;
+    }
+    // Atomic increment, then lock once the budget is spent (same rule as Better Auth's sign-in step). An expired lock
+    // starts a new count.
+    const expired = !!tf.lockedUntil && tf.lockedUntil.getTime() <= now;
+    const updated = await deps.prisma.base.twoFactor.update({
+      where: { id: tf.id },
+      data: expired ? { failedVerificationCount: 1, lockedUntil: null } : { failedVerificationCount: { increment: 1 } },
+      select: { failedVerificationCount: true },
+    });
+    if (updated.failedVerificationCount >= TWO_FACTOR_MAX_FAILURES) {
+      await deps.prisma.base.twoFactor.updateMany({
+        where: { id: tf.id, failedVerificationCount: { gte: TWO_FACTOR_MAX_FAILURES } },
+        data: { lockedUntil: new Date(now + TWO_FACTOR_LOCK_SECONDS * 1000) },
+      });
+    }
+    await deps.security.record(userId, 'auth.2fa_failed', { data: { method: kind, step: 'session' } });
+    throw new ApiException(400, 'VALIDATION_FAILED', "That code isn't right. Try the current code from your app.", [{ path: ['code'], message: "That code isn't right" }]);
+  }
+
+  // B1: setting up 2FA again while it is on would replace the secret with the password alone. Turn it off first.
+  router.post(
+    `${BASE}/two-factor/enable`,
+    wrap(async (req) => {
+      const session = await deps.auth.api.getSession({ headers: fromNodeHeaders(req.headers) }).catch(() => null);
+      if (session && (session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled) {
+        throw new ApiException(409, 'CONFLICT', 'Two-step verification is already on. Turn it off first to set it up again.');
+      }
+    }),
+  );
   // AS1.4: turning 2FA off needs the password (Better Auth) and a current authenticator or backup code (here).
   router.post(
     `${BASE}/two-factor/disable`,
-    wrap(async (req) => {
+    wrap(async (req, res) => {
       const body = bodyOf(req);
       const code = typeof body.code === 'string' ? body.code.trim() : '';
       if (code.length < 6) throw new ApiException(400, 'VALIDATION_FAILED', 'Enter a code from your authenticator app or a backup code', [{ path: ['code'], message: 'Enter a code' }]);
-      const headers = fromNodeHeaders(req.headers);
-      try {
-        if (/^\d{6}$/.test(code)) await deps.auth.api.verifyTOTP({ body: { code }, headers });
-        else await deps.auth.api.verifyBackupCode({ body: { code, disableSession: true }, headers });
-      } catch {
-        throw new ApiException(400, 'VALIDATION_FAILED', "That code isn't right. Try the current code from your app.", [{ path: ['code'], message: "That code isn't right" }]);
+      await verifySessionCode(req, res, code, /^\d{6}$/.test(code) ? 'totp' : 'backup_code');
+      req.body = { password: body.password };
+    }),
+  );
+  // B1: new backup codes need the password (Better Auth) and a current authenticator code (here). A backup code is
+  // not enough: otherwise the password alone could mint codes and then turn 2FA off with one of them.
+  router.post(
+    `${BASE}/two-factor/generate-backup-codes`,
+    wrap(async (req, res) => {
+      const body = bodyOf(req);
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      if (!/^\d{6}$/.test(code)) {
+        throw new ApiException(400, 'VALIDATION_FAILED', 'Enter the 6-digit code from your authenticator app', [{ path: ['code'], message: 'Enter the 6-digit code' }]);
       }
+      await verifySessionCode(req, res, code, 'totp');
       req.body = { password: body.password };
     }),
   );
@@ -238,17 +314,29 @@ export function authFront(deps: AuthFrontDeps): Router {
   return router;
 }
 
-const STRIP_TOKEN_PATHS = new Set(['/sign-in/email', '/sign-up/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code']);
+/**
+ * The Better Auth routes in `ALLOWED_AUTH_ROUTES` whose JSON body can carry a session token (SEC-03): sign-in and
+ * sign-up, the two 2FA sign-in steps (and the enrolment verify-totp, which mints a new session), and change-password,
+ * which mints a new session because the front always revokes the others (review S1). `authHandler` strips `token`
+ * from EVERY JSON body it serves, so a route missing here still leaks nothing; the list documents where tokens come
+ * from and drives the regression test that walks them.
+ */
+export const STRIP_TOKEN_PATHS = new Set([
+  '/sign-in/email',
+  '/sign-up/email',
+  '/two-factor/verify-totp',
+  '/two-factor/verify-backup-code',
+  '/change-password',
+]);
 
-/** Removes `token` (and `session.token`) from a BA JSON body (SEC-03). */
+/** Removes every `token` property (top level, `session.token`, any depth) from a BA JSON body (SEC-03, review S1). */
 export function stripTokens(body: unknown): unknown {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
-  const out: Record<string, unknown> = { ...(body as Record<string, unknown>) };
-  delete out.token;
-  if (out.session && typeof out.session === 'object') {
-    const s = { ...(out.session as Record<string, unknown>) };
-    delete s.token;
-    out.session = s;
+  if (Array.isArray(body)) return body.map(stripTokens);
+  if (!body || typeof body !== 'object') return body;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body as Record<string, unknown>)) {
+    if (k === 'token') continue;
+    out[k] = stripTokens(v);
   }
   return out;
 }
@@ -355,7 +443,8 @@ export function authHandler(deps: AuthFrontDeps) {
 
       const type = response.headers.get('content-type') ?? '';
       const raw = Buffer.from(await response.arrayBuffer());
-      if (/application\/json/i.test(type) && raw.length && STRIP_TOKEN_PATHS.has(rel)) {
+      // SEC-03 / review S1: no JSON body from Better Auth carries a session token, whatever the route.
+      if (/application\/json/i.test(type) && raw.length) {
         let parsed: unknown;
         try {
           parsed = JSON.parse(raw.toString('utf8'));

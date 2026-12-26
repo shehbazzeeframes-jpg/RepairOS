@@ -61,20 +61,30 @@ const hasBody = (req: Request): boolean => {
  *    multipart still needs the Origin rule above).
  * Anything else → 403 FORBIDDEN (415 for a wrong body type).
  */
+/**
+ * The SEC-04 origin rule on its own (no exemptions, no body-type check): `Origin` present → it must equal `expected`;
+ * absent → `Sec-Fetch-Site` must be `same-origin` or `none`; with neither header, only cookie-less requests pass.
+ * BUG-S7QA-01: the auth front applies the same rule to /api/auth/* before it does any work of its own.
+ */
+export function originAllowed(req: Request, expected: string): boolean {
+  const origin = header(req, 'origin');
+  if (origin !== undefined) return origin === expected;
+  const site = header(req, 'sec-fetch-site');
+  return site !== undefined ? ALLOWED_FETCH_SITES.has(site) : !header(req, 'cookie');
+}
+
+/** Logs and answers the SEC-04 refusal (403 FORBIDDEN). */
+export function refuseCrossSite(req: Request, res: Response): void {
+  req.log?.warn({ origin: header(req, 'origin') ?? null }, 'cross-site request refused');
+  sendApiError(res, { statusCode: 403, code: 'FORBIDDEN', message: 'This request must come from the RepairOS app' });
+}
+
 export function originGuard(appUrl: string): RequestHandler {
   const expected = new URL(appUrl).origin;
   return (req: Request, res: Response, next: NextFunction) => {
     if (originExempt(req.method, req.path)) return next();
-    const origin = header(req, 'origin');
-    let allowed: boolean;
-    if (origin !== undefined) allowed = origin === expected;
-    else {
-      const site = header(req, 'sec-fetch-site');
-      allowed = site !== undefined ? ALLOWED_FETCH_SITES.has(site) : !header(req, 'cookie');
-    }
-    if (!allowed) {
-      req.log?.warn({ origin: origin ?? null }, 'cross-site request refused');
-      sendApiError(res, { statusCode: 403, code: 'FORBIDDEN', message: 'This request must come from the RepairOS app' });
+    if (!originAllowed(req, expected)) {
+      refuseCrossSite(req, res);
       return;
     }
     if (hasBody(req) && !BODY_TYPES.test(header(req, 'content-type') ?? '')) {

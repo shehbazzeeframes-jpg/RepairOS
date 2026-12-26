@@ -116,21 +116,19 @@ test.describe('S7 origin check (SEC-04, review S2)', () => {
     expect(r.status, r.body).toBe(204);
   });
 
-  test('ORG-06 a foreign-Origin 2FA disable with wrong codes must not count towards the owner\'s lockout', async () => {
-    test.fail(true, 'BUG-S7QA-01: the auth-front code check runs before Better Auth\'s origin check');
+  test('ORG-06 a foreign-Origin 2FA disable with wrong codes must not count towards the owner\'s lockout (BUG-S7QA-01, fixed)', async () => {
     const { ctx, email } = await newUser('org06');
-    const { enrol2fa, newCtx, signIn, totp, wrongCode, json } = await import('./support/sprint7qa');
+    const { enrol2fa, freshTotp, newCtx, signIn, STRONG, wrongCode, json } = await import('./support/sprint7qa');
     const { secret } = await enrol2fa(ctx);
     const c = (await ctx.storageState()).cookies.map((k) => `${k.name}=${k.value}`).join('; ');
     const statuses: number[] = [];
     for (let i = 0; i < 5; i++) {
-      const r = await raw(API, 'POST', '/api/auth/two-factor/disable', { origin: EVIL, cookie: c, 'content-type': 'application/json' }, JSON.stringify({ password: 'x', code: wrongCode(secret) }));
+      const r = await raw(API, 'POST', '/api/auth/two-factor/disable', { origin: EVIL, cookie: c, 'content-type': 'application/json' }, JSON.stringify({ password: STRONG, code: wrongCode(secret) }));
       statuses.push(r.status);
     }
-    test.info().annotations.push({ type: 'statuses', description: statuses.join(',') });
     const c2 = await newCtx();
     await signIn(c2, email);
-    const v = await c2.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: totp(secret) } });
+    const v = await c2.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: await freshTotp(secret) } });
     expect(v.status(), 'owner locked out by cross-origin requests').toBe(200);
     expect(statuses.every((s) => s === 403), `foreign-origin disable answered ${statuses.join(',')}`).toBe(true);
   });

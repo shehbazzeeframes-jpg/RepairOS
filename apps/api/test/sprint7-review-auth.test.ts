@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ALLOWED_AUTH_ROUTES, STRIP_TOKEN_PATHS } from '../src/auth/auth-front';
 import { ownerWithShop } from './fixtures';
 import { type Agent, agentFor, APP_URL, createTestApp, signUp, TEST_PASSWORD, uniqueEmail } from './helpers';
-import { secretOf, totp } from './totp';
+import { freshTotp, secretOf, totp } from './totp';
 
 let app: NestExpressApplication;
 let adminDb: PrismaClient;
@@ -29,7 +29,7 @@ afterAll(async () => {
 async function enableTwoFactor(agent: Agent): Promise<{ secret: string; backupCodes: string[] }> {
   const enable = await agent.post('/api/auth/two-factor/enable').send({ password: TEST_PASSWORD }).expect(200);
   const secret = secretOf(enable.body.totpURI as string);
-  await agent.post('/api/auth/two-factor/verify-totp').send({ code: totp(secret) }).expect(200);
+  await agent.post('/api/auth/two-factor/verify-totp').send({ code: await freshTotp(secret) }).expect(200);
   return { secret, backupCodes: enable.body.backupCodes as string[] };
 }
 
@@ -72,9 +72,11 @@ describe('B1: 2FA cannot be turned off without the authenticator', () => {
     const withBackup = await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: backupCodes[0] });
     expect(withBackup.status).toBe(400);
     expect(withBackup.body).not.toHaveProperty('backupCodes');
-    const wrongPassword = await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: 'not-the-password', code: totp(secret) });
+    const code = await freshTotp(secret);
+    const wrongPassword = await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: 'not-the-password', code });
     expect(wrongPassword.status).not.toBe(200);
-    const ok = await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: totp(secret) }).expect(200);
+    // BUG-S7QA-02: the password is checked first, so the same code still works.
+    const ok = await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code }).expect(200);
     expect(ok.body.backupCodes).toHaveLength(10);
   });
 
@@ -124,7 +126,7 @@ describe('B1: 2FA cannot be turned off without the authenticator', () => {
     const { secret } = await enableTwoFactor(owner);
     await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: wrongTotp(secret) }).expect(400);
     expect((await adminDb.twoFactor.findFirstOrThrow({ where: { userId } })).failedVerificationCount).toBe(1);
-    await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: totp(secret) }).expect(200);
+    await owner.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: await freshTotp(secret) }).expect(200);
     expect((await adminDb.twoFactor.findFirstOrThrow({ where: { userId } })).failedVerificationCount).toBe(0);
   });
 });
@@ -146,11 +148,11 @@ describe('S1: no auth route returns a session token in its body', () => {
     // Enrolment verify-totp mints a new session.
     const enable = await agent.post('/api/auth/two-factor/enable').send({ password: TEST_PASSWORD }).expect(200);
     const secret = secretOf(enable.body.totpURI as string);
-    check('/two-factor/verify-totp', await agent.post('/api/auth/two-factor/verify-totp').send({ code: totp(secret) }));
+    check('/two-factor/verify-totp', await agent.post('/api/auth/two-factor/verify-totp').send({ code: await freshTotp(secret) }));
     // The sign-in code steps.
     const viaTotp = agentFor(app);
     await viaTotp.post('/api/auth/sign-in/email').send({ email, password: TEST_PASSWORD }).expect(200);
-    check('/two-factor/verify-totp', await viaTotp.post('/api/auth/two-factor/verify-totp').send({ code: totp(secret) }));
+    check('/two-factor/verify-totp', await viaTotp.post('/api/auth/two-factor/verify-totp').send({ code: await freshTotp(secret) }));
     const viaBackup = agentFor(app);
     await viaBackup.post('/api/auth/sign-in/email').send({ email, password: TEST_PASSWORD }).expect(200);
     check('/two-factor/verify-backup-code', await viaBackup.post('/api/auth/two-factor/verify-backup-code').send({ code: enable.body.backupCodes[0] }));

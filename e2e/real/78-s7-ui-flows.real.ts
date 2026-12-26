@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { sql, waitForEmail } from './support/stack';
-import { csvBuf, email7, enrol2fa, fakeIp, newCtx, ownerShop, pilotCode, shot7, signIn, STRONG, totp } from './support/sprint7qa';
+import { csvBuf, email7, enrol2fa, fakeIp, freshTotp, newCtx, ownerShop, pilotCode, shot7, signIn, STRONG } from './support/sprint7qa';
 
 /**
  * Sprint 7 QA (real stack, browser): the new screens driven through the UI against the real API and worker.
@@ -159,7 +159,7 @@ test.describe('S7 account security UI', () => {
     await axe(page, 'enrol dialog scan');
     await dlg.getByRole('button', { name: 'Next' }).click();
     await axe(page, 'enrol dialog verify');
-    await dlg.getByRole('textbox').first().fill(totp(key));
+    await dlg.getByRole('textbox').first().fill(await freshTotp(key));
     const verifyBtn = dlg.getByRole('button', { name: /verify|turn on/i });
     if (await verifyBtn.count()) await verifyBtn.first().click();
     await expect(dlg.getByRole('heading', { name: 'Save your backup codes' })).toBeVisible();
@@ -185,7 +185,8 @@ test.describe('S7 account security UI', () => {
     await expect(trust).not.toBeChecked();
     await axe(p2, '2FA sign-in step');
     await p2.screenshot({ path: shot7('2fa-sign-in-step') });
-    await codeBox.fill(totp(key));
+    // A newer step than the enrolment code (BUG-S7QA-03: each step is accepted once).
+    await codeBox.fill(await freshTotp(key));
     await p2.getByRole('button', { name: /verify|sign in|continue/i }).first().click();
     await expect(p2).not.toHaveURL(/sign-in/, { timeout: 15_000 });
     expect([...problems, ...problems2]).toEqual([]);

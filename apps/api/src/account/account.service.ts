@@ -1,18 +1,16 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   ANNOUNCEMENT_DISMISSAL_WINDOW_DAYS,
-  PASSWORD_RECHECK_IP_MAX_FAILURES,
-  PASSWORD_RECHECK_MAX_FAILURES,
-  PASSWORD_RECHECK_WINDOW_SECONDS,
   parseUserAgent,
   type RevokeOtherSessionsResponse,
   SESSION_FRESH_SECONDS,
   type SessionListResponse,
 } from '@repairos/contracts';
 import { AUTH, type Auth } from '../auth/auth';
+import { recheckPassword } from '../auth/password-recheck';
 import type { AuthContext } from '../auth/auth-context';
 import { SecurityEvents } from '../auth/security-events';
-import { apiError, ApiException, notFound } from '../common/errors';
+import { apiError, notFound } from '../common/errors';
 import { RateLimitStore } from '../common/rate-limit-store';
 import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
@@ -70,40 +68,21 @@ export class AccountService {
    * AS2.2 (ask 8): revoking needs a fresh session (signed in within the last hour) or the password:
    * stale without password → 403 SESSION_NOT_FRESH; wrong password → 400 PASSWORD_INCORRECT.
    *
-   * Review S7: the re-check is a password oracle for whoever holds the session, so every attempt counts in three
-   * Redis buckets first: per user (5 / 15 min), per IP (20 / 15 min) and the SEC-01 per-account sign-in bucket (the
-   * same key the sign-in limiter uses, so wrong passwords here and at sign-in share one budget). Any bucket over →
-   * 429 RATE_LIMITED with Retry-After and a warn-level `ALERT` line, before the password is looked at. A right
-   * password gives the attempt back, as the sign-in limiter does.
+   * Review S7: the re-check is rate limited per user, per IP and in the SEC-01 per-account bucket
+   * (auth/password-recheck.ts).
    */
   private async assertFresh(auth: AuthContext, password: string | undefined, origin: RequestOrigin, now: Date, res?: ResponseHeaders): Promise<void> {
     const created = auth.sessionCreatedAt?.getTime() ?? 0;
     if (now.getTime() - created < SESSION_FRESH_SECONDS * 1000) return;
     if (!password) throw apiError('SESSION_NOT_FRESH');
 
-    const email = auth.user.email.trim().toLowerCase();
-    const buckets: [name: string, subject: string, max: number, windowSeconds: number][] = [
-      ['password-recheck-user', auth.user.id, PASSWORD_RECHECK_MAX_FAILURES, PASSWORD_RECHECK_WINDOW_SECONDS],
-      ['password-recheck-ip', origin.ip, PASSWORD_RECHECK_IP_MAX_FAILURES, PASSWORD_RECHECK_WINDOW_SECONDS],
-      ['express:sign-in-email', `email:${email}`, this.config.signInPerAccount.max, this.config.signInPerAccount.windowSeconds],
-    ];
-    const hits = await Promise.all(buckets.map(([name, subject, max, win]) => this.limits.hit(name, subject, max, win)));
-    const over = hits.filter((h) => !h.allowed);
-    if (over.length) {
-      this.logger.warn(`ALERT auth-password-recheck-throttled user=${auth.user.id}`);
-      const retryAfter = Math.max(1, ...over.map((h) => h.retryAfter));
-      res?.setHeader('Retry-After', String(retryAfter));
-      throw new ApiException(429, 'RATE_LIMITED', 'Too many wrong passwords. Try again later.');
-    }
-
-    const account = await this.prisma.base.account.findFirst({
-      where: { userId: auth.user.id, providerId: 'credential' },
-      select: { password: true },
-    });
-    const ctx = await this.auth.$context;
-    const ok = !!account?.password && (await ctx.password.verify({ hash: account.password, password }));
-    if (!ok) throw apiError('PASSWORD_INCORRECT');
-    await Promise.all(buckets.map(([name, subject]) => this.limits.refund(name, subject)));
+    await recheckPassword(
+      { prisma: this.prisma, auth: this.auth, limits: this.limits, config: this.config, warn: (line) => this.logger.warn(line) },
+      auth.user,
+      origin.ip,
+      password,
+      res,
+    );
   }
 
   /** DELETE /api/me/sessions/:id → 204. Another user's session or the current one → 404 (sign out instead). */

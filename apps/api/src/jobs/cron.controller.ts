@@ -1,16 +1,14 @@
-import { timingSafeEqual } from 'node:crypto';
 import { Controller, Get, Headers, Inject, Post } from '@nestjs/common';
 import { Public } from '../auth/auth-context';
+import { secretMatches } from '../common/client-ip';
 import { ApiException, notFound } from '../common/errors';
 import { CONFIG, type AppConfig } from '../config';
 import { JobsService } from './jobs.service';
 
-/** Constant-time check of `Authorization: Bearer <CRON_SECRET>`. */
+/** Constant-time check of `Authorization: Bearer <CRON_SECRET>` (hash then compare: no length leak, review SEC-20). */
 export function isCronAuthorized(header: string | undefined, secret: string | null): boolean {
   if (!secret || !header?.startsWith('Bearer ')) return false;
-  const a = Buffer.from(header.slice('Bearer '.length));
-  const b = Buffer.from(secret);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return secretMatches(header.slice('Bearer '.length), secret);
 }
 
 /**
@@ -19,6 +17,9 @@ export function isCronAuthorized(header: string | undefined, secret: string | nu
  *   GET /api/cron/daily  → the daily jobs (passcode sweep, idempotency/webhook purges, storage clean-up) + a
  *                          catch-up notification tick
  *   GET /api/cron/notify → one notification tick (for a Pro plan's frequent safety-net cron; harmless to repeat)
+ *   GET /api/cron/hourly → Sprint 7 BF5 (Vercel Pro only): the low-stock digest at 08:00 shop time (`hourly` mode: shops
+ *                          whose local hour is 8 and that haven't had today's digest), then a notification tick.
+ *                          Harmless to repeat or to run next to the daily catch-up (once per shop-local date).
  */
 @Controller('cron')
 export class CronController {
@@ -37,6 +38,13 @@ export class CronController {
   async daily(@Headers('authorization') auth: string | undefined) {
     this.check(auth);
     return { ok: true, results: await this.jobs.runDaily() };
+  }
+
+  @Public()
+  @Get('hourly')
+  async hourly(@Headers('authorization') auth: string | undefined) {
+    this.check(auth);
+    return { ok: true, results: await this.jobs.runHourly() };
   }
 
   @Public()

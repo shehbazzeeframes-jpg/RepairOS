@@ -17,6 +17,7 @@
     "@repairos/messaging": "workspace:*",
     "@repairos/notifications": "workspace:*",
     "@repairos/email": "workspace:*",
+    "@repairos/observability": "workspace:*",
     "@repairos/storage": "workspace:*",
     "bullmq": "^5.34.0",
     "pino": "^9.6.0"

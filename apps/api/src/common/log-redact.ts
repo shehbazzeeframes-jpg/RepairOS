@@ -30,6 +30,32 @@ export function redactSecrets(text: string): string {
     .replace(TOKEN_QUERY, `$1${REDACTED}`);
 }
 
+/**
+ * Review SEC-08: every query-string value is masked (keys kept), so search terms (`?q=<name|phone>`), IMEI and
+ * serial lookups and any future filter never put customer data in the request log. Fragments are dropped.
+ */
+export function redactQueryValues(url: string): string {
+  const q = url.indexOf('?');
+  if (q < 0) return url;
+  const hash = url.indexOf('#', q);
+  const query = url.slice(q + 1, hash < 0 ? undefined : hash);
+  const masked = query
+    .split('&')
+    .map((pair) => {
+      if (!pair) return pair;
+      const eq = pair.indexOf('=');
+      return eq < 0 ? pair : `${pair.slice(0, eq)}=${REDACTED}`;
+    })
+    .join('&');
+  return `${url.slice(0, q)}?${masked}`;
+}
+
+/** Query object with every value masked (keys kept; SEC-08). */
+function redactQueryObject(query: unknown): unknown {
+  if (!query || typeof query !== 'object') return query;
+  return Object.fromEntries(Object.keys(query as Record<string, unknown>).map((k) => [k, REDACTED]));
+}
+
 /** True for request URLs that carry a token in their path (their params/query are dropped from logs). */
 export function isTokenUrl(url: string): boolean {
   return /^\/api\/(invites\/[^/?#]+|auth\/reset-password\/[^/?#]+|public\/(s|unsubscribe)\/[^/?#]+|webhooks\/twilio\/[^/?#]+)/.test(url);
@@ -69,15 +95,15 @@ export function redactBody(body: unknown, depth = 0): unknown {
 /** pino-http `serializers.req`: receives pino-std-serializers' request object. */
 export function serializeReq(req: SerializedReq): SerializedReq {
   const url = typeof req.url === 'string' ? req.url : '';
-  const out: SerializedReq = { ...req, url: redactSecrets(url) };
+  const out: SerializedReq = { ...req, url: redactQueryValues(redactSecrets(url)) };
   // Request bodies are not logged by pino-std-serializers; if one is ever attached, its secrets are masked.
   if ('body' in out) out.body = redactBody(out.body);
   if ('raw' in out) delete out.raw;
   if (isTokenUrl(url)) {
     delete out.query;
     delete out.params;
-  } else if (out.query && typeof out.query === 'object' && 'token' in out.query) {
-    out.query = { ...(out.query as Record<string, unknown>), token: REDACTED };
+  } else if ('query' in out) {
+    out.query = redactQueryObject(out.query);
   }
   if (req.headers) {
     const headers: Record<string, unknown> = {};

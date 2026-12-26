@@ -8,6 +8,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { initNodeSentry, observability } from '@repairos/observability/node';
 import { createApp } from './app.factory';
 import { assertRedisVersion } from './common/redis-version';
 import { loadConfig } from './config';
@@ -17,12 +18,14 @@ let appPromise: Promise<NestExpressApplication> | null = null;
 
 export function getApp(): Promise<NestExpressApplication> {
   appPromise ??= (async () => {
+    initNodeSentry({ service: 'api' });
     const config = loadConfig();
     await assertRedisVersion(config.redisUrl);
     return createApp(config);
   })().catch((err: unknown) => {
     appPromise = null;
     console.error(err);
+    observability().captureException(err, { tags: { phase: 'startup' } });
     throw err;
   });
   return appPromise;
@@ -45,4 +48,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
   const express = app.getHttpAdapter().getInstance() as (req: IncomingMessage, res: ServerResponse) => void;
   express(req, res);
+}
+
+/** Vercel Queues consumers (api/queues/*.js): report a failed delivery (the queue retries it), then rethrow. */
+export async function reportJobError(err: unknown, queue: string, deliveryCount: number): Promise<never> {
+  observability().captureException(err, { tags: { queue, deliveryCount: String(deliveryCount) } });
+  await observability().flush(2000);
+  throw err;
 }

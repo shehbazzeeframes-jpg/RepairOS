@@ -6,6 +6,7 @@ import { toNodeHandler } from 'better-auth/node';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { IDEMPOTENCY_KEY_HEADER, PUBLIC_RESPONSE_HEADERS, SHOP_ID_HEADER } from '@repairos/contracts';
+import { observability } from '@repairos/observability/node';
 import { Logger } from 'nestjs-pino';
 import { type DestinationStream, pino } from 'pino';
 import { pinoHttp } from 'pino-http';
@@ -14,6 +15,7 @@ import { AUTH, type Auth } from './auth/auth';
 import { authRateLimits, invitePreviewRateLimit } from './auth/rate-limit';
 import { ApiErrorFilter, sendApiError, toApiError } from './common/api-error.filter';
 import { jsonBody } from './common/json-body';
+import { apiSecurityHeaders, PERMISSIONS_POLICY } from './common/security-headers';
 import { RateLimitStore } from './common/rate-limit-store';
 import { serializeReq, serializeRes } from './common/log-redact';
 import type { AppConfig } from './config';
@@ -34,6 +36,15 @@ export function createLogger(config: AppConfig, destination?: DestinationStream)
   const options = {
     level: config.logLevel,
     redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+    // Story §6.3 PB3.4: `ALERT …` lines (rate-limit fail-open, billing webhook unknown shop, report timeout, support
+    // email failed, slow query…) are also sent to Sentry as messages (scrubbed; a no-op without SENTRY_DSN).
+    hooks: {
+      logMethod(this: unknown, args: unknown[], method: (...a: unknown[]) => void, level: number) {
+        const msg = args.find((a): a is string => typeof a === 'string');
+        if (msg?.startsWith('ALERT ')) observability().captureMessage(msg, level >= 50 ? 'error' : 'warning');
+        method.apply(this, args);
+      },
+    },
     ...(pretty ? { transport: { target: 'pino-pretty', options: { singleLine: true } } } : {}),
   };
   return destination ? pino(options, destination) : pino(options);
@@ -82,7 +93,12 @@ export async function createApp(input: AppConfig, options: CreateAppOptions = {}
       serializers: { req: serializeReq, res: serializeRes },
     }),
   );
-  app.use(helmet());
+  // Sprint 7 S8 / SEC-05: explicit API headers (JSON and files only: nothing here is a page). HSTS only in production.
+  app.use(helmet(apiSecurityHeaders(config.nodeEnv)));
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Permissions-Policy', PERMISSIONS_POLICY);
+    next();
+  });
   app.enableCors({
     origin: config.appUrl,
     credentials: true,
@@ -133,7 +149,9 @@ export async function createApp(input: AppConfig, options: CreateAppOptions = {}
   // Errors raised outside Nest's router (e.g. body-parser) still get the ApiError shape.
   server.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
-    sendApiError(res, toApiError(err));
+    const body = toApiError(err);
+    if (body.statusCode >= 500) observability().captureException(err, { requestId: String(res.getHeader('x-request-id') ?? '') || undefined });
+    sendApiError(res, body);
   });
 
   return app;

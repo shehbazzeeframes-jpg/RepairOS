@@ -19,6 +19,8 @@ import {
 import { createStorageProvider, loadStorageConfig } from '@repairos/storage';
 import { processStorageJob, scheduleStorageJobs, STORAGE_QUEUE } from './storage-jobs';
 import { createEmailProvider, EMAIL_JOB_OPTIONS, EMAIL_QUEUE, type InviteEmailTracking, SEND_EMAIL_JOB, type SendEmailJobData } from '@repairos/email';
+import { recordCronRun } from '@repairos/observability';
+import { initNodeSentry } from '@repairos/observability/node';
 import { Queue, Worker } from 'bullmq';
 import { pino } from 'pino';
 import { loadWorkerConfig } from './config';
@@ -43,6 +45,8 @@ import { WEBHOOK_EVENT_RETENTION_DAYS, UNMATCHED_INBOUND_RETENTION_DAYS } from '
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info', name: 'worker' });
 
 async function main() {
+  // Story §6.3: Sentry for queue consumers (a no-op without SENTRY_DSN; scrubbed, never job data).
+  const obs = initNodeSentry({ service: 'worker' });
   // M2/D6/L5: refuses to start without NODE_ENV, and outside development/test without RESEND_API_KEY, EMAIL_FROM
   // and APP_DATABASE_URL.
   const config = loadWorkerConfig();
@@ -86,8 +90,8 @@ async function main() {
     workers.push(
       new Worker(
         MAINTENANCE_QUEUE,
-        (job) =>
-          processMaintenanceJob(job, {
+        async (job) => {
+          const result = await processMaintenanceJob(job, {
             sweepPasscodes: () => sweepUnusedPasscodes(db),
             purgeIdempotencyKeys: () => purgeExpiredIdempotencyKeys(db, IDEMPOTENCY_WINDOW_MINUTES),
             purgeMessaging: async () => {
@@ -95,7 +99,14 @@ async function main() {
               return Number(rows[0]?.n ?? 0);
             },
             logger,
-          }),
+          });
+          // Sprint 7 PB5.1: heartbeat for GET /api/health (`cron: ok|stale`), same key as the Vercel daily cron.
+          if (maintenanceQueue) {
+            const client = await maintenanceQueue.client;
+            await recordCronRun((k, v, ttl) => client.set(k, v, { EX: ttl }));
+          }
+          return result;
+        },
         { connection },
       ),
     );
@@ -179,7 +190,10 @@ async function main() {
   for (const w of workers) {
     w.on('ready', () => logger.info({ queue: w.name, provider: provider.name }, 'worker ready'));
     // Never log job.data: email jobs carry invite links.
-    w.on('failed', (job, err) => logger.error({ queue: w.name, jobId: job?.id, err: err.message }, 'job failed'));
+    w.on('failed', (job, err) => {
+      logger.error({ queue: w.name, jobId: job?.id, err: err.message }, 'job failed');
+      obs.captureException(err, { tags: { queue: w.name, attempt: String(job?.attemptsMade ?? 0) } });
+    });
   }
 
   async function shutdown(signal: string) {
@@ -192,6 +206,7 @@ async function main() {
     await inventoryQueue?.close();
     await digestEmailQueue?.close();
     await prisma?.$disconnect();
+    await obs.flush(2000);
     process.exit(0);
   }
   process.on('SIGINT', () => void shutdown('SIGINT'));

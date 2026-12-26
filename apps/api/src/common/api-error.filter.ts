@@ -1,6 +1,7 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { ApiError } from '@repairos/contracts';
 import { InvalidStockMoveError, retryableSqlState } from '@repairos/db';
+import { observability } from '@repairos/observability/node';
 import type { Response } from 'express';
 import { ApiException, STATUS_TO_CODE } from './errors';
 import { redactSecrets } from './log-redact';
@@ -106,6 +107,17 @@ export class ApiErrorFilter implements ExceptionFilter {
       this.logger.error(redactSecrets(exception instanceof Error ? (exception.stack ?? exception.message) : String(exception)));
     }
     const res = host.switchToHttp().getResponse<Response>();
+    if (body.statusCode >= 500) {
+      // Story §6.3 PB3.1/3.3: ids only (user, shop, role) + the request id the error page shows; scrubbed in beforeSend.
+      const req = host.switchToHttp().getRequest<{ auth?: { user?: { id?: string }; activeShop?: { shopId?: string; role?: string } | null } }>();
+      const id = res.getHeader?.('x-request-id');
+      observability().captureException(exception, {
+        requestId: typeof id === 'string' ? id : undefined,
+        userId: req.auth?.user?.id,
+        shopId: req.auth?.activeShop?.shopId,
+        role: req.auth?.activeShop?.role,
+      });
+    }
     if (res.headersSent) return;
     sendApiError(res, body);
   }

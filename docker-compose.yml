@@ -23,10 +23,12 @@ services:
     environment:
       POSTGRES_USER: repairos
       POSTGRES_PASSWORD: loadtest
-      POSTGRES_DB: repairos_loadtest
+      POSTGRES_DB: ${LT_DB:-repairos_loadtest}
+    # pg_stat_statements is preloaded so a run can be profiled (`CREATE EXTENSION pg_stat_statements` once per DB).
     command: >-
       postgres -c max_connections=200 -c shared_buffers=1GB -c effective_cache_size=3GB -c work_mem=16MB
       -c log_min_duration_statement=500 -c log_lock_waits=on -c deadlock_timeout=500ms
+      -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all
     ports: ["55432:5432"]
     cpus: ${LT_PG_CPUS:-2}
     mem_limit: ${LT_PG_MEM:-4g}
@@ -55,16 +57,37 @@ services:
     working_dir: /repo
     command: ["node", "apps/api/dist/main.js"]
     env_file: ./loadtest/config/api.env
+    # Connection settings live here (not in api.env) so a run can pick a private database / Redis db and tune pools:
+    #   LT_DB (database name), LT_REDIS_DB (Redis db index), LT_PRISMA_POOL (Prisma connection_limit per process, default
+    #   10: keep the sum over all processes at or below PgBouncer default_pool_size; 30 per API caused the Run 2 collapse),
+    #   LT_PRISMA_EXTRA (more URL params, e.g. "&pool_timeout=5"), LT_API_NODE_OPTIONS (e.g. "--inspect=0.0.0.0:9229"
+    #   so loadtest/prisma-counters.mjs can read PrismaService's counters; local Docker network only).
+    environment:
+      DATABASE_URL: postgresql://repairos:loadtest@lt-postgres:5432/${LT_DB:-repairos_loadtest}
+      APP_DATABASE_URL: "postgresql://repairos_app:loadtest-app@lt-pgbouncer:6432/${LT_DB:-repairos_loadtest}?pgbouncer=true&connection_limit=${LT_PRISMA_POOL:-10}${LT_PRISMA_EXTRA:-}"
+      REDIS_URL: redis://lt-redis:6379/${LT_REDIS_DB:-0}
+      NODE_OPTIONS: ${LT_API_NODE_OPTIONS:-}
     volumes: ["./:/repo:ro"]
     cpus: ${LT_API_CPUS:-1}
     mem_limit: 768m
     depends_on: [lt-pgbouncer, lt-redis]
   lt-api2:
     <<: *lt-api
+  # More API processes for capacity experiments: `--profile loadtest-4api` plus LT_NGINX_CONF=./loadtest/config/nginx-4api.conf.
+  lt-api3:
+    <<: *lt-api
+    profiles: ["loadtest-4api"]
+  lt-api4:
+    <<: *lt-api
+    profiles: ["loadtest-4api"]
   lt-worker:
     <<: *lt-api
     command: ["node", "apps/worker/dist/main.js"]
     cpus: 0.5
+    environment:
+      DATABASE_URL: postgresql://repairos:loadtest@lt-postgres:5432/${LT_DB:-repairos_loadtest}
+      APP_DATABASE_URL: "postgresql://repairos_app:loadtest-app@lt-pgbouncer:6432/${LT_DB:-repairos_loadtest}?pgbouncer=true&connection_limit=${LT_PRISMA_POOL:-10}"
+      REDIS_URL: redis://lt-redis:6379/${LT_REDIS_DB:-0}
   lt-web:
     profiles: ["loadtest"]
     image: node:22-bookworm
@@ -82,7 +105,7 @@ services:
   lt-lb:
     profiles: ["loadtest"]
     image: nginx:1.27-alpine
-    volumes: ["./loadtest/config/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    volumes: ["${LT_NGINX_CONF:-./loadtest/config/nginx.conf}:/etc/nginx/nginx.conf:ro"]
     ports: ["54080:8080", "54081:8081"]
     depends_on: [lt-api1, lt-api2, lt-web]
   k6:

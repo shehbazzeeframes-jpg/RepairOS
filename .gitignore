@@ -19,3 +19,4 @@ dump.rdb
 # Load test: seeded fixtures (user emails, tokens) and k6 summaries
 loadtest/.data/
 loadtest/results/*.json
+loadtest/results/*.csv.gz

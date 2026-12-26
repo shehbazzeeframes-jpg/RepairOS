@@ -35,6 +35,18 @@ export const unexpected4xx = new Counter('unexpected_4xx');
 /** 409s (conflict after the API's own deadlock/serialisation retries gave up). */
 export const conflicts = new Counter('conflicts_409');
 export const writes = new Counter('writes');
+/** The parts of server_errors: 503 (overload, with Retry-After since PERF-02), other 5xx, and status 0 (timeout/refused). */
+export const http503 = new Counter('http_503');
+export const http5xxOther = new Counter('http_5xx_other');
+export const transportErrors = new Counter('transport_errors');
+
+/** Adds one response to server_errors and to its part (http_503, http_5xx_other or transport_errors). */
+export function countServerError(res, ep) {
+  serverErrors.add(res.status === 0 || res.status >= 500);
+  if (res.status === 503) http503.add(1, { ep });
+  else if (res.status >= 500) http5xxOther.add(1, { ep, status: String(res.status) });
+  else if (res.status === 0) transportErrors.add(1, { ep });
+}
 
 const extraTrend = new Trend('iteration_requests');
 
@@ -81,7 +93,7 @@ export function api(ctx, method, path, body, ep, opts = {}) {
   });
   ctx.requests += 1;
   const expected = opts.expect || [200, 201];
-  serverErrors.add(res.status === 0 || res.status >= 500);
+  countServerError(res, ep);
   // Only the API's "gave up after deadlock/serialisation retries" answer (code CONFLICT) counts; 409s like
   // ITEMS_VERSION_CHANGED or STALE_RECORD are optimistic-concurrency answers to two users editing the same thing.
   if (res.status === 409) {

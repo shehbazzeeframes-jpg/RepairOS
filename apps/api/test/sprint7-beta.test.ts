@@ -175,6 +175,28 @@ describe('CS1: contact support', () => {
     expect((await owner.agent.post('/api/customers').send({ firstName: 'Blocked', phones: [{ number: '+12025550199' }] })).status).toBe(402);
     await owner.agent.post('/api/support/requests').send(input).expect(201);
   });
+
+  it('OBS-6: a token-bearing page path is stored and emailed with the token replaced by :token', async () => {
+    const owner = await ownerWithShop(app);
+    const token = 'Zx9TokenTokenToken_-ab';
+    const cases: [string, string][] = [
+      [`/s/${token}`, '/s/:token'],
+      [`/u/${token}`, '/u/:token'],
+      [`/invite/${token}`, '/invite/:token'],
+      [`/api/auth/reset-password/${token}`, '/api/auth/reset-password/:token'],
+      [`//Invite/${token}/`, '/Invite/:token'],
+    ];
+    for (const [path, stored] of cases) {
+      const res = await owner.agent.post('/api/support/requests').send({ ...input, context: { ...input.context, path } }).expect(201);
+      const row = await adminDb.supportRequest.findUniqueOrThrow({ where: { id: res.body.id } });
+      expect((row.context as { path: string }).path).toBe(stored);
+      expect(JSON.stringify(row)).not.toContain(token);
+      const mail = (await emailsTo(SUPPORT)).find((m) => m.text.includes(res.body.id));
+      expect(mail).toBeDefined();
+      expect(mail!.text).toContain(stored);
+      expect(JSON.stringify(mail)).not.toContain(token);
+    }
+  });
 });
 
 describe('CS1: unsent support emails are retried daily (bounded attempts)', () => {

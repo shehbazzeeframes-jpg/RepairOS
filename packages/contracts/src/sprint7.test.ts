@@ -53,6 +53,32 @@ describe('Sprint 7 contracts', () => {
     expect(supportSafePath('/tickets/abc?token=x#y')).toBe('/tickets/abc');
   });
 
+  it('OBS-6: support paths never keep a token', () => {
+    const t = 'AbCdEfGhIjKlMnOpQrStUv';
+    expect(supportSafePath(`/s/${t}`)).toBe('/s/:token');
+    expect(supportSafePath(`/u/${t}`)).toBe('/u/:token');
+    expect(supportSafePath(`/invite/${t}`)).toBe('/invite/:token');
+    expect(supportSafePath(`/invite/${t}/accept`)).toBe('/invite/:token/accept');
+    expect(supportSafePath(`/reset-password/${t}`)).toBe('/reset-password/:token');
+    expect(supportSafePath('/reset-password?token=secret')).toBe('/reset-password');
+    expect(supportSafePath('/api/auth/verify-email?token=secret&callbackURL=x')).toBe('/api/auth/verify-email');
+    expect(supportSafePath(`/api/auth/reset-password/${t}`)).toBe('/api/auth/reset-password/:token');
+    expect(supportSafePath(`/api/invites/${t}/accept`)).toBe('/api/invites/:token/accept');
+    expect(supportSafePath(`/api/public/s/${t}`)).toBe('/api/public/s/:token');
+    expect(supportSafePath(`/api/public/unsubscribe/${t}`)).toBe('/api/public/unsubscribe/:token');
+    expect(supportSafePath(`/api/webhooks/twilio/${t}`)).toBe('/api/webhooks/twilio/:token');
+    // Spellings: case, doubled slashes, encoded letters, a prefix in front.
+    expect(supportSafePath(`/S/${t}`)).toBe('/S/:token');
+    expect(supportSafePath(`//invite//${t}`)).toBe('/invite/:token');
+    expect(supportSafePath(`/%73/${t}`)).toBe('/%73/:token');
+    expect(supportSafePath(`/app/s/${t}`)).toBe('/app/s/:token');
+    // Ordinary app paths are kept.
+    expect(supportSafePath('/tickets/cm1abc2def')).toBe('/tickets/cm1abc2def');
+    expect(supportSafePath('/settings/staff')).toBe('/settings/staff');
+    expect(supportSafePath('/')).toBe('/');
+    for (const p of [`/s/${t}`, `/invite/${t}`, `/u/${t}?x=1`]) expect(supportSafePath(p)).not.toContain(t);
+  });
+
   it('early access and support inputs', () => {
     expect(EarlyAccessRequestInput.safeParse({ name: 'A', shopName: 'B', email: 'a@b.co', country: 'US', staffCount: '1' }).success).toBe(true);
     expect(EarlyAccessRequestInput.safeParse({ name: 'A', shopName: 'B', email: 'a@b.co', country: 'FR', staffCount: '1' }).success).toBe(false);

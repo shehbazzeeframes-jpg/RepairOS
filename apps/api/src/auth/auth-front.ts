@@ -14,14 +14,17 @@ import { sendApiError, toApiError } from '../common/api-error.filter';
 import { clientIp } from '../common/client-ip';
 import { apiError, ApiException } from '../common/errors';
 import { jsonBody } from '../common/json-body';
+import { originAllowed, refuseCrossSite } from '../common/origin-guard';
 import type { RateLimitStore } from '../common/rate-limit-store';
 import type { AppConfig } from '../config';
 import type { PrismaService } from '../prisma/prisma.service';
 import { releasePilotCode, reservePilotCode } from '../beta/pilot-codes';
 import { type Auth, AUTH_CLIENT_IP_HEADER, type AuthRequestState, authRequestState, verifiedRedirect } from './auth';
+import { recheckPassword } from './password-recheck';
 import { assertPasswordStrong } from './password-policy';
 import { normaliseEmail, type StoreFor } from './rate-limit';
 import type { SecurityEvents } from './security-events';
+import { claimTotpStep, matchTotpStep, totpKey } from './totp-replay';
 
 /**
  * Sprint 7 "auth front": everything in front of Better Auth (BA) on /api/auth/*.
@@ -31,8 +34,10 @@ import type { SecurityEvents } from './security-events';
  *  - rate limits in the shared Redis store (B32, SEC-01 per-account sign-in bucket, 2FA attempts per IP);
  *  - new passwords: min 10 + common list (S1, SEC-15); change-password always revokes other sessions (SEC-02);
  *  - sign-up: name 1–80, no image, SIGNUP_MODE / pilot code / invite token (PB1), verification redirect (AS4);
+ *  - POSTs must pass the SEC-04 origin rule first (BUG-S7QA-01), before any limit or code check;
  *  - turning 2FA off also needs a current code (AS1.4); new backup codes need a current authenticator code, and
- *    `enable` is refused while 2FA is on (review B1); these session-side codes count towards the per-user lockout;
+ *    `enable` is refused while 2FA is on (review B1); the password is checked before the code (BUG-S7QA-02); these
+ *    session-side codes count towards the per-user lockout; a TOTP code is accepted once (BUG-S7QA-03);
  * and `authHandler` serves BA itself, removing session tokens from JSON bodies (SEC-03), adding Retry-After to the
  * 2FA lockout and recording security events (AS3 emails, platform audit).
  */
@@ -102,18 +107,43 @@ const wrap =
       .then(() => next(), (err: unknown) => sendApiError(res, toApiError(err)));
   };
 
+/** The user of a pending 2FA sign-in challenge (cookie `…two_factor` = `<identifier>.<signature>`). */
+async function challengeUser(prisma: PrismaService, req: Request): Promise<string | null> {
+  const cookie = req.headers.cookie ?? '';
+  const m = cookie.match(/(?:^|;\s*)(?:__Secure-)?repairos\.two_factor=([^;]+)/);
+  if (!m) return null;
+  let value: string;
+  try {
+    value = decodeURIComponent(m[1]!);
+  } catch {
+    return null;
+  }
+  const identifier = value.slice(0, value.lastIndexOf('.'));
+  if (!identifier.startsWith('2fa-')) return null;
+  const v = await prisma.base.verification.findFirst({ where: { identifier }, select: { value: true } });
+  return v?.value ?? null;
+}
+
 export function authFront(deps: AuthFrontDeps): Router {
   const { config, limits } = deps;
   const storeFor: StoreFor = (name) => limits.expressStore(name);
   const max = config.authRateLimitMax;
   const router = express.Router();
   const ip = (req: Request) => clientIp(req, config.internalSsrSecret);
+  const expectedOrigin = new URL(config.appUrl).origin;
   const common = { windowMs: WINDOW_MS, standardHeaders: 'draft-7' as const, legacyHeaders: false, handler: tooMany };
 
   // Allow-list, JSON only, 64 KB, client IP for Better Auth.
   router.use(BASE, (req: Request, res: Response, next: NextFunction) => {
     if (!routeAllowed(req.method, req.baseUrl + req.path)) {
       sendApiError(res, { statusCode: 404, code: 'NOT_FOUND', message: 'Not found' });
+      return;
+    }
+    // BUG-S7QA-01: the SEC-04 origin rule before anything else here (rate limits, pilot codes, 2FA code checks), so a
+    // foreign-origin request is refused (403) before it can count towards a limit or the 2FA lockout. Better Auth's
+    // own origin/CSRF check still runs behind it.
+    if (req.method === 'POST' && !originAllowed(req, expectedOrigin)) {
+      refuseCrossSite(req, res);
       return;
     }
     if (req.method === 'POST' && !isJson(req)) {
@@ -225,40 +255,37 @@ export function authFront(deps: AuthFrontDeps): Router {
       }
     }),
   );
-  /**
-   * Review B1: a code typed while signed in (disable, generate-backup-codes). Better Auth checks these with no
-   * per-user lockout (only its sign-in step counts failures), so this does the same bookkeeping on the same
-   * `two_factors` columns: a lock set here also stops the sign-in step, and the other way round.
-   *  - locked → 429 with Retry-After; a wrong code → +1 failure (5 → locked for 15 minutes) and `auth.2fa_failed`;
-   *  - a right code clears the count.
-   * Returns false when there is no signed-in user with 2FA on (Better Auth then answers as it does without a code).
-   */
-  async function verifySessionCode(req: Request, res: Response, code: string, kind: 'totp' | 'backup_code'): Promise<boolean> {
-    const headers = fromNodeHeaders(req.headers);
-    const session = await deps.auth.api.getSession({ headers }).catch(() => null);
-    if (!session || !(session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled) return false;
-    const userId = session.user.id;
-    const tf = await deps.prisma.base.twoFactor.findFirst({ where: { userId }, select: { id: true, lockedUntil: true } });
-    if (!tf) return false;
+  /** The signed-in user (null without a session). */
+  async function sessionInfo(req: Request): Promise<{ id: string; email: string; twoFactorEnabled: boolean } | null> {
+    const session = await deps.auth.api.getSession({ headers: fromNodeHeaders(req.headers) }).catch(() => null);
+    if (!session) return null;
+    return { id: session.user.id, email: session.user.email, twoFactorEnabled: !!(session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled };
+  }
+
+  type TwoFactorRow = { id: string; secret: string; verified: boolean | null; lockedUntil: Date | null };
+  const twoFactorOf = (userId: string): Promise<TwoFactorRow | null> =>
+    deps.prisma.base.twoFactor.findFirst({ where: { userId }, select: { id: true, secret: true, verified: true, lockedUntil: true } });
+
+  const isLocked = (tf: TwoFactorRow, now = Date.now()) => !!tf.lockedUntil && tf.lockedUntil.getTime() > now;
+
+  /** 429 with Retry-After while the per-user 2FA lock (shared with Better Auth's sign-in step) is on. */
+  function assertNotLocked(tf: TwoFactorRow, res: Response): void {
     const now = Date.now();
-    if (tf.lockedUntil && tf.lockedUntil.getTime() > now) {
-      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((tf.lockedUntil.getTime() - now) / 1000))));
-      throw new ApiException(429, 'RATE_LIMITED', 'Too many wrong codes. Try again in 15 minutes.');
-    }
-    let ok: boolean;
-    try {
-      if (kind === 'totp') await deps.auth.api.verifyTOTP({ body: { code }, headers });
-      else await deps.auth.api.verifyBackupCode({ body: { code, disableSession: true }, headers });
-      ok = true;
-    } catch {
-      ok = false;
-    }
-    if (ok) {
-      await deps.prisma.base.twoFactor.updateMany({ where: { id: tf.id }, data: { failedVerificationCount: 0, lockedUntil: null } });
-      return true;
-    }
-    // Atomic increment, then lock once the budget is spent (same rule as Better Auth's sign-in step). An expired lock
-    // starts a new count.
+    if (!isLocked(tf, now)) return;
+    res.setHeader('Retry-After', String(Math.max(1, Math.ceil((tf.lockedUntil!.getTime() - now) / 1000))));
+    throw new ApiException(429, 'RATE_LIMITED', 'Too many wrong codes. Try again in 15 minutes.');
+  }
+
+  const REPLAYED_MESSAGE = 'That code was already used. Wait for the next code from your app.';
+
+  /**
+   * A wrong (or replayed) code: +1 failure on the `two_factors` row (5 → locked for 15 minutes; the same columns and
+   * rule as Better Auth's sign-in step, so either side's failures lock both), `auth.2fa_failed` (no code values),
+   * then 400 VALIDATION_FAILED on `code`.
+   */
+  async function codeFailed(tf: TwoFactorRow, userId: string, kind: 'totp' | 'backup_code', step: 'session' | 'sign_in', replayed: boolean): Promise<never> {
+    const now = Date.now();
+    // Atomic increment, then lock once the budget is spent. An expired lock starts a new count.
     const expired = !!tf.lockedUntil && tf.lockedUntil.getTime() <= now;
     const updated = await deps.prisma.base.twoFactor.update({
       where: { id: tf.id },
@@ -271,33 +298,101 @@ export function authFront(deps: AuthFrontDeps): Router {
         data: { lockedUntil: new Date(now + TWO_FACTOR_LOCK_SECONDS * 1000) },
       });
     }
-    await deps.security.record(userId, 'auth.2fa_failed', { data: { method: kind, step: 'session' } });
-    throw new ApiException(400, 'VALIDATION_FAILED', "That code isn't right. Try the current code from your app.", [{ path: ['code'], message: "That code isn't right" }]);
+    await deps.security.record(userId, 'auth.2fa_failed', { data: { method: kind, step, ...(replayed ? { reason: 'replayed' } : {}) } });
+    const message = replayed ? REPLAYED_MESSAGE : "That code isn't right. Try the current code from your app.";
+    throw new ApiException(400, 'VALIDATION_FAILED', message, [{ path: ['code'], message: replayed ? 'That code was already used' : "That code isn't right" }]);
+  }
+
+  /**
+   * Review B1: a code typed while signed in (disable, generate-backup-codes). Better Auth checks these with no
+   * per-user lockout (only its sign-in step counts failures), so this does the same bookkeeping on the same
+   * `two_factors` columns: a lock set here also stops the sign-in step, and the other way round. A right code clears
+   * the count. BUG-S7QA-03: a TOTP code is accepted once (the user's last accepted step, in Redis); a replay counts
+   * as a wrong code. The caller has checked the lock and the password (BUG-S7QA-02) already.
+   */
+  async function verifySessionCode(req: Request, tf: TwoFactorRow, userId: string, code: string, kind: 'totp' | 'backup_code'): Promise<void> {
+    const headers = fromNodeHeaders(req.headers);
+    let ok: boolean;
+    try {
+      if (kind === 'totp') await deps.auth.api.verifyTOTP({ body: { code }, headers });
+      else await deps.auth.api.verifyBackupCode({ body: { code, disableSession: true }, headers });
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    if (ok && kind === 'totp') {
+      const step = matchTotpStep(await totpKey(config.authSecret, tf.secret), code);
+      if (step === null) ok = false;
+      else if (!(await claimTotpStep(limits, userId, step))) await codeFailed(tf, userId, kind, 'session', true);
+    }
+    if (!ok) await codeFailed(tf, userId, kind, 'session', false);
+    await deps.prisma.base.twoFactor.updateMany({ where: { id: tf.id }, data: { failedVerificationCount: 0, lockedUntil: null } });
+  }
+
+  /**
+   * The session-side 2FA routes (disable, generate-backup-codes), in this order: 429 while locked; the password
+   * (BUG-S7QA-02: before any code is looked at, so a wrong password never uses up a backup code nor counts as a wrong
+   * code; it counts in the password re-check buckets instead); then the code. Without a signed-in user with 2FA on,
+   * Better Auth answers as it does without a code.
+   */
+  async function checkPasswordThenCode(req: Request, res: Response, password: unknown, code: string, kind: 'totp' | 'backup_code'): Promise<void> {
+    const user = await sessionInfo(req);
+    if (!user?.twoFactorEnabled) return;
+    const tf = await twoFactorOf(user.id);
+    if (!tf) return;
+    assertNotLocked(tf, res);
+    if (typeof password !== 'string' || !password) {
+      throw new ApiException(400, 'VALIDATION_FAILED', 'Enter your password', [{ path: ['password'], message: 'Enter your password' }]);
+    }
+    await recheckPassword({ prisma: deps.prisma, auth: deps.auth, limits, config, warn: (line) => req.log?.warn(line) }, user, ip(req), password, res);
+    await verifySessionCode(req, tf, user.id, code, kind);
   }
 
   // B1: setting up 2FA again while it is on would replace the secret with the password alone. Turn it off first.
   router.post(
     `${BASE}/two-factor/enable`,
     wrap(async (req) => {
-      const session = await deps.auth.api.getSession({ headers: fromNodeHeaders(req.headers) }).catch(() => null);
-      if (session && (session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled) {
+      const session = await sessionInfo(req);
+      if (session?.twoFactorEnabled) {
         throw new ApiException(409, 'CONFLICT', 'Two-step verification is already on. Turn it off first to set it up again.');
       }
     }),
   );
-  // AS1.4: turning 2FA off needs the password (Better Auth) and a current authenticator or backup code (here).
+  /**
+   * BUG-S7QA-03: the sign-in step and the enrolment verify accept a TOTP code once. Better Auth verifies the code; here
+   * the code's time step is claimed first (atomic in Redis, so two parallel requests can't both use it). A replay is
+   * refused (400 VALIDATION_FAILED on `code`) and, once 2FA is on, counts as a wrong code. A code that matches no
+   * step goes on to Better Auth, which refuses and counts it as before.
+   */
+  router.post(
+    `${BASE}/two-factor/verify-totp`,
+    wrap(async (req) => {
+      const code = typeof bodyOf(req).code === 'string' ? (bodyOf(req).code as string) : '';
+      const session = await sessionInfo(req);
+      const userId = session?.id ?? (await challengeUser(deps.prisma, req));
+      if (!userId || !code) return;
+      const tf = await twoFactorOf(userId);
+      if (!tf || isLocked(tf)) return; // Better Auth answers (429 while locked on the sign-in step).
+      const step = matchTotpStep(await totpKey(config.authSecret, tf.secret).catch(() => Buffer.alloc(0)), code);
+      if (step === null) return;
+      if (await claimTotpStep(limits, userId, step)) return;
+      if (tf.verified !== false) await codeFailed(tf, userId, 'totp', session ? 'session' : 'sign_in', true);
+      throw new ApiException(400, 'VALIDATION_FAILED', REPLAYED_MESSAGE, [{ path: ['code'], message: 'That code was already used' }]);
+    }),
+  );
+  // AS1.4: turning 2FA off needs the password and a current authenticator or backup code.
   router.post(
     `${BASE}/two-factor/disable`,
     wrap(async (req, res) => {
       const body = bodyOf(req);
       const code = typeof body.code === 'string' ? body.code.trim() : '';
       if (code.length < 6) throw new ApiException(400, 'VALIDATION_FAILED', 'Enter a code from your authenticator app or a backup code', [{ path: ['code'], message: 'Enter a code' }]);
-      await verifySessionCode(req, res, code, /^\d{6}$/.test(code) ? 'totp' : 'backup_code');
+      await checkPasswordThenCode(req, res, body.password, code, /^\d{6}$/.test(code) ? 'totp' : 'backup_code');
       req.body = { password: body.password };
     }),
   );
-  // B1: new backup codes need the password (Better Auth) and a current authenticator code (here). A backup code is
-  // not enough: otherwise the password alone could mint codes and then turn 2FA off with one of them.
+  // B1: new backup codes need the password and a current authenticator code. A backup code is not enough: otherwise
+  // the password alone could mint codes and then turn 2FA off with one of them.
   router.post(
     `${BASE}/two-factor/generate-backup-codes`,
     wrap(async (req, res) => {
@@ -306,7 +401,7 @@ export function authFront(deps: AuthFrontDeps): Router {
       if (!/^\d{6}$/.test(code)) {
         throw new ApiException(400, 'VALIDATION_FAILED', 'Enter the 6-digit code from your authenticator app', [{ path: ['code'], message: 'Enter the 6-digit code' }]);
       }
-      await verifySessionCode(req, res, code, 'totp');
+      await checkPasswordThenCode(req, res, body.password, code, 'totp');
       req.body = { password: body.password };
     }),
   );
@@ -363,18 +458,6 @@ export function authHandler(deps: AuthFrontDeps) {
     }
   }
 
-  /** The user of a pending 2FA sign-in challenge (cookie `…two_factor` = `<identifier>.<signature>`). */
-  async function challengeUser(req: Request): Promise<string | null> {
-    const cookie = req.headers.cookie ?? '';
-    const m = cookie.match(/(?:^|;\s*)(?:__Secure-)?repairos\.two_factor=([^;]+)/);
-    if (!m) return null;
-    const value = decodeURIComponent(m[1]!);
-    const identifier = value.slice(0, value.lastIndexOf('.'));
-    if (!identifier.startsWith('2fa-')) return null;
-    const v = await prisma.base.verification.findFirst({ where: { identifier }, select: { value: true } });
-    return v?.value ?? null;
-  }
-
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const rel = req.path.startsWith(BASE) ? req.path.slice(BASE.length) : req.path;
@@ -393,7 +476,7 @@ export function authHandler(deps: AuthFrontDeps) {
           resetUserId = v?.value ?? null;
         }
       }
-      if ((rel === '/two-factor/verify-totp' || rel === '/two-factor/verify-backup-code') && !before) challengeUserId = await challengeUser(req);
+      if ((rel === '/two-factor/verify-totp' || rel === '/two-factor/verify-backup-code') && !before) challengeUserId = await challengeUser(prisma, req);
 
       const url = new URL(req.originalUrl, config.appUrl);
       const headers = fromNodeHeaders(req.headers);

@@ -37,3 +37,28 @@ export function totp(base32Secret: string, at = Date.now(), step = 30, digits = 
   const code = ((hmac.readUInt32BE(offset) & 0x7fffffff) % 10 ** digits).toString();
   return code.padStart(digits, '0');
 }
+
+const lastUsedStep = new Map<string, number>();
+
+/**
+ * BUG-S7QA-03: the API accepts each TOTP time step once per user, so a test that needs several right codes asks for a
+ * fresh one: the current step if this secret hasn't used it yet, else the next step (the API accepts ±1 step), else
+ * it waits for the next step to start (up to 30 s; give such tests a longer timeout). Steps are remembered per secret.
+ */
+export async function freshTotp(base32Secret: string): Promise<string> {
+  for (;;) {
+    const now = Date.now();
+    const current = Math.floor(now / 30_000);
+    const target = Math.max(current, (lastUsedStep.get(base32Secret) ?? Number.NEGATIVE_INFINITY) + 1);
+    if (target <= current + 1) {
+      lastUsedStep.set(base32Secret, target);
+      return totp(base32Secret, target * 30_000);
+    }
+    await new Promise((r) => setTimeout(r, (current + 1) * 30_000 - now + 50));
+  }
+}
+
+/** Marks a step as used (a test that sent `totp(secret, at)` itself). */
+export function markTotpUsed(base32Secret: string, at = Date.now()): void {
+  lastUsedStep.set(base32Secret, Math.max(lastUsedStep.get(base32Secret) ?? Number.NEGATIVE_INFINITY, Math.floor(at / 30_000)));
+}

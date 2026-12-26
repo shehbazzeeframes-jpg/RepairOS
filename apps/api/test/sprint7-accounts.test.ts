@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { passwordProblem } from '../src/auth/password-policy';
 import { emailsTo, lastEmailTo, ownerWithShop } from './fixtures';
 import { type Agent, agentFor, APP_URL, createTestApp, signUp, TEST_PASSWORD, uniqueEmail } from './helpers';
-import { secretOf, totp } from './totp';
+import { freshTotp, secretOf, totp } from './totp';
 
 let app: NestExpressApplication;
 let adminDb: PrismaClient;
@@ -252,7 +252,7 @@ async function enableTwoFactor(agent: Agent): Promise<{ secret: string; backupCo
   const enable = await agent.post('/api/auth/two-factor/enable').send({ password: TEST_PASSWORD }).expect(200);
   const secret = secretOf(enable.body.totpURI as string);
   const backupCodes = enable.body.backupCodes as string[];
-  await agent.post('/api/auth/two-factor/verify-totp').send({ code: totp(secret) }).expect(200);
+  await agent.post('/api/auth/two-factor/verify-totp').send({ code: await freshTotp(secret) }).expect(200);
   return { secret, backupCodes };
 }
 
@@ -266,7 +266,7 @@ describe('AS1: two-step verification (TOTP + backup codes)', () => {
     // Not on until the first code is confirmed (ask 7: a cancelled setup leaves 2FA off).
     expect(MeResponse.parse((await agent.get('/api/me')).body).user.twoFactorEnabled).toBe(false);
     const secret = secretOf(enable.body.totpURI as string);
-    await agent.post('/api/auth/two-factor/verify-totp').send({ code: totp(secret) }).expect(200);
+    await agent.post('/api/auth/two-factor/verify-totp').send({ code: await freshTotp(secret) }).expect(200);
     const me = MeResponse.parse((await agent.get('/api/me')).body);
     expect(me.user.twoFactorEnabled).toBe(true);
     expect(me.user.backupCodesLeft).toBe(10);
@@ -282,7 +282,7 @@ describe('AS1: two-step verification (TOTP + backup codes)', () => {
     const wrong = await second.post('/api/auth/two-factor/verify-totp').send({ code: '000000' });
     expect(wrong.status).toBe(401);
     expect(await adminDb.platformAuditLog.count({ where: { userId, action: 'auth.2fa_failed' } })).toBe(1);
-    const ok = await second.post('/api/auth/two-factor/verify-totp').send({ code: totp(secret) }).expect(200);
+    const ok = await second.post('/api/auth/two-factor/verify-totp').send({ code: await freshTotp(secret) }).expect(200);
     expect(JSON.stringify(ok.body)).not.toMatch(/"token"/);
     await second.get('/api/me').expect(200);
 
@@ -299,12 +299,13 @@ describe('AS1: two-step verification (TOTP + backup codes)', () => {
 
     // New backup codes: emailed notice (no codes in it).
     // Review B1: new codes need a current authenticator code too.
-    const regen = await agent.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: totp(secret) }).expect(200);
+    const regen = await agent.post('/api/auth/two-factor/generate-backup-codes').send({ password: TEST_PASSWORD, code: await freshTotp(secret) }).expect(200);
     expect(regen.body.backupCodes).toHaveLength(10);
     const regenMail = await lastEmailTo(email);
     expect(regenMail?.subject).toBe('New backup codes created');
     for (const c of regen.body.backupCodes as string[]) expect(regenMail?.text).not.toContain(c);
-  });
+    // BUG-S7QA-03: the third right code may wait for the next 30 s step.
+  }, 90_000);
 
   it('5 wrong codes lock the step for 15 minutes: 429 with Retry-After', async () => {
     const agent = agentFor(app);
@@ -324,13 +325,8 @@ describe('AS1: two-step verification (TOTP + backup codes)', () => {
     const { secret } = await enableTwoFactor(agent);
     expect((await agent.post('/api/auth/two-factor/disable').send({ password: TEST_PASSWORD })).status).toBe(400);
     expect((await agent.post('/api/auth/two-factor/disable').send({ password: TEST_PASSWORD, code: '123456' })).status).toBe(400);
-    // A fresh code (the enable step used the current one).
-    const code = totp(secret, Date.now() + 30_000);
-    const off = await agent.post('/api/auth/two-factor/disable').send({ password: TEST_PASSWORD, code });
-    if (off.status !== 200) {
-      // Same 30 s window as setup: use the current code instead.
-      await agent.post('/api/auth/two-factor/disable').send({ password: TEST_PASSWORD, code: totp(secret) }).expect(200);
-    }
+    // A fresh code (the enable step used the current one; each step is accepted once).
+    await agent.post('/api/auth/two-factor/disable').send({ password: TEST_PASSWORD, code: await freshTotp(secret) }).expect(200);
     expect(MeResponse.parse((await agent.get('/api/me')).body).user.twoFactorEnabled).toBe(false);
     expect((await lastEmailTo(email))?.subject).toBe('Two-step verification turned off');
   });

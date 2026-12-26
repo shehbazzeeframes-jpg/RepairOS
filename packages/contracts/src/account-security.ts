@@ -25,15 +25,22 @@ export const ACCOUNT_SECURITY_PATHS = {
    * 2FA is already on (review B1: turn it off first; new codes come from twoFactorBackupCodes).
    */
   twoFactorEnable: '/api/auth/two-factor/enable',
-  /** POST `{ code, trustDevice? }`: enrolment (signed in) and the sign-in step (half session). */
+  /**
+   * POST `{ code, trustDevice? }`: enrolment (signed in) and the sign-in step (half session). A code is accepted once
+   * (BUG-S7QA-03): a code from an already used time step → 400 VALIDATION_FAILED on `code` ("already used").
+   */
   twoFactorVerifyTotp: '/api/auth/two-factor/verify-totp',
   /** POST `{ code, trustDevice? }` at sign-in. */
   twoFactorVerifyBackupCode: '/api/auth/two-factor/verify-backup-code',
-  /** POST `{ password }` (RepairOS also requires a fresh TOTP/backup code: `code`, contract ask). */
+  /**
+   * POST `{ password }` (RepairOS also requires a fresh TOTP/backup code: `code`, contract ask). The password is
+   * checked first (BUG-S7QA-02): wrong → 400 PASSWORD_INCORRECT, the code untouched; too many wrong → 429 (the
+   * password re-check limits). Then a wrong or already used code → 400 VALIDATION_FAILED on `code`.
+   */
   twoFactorDisable: '/api/auth/two-factor/disable',
   /**
    * POST `TwoFactorBackupCodesInput` `{ password, code }` → `BackupCodesResponse` (the old codes stop working). `code`
-   * must be a current authenticator code; backup codes are refused (review B1).
+   * must be a current authenticator code; backup codes are refused (review B1). Password first, as for disable.
    */
   twoFactorBackupCodes: '/api/auth/two-factor/generate-backup-codes',
   /** POST `ChangePasswordInput` → 200. */

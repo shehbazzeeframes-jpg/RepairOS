@@ -138,10 +138,52 @@ export const EARLY_ACCESS_EMAIL_MAX_ATTEMPTS = SUPPORT_EMAIL_MAX_ATTEMPTS;
 export const EARLY_ACCESS_EMAIL_RETRY_MIN_AGE_MINUTES = SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES;
 export const EARLY_ACCESS_EMAIL_RETRY_MAX_AGE_DAYS = SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS;
 
-/** Strips query and fragment from a page path ("/tickets/abc?x=1#y" → "/tickets/abc"). */
+/** What a token segment becomes in a stored support path. */
+export const SUPPORT_PATH_TOKEN = ':token';
+
+/**
+ * Path prefixes (lower case, segments) whose next segment is a secret: public status links and unsubscribe links,
+ * staff invites, password reset and email verification links (web pages and their API routes), the Twilio webhook key.
+ */
+const SUPPORT_TOKEN_PREFIXES: readonly (readonly string[])[] = [
+  ['s'],
+  ['u'],
+  ['invite'],
+  ['invites'],
+  ['reset-password'],
+  ['verify-email'],
+  ['api', 'invites'],
+  ['api', 'auth', 'reset-password'],
+  ['api', 'auth', 'verify-email'],
+  ['api', 'public', 's'],
+  ['api', 'public', 'unsubscribe'],
+  ['api', 'webhooks', 'twilio'],
+];
+
+/**
+ * The page path stored and emailed with a support request (OBS-6): query and fragment dropped (they can carry
+ * `?token=`), `//` collapsed, and the token segment of a token-bearing path replaced by `:token`
+ * ("/s/abc…" → "/s/:token", "/invite/<t>/accept" → "/invite/:token/accept"), wherever the prefix appears. Prefixes
+ * match case-insensitively and after percent-decoding. At most 300 characters.
+ */
 export function supportSafePath(path: string): string {
-  const p = path.split(/[?#]/)[0] ?? '';
-  return p.startsWith('/') ? p.slice(0, 300) : `/${p}`.slice(0, 300);
+  const raw = path.split(/[?#]/)[0] ?? '';
+  const segments = raw.split('/').filter((seg) => seg !== '');
+  const key = (seg: string) => {
+    try {
+      return decodeURIComponent(seg).toLowerCase();
+    } catch {
+      return seg.toLowerCase();
+    }
+  };
+  // Any position (a path pasted with a prefix, e.g. "/app/s/<token>", is redacted too); over-redacting is harmless.
+  for (let at = 0; at < segments.length; at++) {
+    for (const prefix of SUPPORT_TOKEN_PREFIXES) {
+      const next = at + prefix.length;
+      if (next < segments.length && prefix.every((p, i) => key(segments[at + i]!) === p)) segments[next] = SUPPORT_PATH_TOKEN;
+    }
+  }
+  return `/${segments.join('/')}`.slice(0, 300);
 }
 
 /**

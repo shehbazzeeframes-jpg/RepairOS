@@ -135,6 +135,36 @@ export function totp(secretB32: string, at = Date.now(), stepOffset = 0): string
   return String(bin % 1_000_000).padStart(6, '0');
 }
 
+const lastUsedStep = new Map<string, number>();
+const stepNow = () => Math.floor(Date.now() / 1000 / 30);
+
+/**
+ * BUG-S7QA-03: the API accepts each TOTP time step once per user. A right code for a new request: the current step if
+ * this secret hasn't used it, else the next one (±1 step is accepted), else waits for the next step (≤ 30 s).
+ */
+export async function freshTotp(secretB32: string): Promise<string> {
+  for (;;) {
+    const now = Date.now();
+    const current = Math.floor(now / 1000 / 30);
+    const target = Math.max(current, (lastUsedStep.get(secretB32) ?? Number.NEGATIVE_INFINITY) + 1);
+    if (target <= current + 1) {
+      lastUsedStep.set(secretB32, target);
+      return totp(secretB32, target * 30_000);
+    }
+    await new Promise((r) => setTimeout(r, (current + 1) * 30_000 - now + 50));
+  }
+}
+
+/** The last step `freshTotp` handed out for this secret (undefined if none). */
+export function lastTotpStep(secretB32: string): number | undefined {
+  return lastUsedStep.get(secretB32);
+}
+
+/** Waits until the current TOTP step is at least `step`. */
+export async function waitForStep(step: number): Promise<void> {
+  while (stepNow() < step) await new Promise((r) => setTimeout(r, step * 30_000 - Date.now() + 50));
+}
+
 /** A 6-digit code that is surely wrong right now (not within ±1 step). */
 export function wrongCode(secret: string): string {
   const near = new Set([-1, 0, 1].map((o) => totp(secret, Date.now(), o)));
@@ -156,7 +186,7 @@ export async function enrol2fa(ctx: Ctx, password = STRONG) {
   expect(en.status(), `enable: ${await en.text()}`).toBe(200);
   const body = (await en.json()) as { totpURI: string; backupCodes: string[] };
   const secret = secretOf(body.totpURI);
-  const v = await ctx.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: totp(secret) } });
+  const v = await ctx.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: await freshTotp(secret) } });
   expect(v.status(), `verify-totp: ${await v.text()}`).toBe(200);
   return { secret, backupCodes: body.backupCodes, totpURI: body.totpURI };
 }

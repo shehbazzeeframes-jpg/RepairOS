@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { BASE, sql, waitForEmail } from './support/stack';
-import { enrol2fa, json, me, newCtx, newShop, newUser, signIn, STRONG, totp, wrongCode } from './support/sprint7qa';
+import { enrol2fa, freshTotp, json, lastTotpStep, me, newCtx, newShop, newUser, signIn, STRONG, totp, waitForStep, wrongCode } from './support/sprint7qa';
 
 /**
  * Sprint 7 QA (real stack): two-step verification end to end with real TOTP codes (AS1, AS3, review B1).
@@ -54,7 +54,7 @@ test.describe('S7 2FA (AS1)', () => {
     expect(sb.twoFactorRedirect).toBe(true);
     expect(JSON.stringify(sb)).not.toMatch(/token/);
     expect((await c2.get('/api/me')).status()).toBe(401);
-    const v = await c2.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: totp(secret) } });
+    const v = await c2.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: await freshTotp(secret) } });
     expect(v.status(), await v.text()).toBe(200);
     expect(JSON.stringify(await v.json())).not.toMatch(/"token"/);
     expect((await c2.get('/api/me')).status()).toBe(200);
@@ -93,7 +93,7 @@ test.describe('S7 2FA (AS1)', () => {
       data: { password: STRONG, code: backupCodes[1] },
     });
     expect(withBackup.status()).toBe(400);
-    const ok = await ctx.post('/api/auth/two-factor/generate-backup-codes', { headers: json, data: { password: STRONG, code: totp(secret) } });
+    const ok = await ctx.post('/api/auth/two-factor/generate-backup-codes', { headers: json, data: { password: STRONG, code: await freshTotp(secret) } });
     expect(ok.status(), await ok.text()).toBe(200);
     const fresh = (await ok.json()).backupCodes as string[];
     expect(fresh).toHaveLength(10);
@@ -128,7 +128,7 @@ test.describe('S7 2FA (AS1)', () => {
   test('2FA-07 disable: needs password + current code (TOTP or backup); then sign-in has no 2FA step; email sent', async () => {
     const { ctx, email } = await newUser('tfa07');
     const { secret, backupCodes } = await enrol2fa(ctx);
-    const wrongPw = await ctx.post('/api/auth/two-factor/disable', { headers: json, data: { password: 'Wrong-Password-77', code: totp(secret) } });
+    const wrongPw = await ctx.post('/api/auth/two-factor/disable', { headers: json, data: { password: 'Wrong-Password-77', code: await freshTotp(secret) } });
     expect(wrongPw.status()).toBeGreaterThanOrEqual(400);
     expect((await me(ctx)).user.twoFactorEnabled).toBe(true);
     const ok = await ctx.post('/api/auth/two-factor/disable', { headers: json, data: { password: STRONG, code: backupCodes[0] } });
@@ -191,8 +191,11 @@ test.describe('S7 2FA (AS1)', () => {
   });
 
   test('2FA-10 TOTP accepts ±1 step of clock skew, refuses ±3', async () => {
+    test.setTimeout(150_000);
     const { ctx, email } = await newUser('tfa10');
     const { secret } = await enrol2fa(ctx);
+    // BUG-S7QA-03: a step at or before the enrolment code's is refused as a replay, so wait until "now − 1" is newer.
+    await waitForStep(lastTotpStep(secret)! + 2);
     const c2 = await newCtx();
     await signIn(c2, email);
     const far = await c2.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: totp(secret, Date.now(), -3) } });
@@ -216,14 +219,17 @@ test.describe('S7 2FA (AS1)', () => {
   });
 
   test('2FA-12 a wrong password on disable does not use up the backup code sent with it', async () => {
-    test.fail(true, 'BUG-S7QA-02: auth-front checks (and consumes) the backup code before Better Auth checks the password');
     const { ctx } = await newUser('tfa12');
     const { backupCodes } = await enrol2fa(ctx);
     expect((await me(ctx)).user.backupCodesLeft).toBe(10);
     const r = await ctx.post('/api/auth/two-factor/disable', { headers: json, data: { password: 'Wrong-Password-77', code: backupCodes[0] } });
-    expect(r.status()).toBeGreaterThanOrEqual(400);
+    expect(r.status()).toBe(400);
+    expect((await r.json()).code).toBe('PASSWORD_INCORRECT');
     expect((await me(ctx)).user.twoFactorEnabled).toBe(true);
     expect((await me(ctx)).user.backupCodesLeft, 'backup code burnt by a request that failed on the password').toBe(10);
+    // Fixed (BUG-S7QA-02): the same backup code then works with the right password.
+    const ok = await ctx.post('/api/auth/two-factor/disable', { headers: json, data: { password: STRONG, code: backupCodes[0] } });
+    expect(ok.status(), await ok.text()).toBe(200);
   });
 
   test('2FA-13 the lockout also stops the backup-code sign-in path', async () => {
@@ -238,19 +244,22 @@ test.describe('S7 2FA (AS1)', () => {
   });
 
   test('2FA-14 a TOTP code that was just used cannot be replayed for a second sign-in', async () => {
-    test.fail(true, 'BUG-S7QA-03: Better Auth accepts the same TOTP code again within its window');
+    test.setTimeout(90_000);
     const { ctx, email } = await newUser('tfa14');
     const { secret } = await enrol2fa(ctx);
-    // Wait for a fresh 30 s window so the enrolment code is not the same one.
-    const code = totp(secret);
+    // A step newer than the enrolment code's (fixed BUG-S7QA-03: each step is accepted once).
+    const code = await freshTotp(secret);
     const c2 = await newCtx();
     await signIn(c2, email);
     expect((await c2.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code } })).status()).toBe(200);
     const c3 = await newCtx();
     await signIn(c3, email);
     const replay = await c3.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code } });
-    test.info().annotations.push({ type: 'observation', description: `replayed TOTP answered ${replay.status()}` });
-    expect.soft(replay.status(), 'TOTP replay within the window').toBeGreaterThanOrEqual(400);
+    expect(replay.status(), 'TOTP replay within the window').toBe(400);
+    expect((await c3.get('/api/me')).status()).toBe(401);
+    // The next step's code still signs in.
+    const next = await c3.post('/api/auth/two-factor/verify-totp', { headers: json, data: { code: await freshTotp(secret) } });
+    expect(next.status(), await next.text()).toBe(200);
   });
 
   test('2FA-15 support reset CLI: removes 2FA, signs out everywhere, emails the user, audited with the note', async () => {

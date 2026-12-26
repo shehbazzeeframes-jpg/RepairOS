@@ -586,12 +586,26 @@ Lock order (extends the Sprint 2 order):
 | 6c | `shop_sales_settings` | `lockSalesSettings`, own short transaction before the first chunk ("Paid before RepairOS") | ticket batches with deposits |
 
 A chunk is at most 500 rows in one transaction (front desk's check-in waits at most one chunk for the counter).
-`refreshCustomerCounters` at the end of a ticket chunk re-locks only customers the chunk already holds. **Undo** is
-one transaction: batch `FOR UPDATE` → blockers recomputed → batch customers + customers of batch tickets (3) →
-batch tickets (4) → batch devices (5) → counter `FOR NO KEY UPDATE` (6) → deletes (tickets cascade to their notes,
-lines, events; then devices; then customers) → counter reset to `ticketNumberFrom` only when `nextNumber` is still
-`ticketNumberTo + 1` → UNDONE + audit. (The story lists the counter before the deletes; taking the row locks first
-keeps the global order, and the deletes take no new locks.)
+`refreshCustomerCounters` at the end of a ticket chunk re-locks only customers the chunk already holds. **Undo**
+(review S5) runs in steps, each a transaction that starts with the batch row `FOR UPDATE`:
+- a **ticket batch** (≤ 2,000 rows) in one step: blockers recomputed → batch customers + customers of batch tickets
+  (3) → batch tickets (4) → batch devices (5) → counter `FOR NO KEY UPDATE` (6) → deletes (tickets cascade to their
+  notes, lines, events; then devices; then customers) → counter reset to `ticketNumberFrom` only when `nextNumber` is
+  still `ticketNumberTo + 1` → UNDONE + audit. (The story lists the counter before the deletes; taking the row locks
+  first keeps the global order, and the deletes take no new locks.)
+- a **customer batch** (≤ 20,000): step 1 recomputes the blockers and sets `undoStartedAt`; each next step takes up to
+  `IMPORT_UNDO_CHUNK` (1,000) unused batch customers (3, sorted) → their batch devices (5) → "used" re-checked under
+  the locks → deletes; then the batch's devices on other customers (5) the same way; the last step marks UNDONE.
+  Anything used while the undo runs is kept (`lastError`, audit `keptCustomers` / `keptDevices`).
+
+`import_batches.undoStartedAt` (undo deletes started) and `rowsPurgedAt` (set by `app_purge_import_batch_rows` with
+the rows it deletes; errors.csv is then 410) come from migration `20270105120000_sprint7_review_imports_beta`, with
+`app_stale_import_batches(activeMinutes, undoMinutes, limit)` (SECURITY DEFINER, pinned search_path, refuses a tenant
+transaction): ids, shopId, status and `undoStarted` of batches stuck in QUEUED / RUNNING / UNDOING across shops.
+`sweepStaleImports(db, { enqueue, … })` locks and re-checks each one in its shop's tenant transaction, then re-sends the
+run (QUEUED / RUNNING), re-sends the undo (deletes started) or puts the batch back to its completed status (undo
+never started), audits `import.recovered`, and enqueues after the commit. Used by the worker's daily `import-sweep`
+(onto the API's BullMQ `import` queue) and the API's daily and hourly crons.
 
 ### Sprint 7: support-email retry
 
@@ -603,6 +617,11 @@ POST /api/support/requests included). `app_support_emails_due(maxAttempts, minAg
 `retrySupportEmails(db, { send, … })` claims one attempt per request in that shop's tenant transaction
 (`emailAttempts` compare-and-increment, so two runs never send the same attempt), sends, then sets `emailedAt`. Used by
 the worker's daily `support-email-retry` and the API's daily cron with the contracts `SUPPORT_EMAIL_*` bounds.
+
+`early_access_requests` (platform table, no RLS, no DELETE for the app role) does the same since the Sprint 7 review:
+`emailedAt` only once the support inbox got it, `emailAttempts` every try. `retryEarlyAccessEmails(db, { send, … })`
+(worker `early-access-email-retry`, API daily cron, contracts `EARLY_ACCESS_EMAIL_*` bounds) reads due rows directly
+(partial index on unsent rows) and claims each attempt with the same compare-and-increment.
 
 ### Rules built into the schema
 

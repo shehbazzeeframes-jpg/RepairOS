@@ -41,6 +41,7 @@ import {
   storedValue,
   type TenderIn,
 } from './money';
+import { assertPaidBeforeWithinImportedDeposit } from './paid-before';
 import { invoiceDetail, loadInvoice, paymentDtos, refundDetail } from './sales-read';
 
 type DepositData = ReturnType<typeof import('@repairos/contracts').TakeDepositInput.parse>;
@@ -207,6 +208,8 @@ export class PaymentsService {
       }
       // Deposits are never rounded (E22): the amount is what is recorded; cash change is tendered − amount.
       const r = resolveTenders([tender], tender.amountMinor, settings, money, { rounding: false });
+      // N6: "Paid before RepairOS" only up to this ticket's imported deposit (ticket locked above).
+      await assertPaidBeforeWithinImportedDeposit(tx, settings, r.rows, [t.id], money);
       const row = r.rows[0]!;
       const day = businessDay(now, shop.timezone);
       const payment = await tx.payment.create({
@@ -292,6 +295,8 @@ export class PaymentsService {
       const emailTo = receiptAddress(data.email, inv.billToEmail ?? (await this.customerEmail(tx, inv.customerId)));
       if (inv.balanceDueMinor <= 0) throw apiError('PAYMENT_EXCEEDS_BALANCE', { balance: fmtMoney(0, money) }, undefined, { balanceDueMinor: 0 });
       const r = resolveTenders(data.tenders as TenderIn[], inv.balanceDueMinor, settings, money, { rounding: true });
+      // N6: "Paid before RepairOS" only up to the imported deposits of the invoice's tickets (locked above).
+      await assertPaidBeforeWithinImportedDeposit(tx, settings, r.rows, ticketIds, money);
       const day = businessDay(now, shop.timezone);
       const rows = r.rows.map((row) => ({
         ...row,

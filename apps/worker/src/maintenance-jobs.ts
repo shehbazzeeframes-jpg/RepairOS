@@ -15,6 +15,10 @@ export const MAINTENANCE_JOBS = {
   importRowPurge: 'import-row-purge',
   /** Sprint 7 (CS1): support-inbox emails that were not sent, bounded attempts (`retrySupportEmails`). */
   supportEmailRetry: 'support-email-retry',
+  /** Sprint 7 review: early-access emails that were not sent, bounded attempts (`retryEarlyAccessEmails`). */
+  earlyAccessEmailRetry: 'early-access-email-retry',
+  /** Sprint 7 review S5: stuck import batches re-enqueued / put back (`sweepStaleImports`). */
+  importSweep: 'import-sweep',
 } as const;
 export type MaintenanceJobName = (typeof MAINTENANCE_JOBS)[keyof typeof MAINTENANCE_JOBS];
 
@@ -28,6 +32,8 @@ export const MAINTENANCE_SCHEDULES: readonly { id: string; name: MaintenanceJobN
   { id: 'daily-webhook-event-purge', name: MAINTENANCE_JOBS.webhookEventPurge, pattern: '51 3 * * *' },
   { id: 'daily-import-row-purge', name: MAINTENANCE_JOBS.importRowPurge, pattern: '57 3 * * *' },
   { id: 'daily-support-email-retry', name: MAINTENANCE_JOBS.supportEmailRetry, pattern: '7 4 * * *' },
+  { id: 'daily-early-access-email-retry', name: MAINTENANCE_JOBS.earlyAccessEmailRetry, pattern: '13 4 * * *' },
+  { id: 'daily-import-sweep', name: MAINTENANCE_JOBS.importSweep, pattern: '23 4 * * *' },
 ];
 
 export async function scheduleMaintenance(queue: Pick<Queue, 'upsertJobScheduler'>): Promise<void> {
@@ -47,12 +53,16 @@ export interface MaintenanceDeps {
   purgeImportRows?: () => Promise<number>;
   /** Sprint 7: `retrySupportEmails(...)`, resolves to the number sent; optional (unset without SUPPORT_EMAIL). */
   retrySupportEmails?: () => Promise<number>;
+  /** Sprint 7 review: `retryEarlyAccessEmails(...)`, resolves to the number sent; optional (unset without SUPPORT_EMAIL). */
+  retryEarlyAccessEmails?: () => Promise<number>;
+  /** Sprint 7 review S5: `sweepStaleImports(...)`, resolves to the number of batches acted on; optional. */
+  sweepStaleImports?: () => Promise<number>;
   logger: Pick<Logger, 'info'>;
 }
 
 /**
- * Runs one maintenance job; returns the number of rows changed (`deleted`; for the support-email retry, the emails
- * sent). Unknown names throw (BullMQ marks the job failed).
+ * Runs one maintenance job; returns the number of rows changed (`deleted`; for the email retries, the emails sent;
+ * for the import sweep, the batches re-enqueued or put back). Unknown names throw (BullMQ marks the job failed).
  */
 export async function processMaintenanceJob(job: Pick<Job, 'id' | 'name'>, deps: MaintenanceDeps): Promise<{ deleted: number }> {
   let deleted: number;
@@ -71,6 +81,12 @@ export async function processMaintenanceJob(job: Pick<Job, 'id' | 'name'>, deps:
       break;
     case MAINTENANCE_JOBS.supportEmailRetry:
       deleted = deps.retrySupportEmails ? await deps.retrySupportEmails() : 0;
+      break;
+    case MAINTENANCE_JOBS.earlyAccessEmailRetry:
+      deleted = deps.retryEarlyAccessEmails ? await deps.retryEarlyAccessEmails() : 0;
+      break;
+    case MAINTENANCE_JOBS.importSweep:
+      deleted = deps.sweepStaleImports ? await deps.sweepStaleImports() : 0;
       break;
     default:
       throw new Error(`No processor for maintenance job "${job.name}"`);

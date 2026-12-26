@@ -92,7 +92,8 @@ export async function requireOpenSession(tx: ScopedTx, sessionId: string | null 
 export interface SalesSettingsRow {
   invoicePrefix: string;
   creditNotePrefix: string;
-  otherPaymentMethods: { id: string; label: string; active: boolean }[];
+  /** `systemKey` marks system methods (Sprint 7: PAID_BEFORE_REPAIROS). */
+  otherPaymentMethods: { id: string; label: string; active: boolean; systemKey?: string }[];
   cashRoundingUnitMinor: number | null;
   afterCheckoutPrint: 'NONE' | 'THERMAL_80' | 'FULL_PAGE';
   defaultProductWarrantyDays: number;
@@ -100,7 +101,7 @@ export interface SalesSettingsRow {
 
 export async function salesSettings(tx: ScopedTx): Promise<SalesSettingsRow> {
   const s = await tx.shopSalesSettings.findFirst();
-  const methods = Array.isArray(s?.otherPaymentMethods) ? (s!.otherPaymentMethods as { id: string; label: string; active: boolean }[]) : [];
+  const methods = Array.isArray(s?.otherPaymentMethods) ? (s!.otherPaymentMethods as SalesSettingsRow['otherPaymentMethods']) : [];
   return {
     invoicePrefix: s?.invoicePrefix ?? 'INV-',
     creditNotePrefix: s?.creditNotePrefix ?? 'CN-',

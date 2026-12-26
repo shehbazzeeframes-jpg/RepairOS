@@ -1,20 +1,33 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import {
+  EARLY_ACCESS_EMAIL_MAX_ATTEMPTS,
+  EARLY_ACCESS_EMAIL_RETRY_MAX_AGE_DAYS,
+  EARLY_ACCESS_EMAIL_RETRY_MIN_AGE_MINUTES,
   IDEMPOTENCY_WINDOW_MINUTES,
   IMPORT_ROW_RETENTION_DAYS,
+  IMPORT_STUCK_MINUTES,
+  IMPORT_UNDO_STUCK_MINUTES,
   SUPPORT_EMAIL_MAX_ATTEMPTS,
   SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS,
   SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES,
   UNMATCHED_INBOUND_RETENTION_DAYS,
   WEBHOOK_EVENT_RETENTION_DAYS,
 } from '@repairos/contracts';
-import { dueStorageCleanup, finishStorageCleanup, purgeExpiredIdempotencyKeys, retrySupportEmails, sweepUnusedPasscodes } from '@repairos/db';
+import {
+  dueStorageCleanup,
+  finishStorageCleanup,
+  purgeExpiredIdempotencyKeys,
+  retryEarlyAccessEmails,
+  retrySupportEmails,
+  sweepStaleImports,
+  sweepUnusedPasscodes,
+} from '@repairos/db';
 import { EMAIL_JOB_OPTIONS, type EmailProvider, type SendEmailJobData } from '@repairos/email';
 import { runLowStockDigests, runSchedulerTick, runStockIntegrityCheck, type SendMessageJob } from '@repairos/notifications';
 import { recordCronRun } from '@repairos/observability';
 import { runStorageCleanup } from '@repairos/storage';
 import { waitUntil } from '@vercel/functions';
-import { supportInboxMessage } from '../beta/support-email';
+import { earlyAccessInboxMessage, supportInboxMessage } from '../beta/support-email';
 import { BillingJobsService } from '../billing/billing-jobs.service';
 import { RateLimitStore } from '../common/rate-limit-store';
 import { ImportRunner } from '../imports/import-runner';
@@ -187,6 +200,13 @@ export class JobsService implements OnModuleDestroy {
     });
     // Sprint 7 (CS1): support-inbox emails that were not sent, with a bounded number of attempts.
     await step('supportEmailRetry', async () => (await this.runSupportEmailRetry(now)).sent);
+    // Sprint 7 review: early-access emails that were not sent (same bounds as support emails).
+    await step('earlyAccessEmailRetry', async () => (await this.runEarlyAccessEmailRetry(now)).sent);
+    // Sprint 7 review S5: stuck import batches (re-enqueued, or an undo that never started put back).
+    await step('importSweep', async () => {
+      const r = await this.runImportSweep(now);
+      return r.requeued + r.resumed + r.restored;
+    });
     await step('notifyTick', async () => (await this.runNotifyTick(now)).dispatched);
     this.logger.log(`daily jobs: ${JSON.stringify(out)}`);
     // Sprint 7 PB5.1: heartbeat for GET /api/health (`cron: ok|stale`).
@@ -213,6 +233,14 @@ export class JobsService implements OnModuleDestroy {
       out.notifyTick = 'failed';
       this.logger.error(`hourly notifyTick failed: ${err instanceof Error ? err.message : String(err)}`);
     }
+    // Sprint 7 review S5: on the Pro plan a stuck import waits at most an hour (the daily cron runs it too).
+    try {
+      const r = await this.runImportSweep(now);
+      out.importSweep = r.requeued + r.resumed + r.restored;
+    } catch (err) {
+      out.importSweep = 'failed';
+      this.logger.error(`hourly importSweep failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
     this.logger.log(`hourly jobs: ${JSON.stringify(out)}`);
     return out;
   }
@@ -229,6 +257,33 @@ export class JobsService implements OnModuleDestroy {
       send: async (r) => {
         await this.email.send(supportInboxMessage(inbox, r, r.user), { shopId: r.shopId });
       },
+      logger: { warn: (o, m) => this.logger.warn(`${m ?? ''} ${JSON.stringify(o)}`) },
+    });
+  }
+
+  /** Sprint 7 review: retries unsent early-access emails (nothing to do without SUPPORT_EMAIL). Same as apps/worker. */
+  async runEarlyAccessEmailRetry(now = new Date()): Promise<{ due: number; sent: number; failed: number }> {
+    const inbox = this.config.supportEmail;
+    if (!inbox) return { due: 0, sent: 0, failed: 0 };
+    return retryEarlyAccessEmails(this.prisma.base, {
+      maxAttempts: EARLY_ACCESS_EMAIL_MAX_ATTEMPTS,
+      minAgeMinutes: EARLY_ACCESS_EMAIL_RETRY_MIN_AGE_MINUTES,
+      maxAgeDays: EARLY_ACCESS_EMAIL_RETRY_MAX_AGE_DAYS,
+      now: () => now,
+      send: async (r) => {
+        await this.email.send(earlyAccessInboxMessage(inbox, r), { shopId: null });
+      },
+      logger: { warn: (o, m) => this.logger.warn(`${m ?? ''} ${JSON.stringify(o)}`) },
+    });
+  }
+
+  /** Sprint 7 review S5: the stuck-import sweeper (`sweepStaleImports`, @repairos/db). Same as apps/worker `import-sweep`. */
+  async runImportSweep(now = new Date()) {
+    return sweepStaleImports(this.prisma.base, {
+      activeMinutes: IMPORT_STUCK_MINUTES,
+      undoMinutes: IMPORT_UNDO_STUCK_MINUTES,
+      now: () => now,
+      enqueue: (job, idempotencyKey) => this.transport.sendImport(job, { idempotencyKey }),
       logger: { warn: (o, m) => this.logger.warn(`${m ?? ''} ${JSON.stringify(o)}`) },
     });
   }

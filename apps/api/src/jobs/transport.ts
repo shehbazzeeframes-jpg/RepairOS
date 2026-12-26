@@ -1,3 +1,4 @@
+import { IMPORT_JOB_NAME, IMPORT_JOB_OPTIONS, IMPORT_QUEUE_NAME } from '@repairos/contracts';
 import { EMAIL_JOB_OPTIONS, EMAIL_QUEUE, SEND_EMAIL_JOB, type SendEmailJobData } from '@repairos/email';
 import { MESSAGE_JOB_OPTIONS, MESSAGES_QUEUE, SEND_MESSAGE_JOB_NAME, type SendMessageJob } from '@repairos/notifications';
 import { Queue } from 'bullmq';
@@ -35,9 +36,9 @@ export interface ImportJob {
   op: 'run' | 'undo';
 }
 
-/** BullMQ queue of import jobs (processed by the API process itself, ImportWorker). */
-export const IMPORT_QUEUE = 'import';
-export const IMPORT_JOB = 'import-batch';
+/** BullMQ queue of import jobs (processed by the API process itself, ImportWorker; apps/worker's sweeper adds to it). */
+export const IMPORT_QUEUE = IMPORT_QUEUE_NAME;
+export const IMPORT_JOB = IMPORT_JOB_NAME;
 
 export interface SendOpts {
   delaySeconds?: number;
@@ -145,10 +146,7 @@ export class BullmqTransport implements JobTransport {
   async sendImport(job: ImportJob, opts?: SendOpts): Promise<void> {
     this.imports ??= new Queue<ImportJob>(IMPORT_QUEUE, { connection: redisConnection(this.redisUrl) });
     await this.imports.add(IMPORT_JOB, job, {
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 5000 },
-      removeOnComplete: 100,
-      removeOnFail: 500,
+      ...IMPORT_JOB_OPTIONS,
       ...(opts?.delaySeconds ? { delay: Math.ceil(opts.delaySeconds * 1000) } : {}),
       ...(opts?.idempotencyKey ? { jobId: opts.idempotencyKey } : {}),
     });

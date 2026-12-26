@@ -1,6 +1,6 @@
-import { SUPPORT_EMAIL_MAX_ATTEMPTS, type SupportRequestStoredContext } from '@repairos/contracts';
+import { EARLY_ACCESS_EMAIL_MAX_ATTEMPTS, SUPPORT_EMAIL_MAX_ATTEMPTS, type SupportRequestStoredContext } from '@repairos/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { supportEmailRetryDeps, supportInboxMessage } from './support-jobs';
+import { earlyAccessEmailRetryDeps, earlyAccessInboxMessage, supportEmailRetryDeps, supportInboxMessage } from './support-jobs';
 
 const context: SupportRequestStoredContext = {
   shopId: 'shop_1',
@@ -50,5 +50,35 @@ describe('support-email retry (Sprint 7, CS1)', () => {
     await deps.send(request);
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: 'support@example.com' }), { shopId: 'shop_1' });
     await expect(deps.send(request)).rejects.toThrow('provider down');
+  });
+});
+
+describe('early-access email retry (Sprint 7 review)', () => {
+  const ea = {
+    id: 'ea_1',
+    name: 'Erin',
+    shopName: 'Erin Repairs',
+    email: 'erin@example.com',
+    country: 'PK',
+    currentTool: null,
+    staffCount: '2-5',
+    createdAt: new Date('2026-12-20T10:00:00Z'),
+    previousAttempts: 1,
+  };
+
+  it('builds the support-inbox email from the stored row (reply-to the requester)', () => {
+    const m = earlyAccessInboxMessage('support@example.com', ea);
+    expect(m).toMatchObject({ to: 'support@example.com', replyTo: 'erin@example.com' });
+    expect(m.subject).toBe('[Early access] Erin Repairs (PK)');
+    expect(m.text).toContain('Current tool: —');
+  });
+
+  it('deps: the contracts bounds and a send through the provider (throws on failure)', async () => {
+    const send = vi.fn().mockResolvedValueOnce({ id: 'm1' }).mockRejectedValueOnce(new Error('provider down'));
+    const deps = earlyAccessEmailRetryDeps('support@example.com', { send }, { warn: vi.fn() });
+    expect(deps).toMatchObject({ maxAttempts: EARLY_ACCESS_EMAIL_MAX_ATTEMPTS, minAgeMinutes: 15, maxAgeDays: 14 });
+    await deps.send(ea);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: 'support@example.com' }), { shopId: null });
+    await expect(deps.send(ea)).rejects.toThrow('provider down');
   });
 });

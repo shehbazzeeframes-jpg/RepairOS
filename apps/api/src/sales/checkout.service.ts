@@ -27,6 +27,7 @@ import { loadShopInfo, refreshCustomerCounters, type ShopInfo } from '../repair/
 import { buildSale, type CartInput, throwProblem } from './cart';
 import { allocateDepositReturn, issueInvoice, ticketEvent } from './issue';
 import { fmtMoney, type GiveBackIn, moneyTx, receiptAddress, requireOpenSession, resolveGiveBack, resolveTenders, salesSettings, storedValue, type TenderIn } from './money';
+import { assertPaidBeforeWithinImportedDeposit } from './paid-before';
 import { invoiceDetail } from './sales-read';
 
 type CheckoutData = ReturnType<typeof import('@repairos/contracts').CheckoutInput.parse>;
@@ -126,6 +127,8 @@ export class CheckoutService {
       const money = { currency: draft.currency, locale: shop.locale };
       const toPay = draft.preview.totals.amountToPayMinor;
       const tenders = resolveTenders(data.tenders as TenderIn[], toPay, settings, money, { rounding: true });
+      // N6: "Paid before RepairOS" only against these tickets' imported deposits (tickets locked above).
+      await assertPaidBeforeWithinImportedDeposit(tx, settings, tenders.rows, draft.tickets.map((t) => t.id), money);
 
       // PY4.5: deposits above the total go back now, through the given tenders.
       const returnDue = draft.preview.totals.depositReturnMinor;

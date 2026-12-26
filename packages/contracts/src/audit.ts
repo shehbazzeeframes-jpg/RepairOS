@@ -266,6 +266,16 @@ export type PlatformAuditAction = z.infer<typeof PlatformAuditAction>;
  */
 export const SPRINT7_AUDIT_ACTIONS = ['customers.imported', 'tickets.imported', 'import.undone', 'customer.export_refused'] as const;
 
+/**
+ * Sprint 7 code review S5 (entity Shop, batch id in `after`, counts only):
+ * - `import.retried` (POST …/retry of a stuck batch) after `{ batchId, kind, status, op }`;
+ * - `import.cancelled` (POST …/cancel) before `{ status }`, after `{ batchId, kind, status, outcome }` (`ImportCancelOutcome`,
+ *   plus `keptCustomers`, `keptDevices` when an undo stopped part-way);
+ * - `import.recovered` (the stuck-import sweeper, actor System) after `{ batchId, kind, status, action }` with action
+ *   `REQUEUED` | `UNDO_RESUMED` | `UNDO_RESTORED`.
+ */
+export const SPRINT7_REVIEW_AUDIT_ACTIONS = ['import.retried', 'import.cancelled', 'import.recovered'] as const;
+
 /** Every audit action (Sprint 1, 2, 3, 4, 5, 6, then 7). */
 export const AUDIT_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
@@ -277,6 +287,7 @@ export const AUDIT_ACTIONS = [
   ...SPRINT6_AUDIT_ACTIONS,
   ...SPRINT7_ACCOUNT_AUDIT_ACTIONS,
   ...SPRINT7_AUDIT_ACTIONS,
+  ...SPRINT7_REVIEW_AUDIT_ACTIONS,
 ] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
@@ -417,6 +428,9 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'customers.imported': { label: 'Imported customers', group: 'imports', entityType: 'Shop' },
   'tickets.imported': { label: 'Imported open repairs', group: 'imports', entityType: 'Shop' },
   'import.undone': { label: 'Undid an import', group: 'imports', entityType: 'Shop' },
+  'import.retried': { label: 'Retried a stuck import', group: 'imports', entityType: 'Shop' },
+  'import.cancelled': { label: 'Cancelled a stuck import', group: 'imports', entityType: 'Shop' },
+  'import.recovered': { label: 'Restarted a stuck import', group: 'imports', entityType: 'Shop' },
   'product_category.created': { label: 'Added category', group: 'inventory', entityType: 'ProductCategory' },
   'product_category.updated': { label: 'Renamed category', group: 'inventory', entityType: 'ProductCategory' },
   'product_category.deleted': { label: 'Deleted category', group: 'inventory', entityType: 'ProductCategory' },

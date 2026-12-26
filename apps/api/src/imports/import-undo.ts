@@ -11,7 +11,7 @@
  *  - READ_ONLY, EXPIRED (7 days after completion), NOT_COMPLETED.
  */
 import { IMPORT_UNDO_DAYS, type ImportUndoBlocker, type ImportUndoState, formatTicketNumber } from '@repairos/contracts';
-import type { ScopedTx } from '@repairos/db';
+import { Prisma, type ScopedTx } from '@repairos/db';
 
 export interface UndoBatch {
   id: string;
@@ -47,21 +47,39 @@ export async function undoState(tx: ScopedTx, b: UndoBatch, opts: { now: Date; r
   return { allowed: blockers.length === 0, until: until?.toISOString() ?? null, blockers, deletes: counts };
 }
 
-/** The data blockers (no time / billing checks). Also run by the undo job under its locks. */
-export async function usedBlockers(tx: ScopedTx, b: UndoBatch, prefix: string): Promise<ImportUndoBlocker[]> {
-  const out: ImportUndoBlocker[] = [];
-  const customers = await tx.$queryRaw<{ id: string; label: string; n: number }[]>`
-    SELECT c."id", c."displayName" AS "label", count(*) OVER ()::int AS "n" FROM "customers" c
-     WHERE c."shopId" = app_current_shop_id() AND c."importBatchId" = ${b.id} AND (
+/**
+ * "Used since the import" for a customer `c` the batch created. Shared by the blockers and the undo job, which runs it
+ * again per chunk under the row locks (a customer used while the undo runs is kept, not deleted).
+ */
+export function customerUsedSql(batchId: string): Prisma.Sql {
+  return Prisma.sql`(
        c."version" > 1 OR c."archivedAt" IS NOT NULL OR c."erasedAt" IS NOT NULL
-       OR EXISTS (SELECT 1 FROM "tickets" t WHERE t."shopId" = c."shopId" AND t."customerId" = c."id" AND t."importBatchId" IS DISTINCT FROM ${b.id})
-       OR EXISTS (SELECT 1 FROM "devices" d WHERE d."shopId" = c."shopId" AND d."customerId" = c."id" AND d."importBatchId" IS DISTINCT FROM ${b.id})
+       OR EXISTS (SELECT 1 FROM "tickets" t WHERE t."shopId" = c."shopId" AND t."customerId" = c."id" AND t."importBatchId" IS DISTINCT FROM ${batchId})
+       OR EXISTS (SELECT 1 FROM "devices" d WHERE d."shopId" = c."shopId" AND d."customerId" = c."id" AND d."importBatchId" IS DISTINCT FROM ${batchId})
        OR EXISTS (SELECT 1 FROM "invoices" i WHERE i."shopId" = c."shopId" AND i."customerId" = c."id")
        OR EXISTS (SELECT 1 FROM "payments" p WHERE p."shopId" = c."shopId" AND p."customerId" = c."id")
        OR EXISTS (SELECT 1 FROM "refunds" r WHERE r."shopId" = c."shopId" AND r."customerId" = c."id")
        OR EXISTS (SELECT 1 FROM "messages" m WHERE m."shopId" = c."shopId" AND m."customerId" = c."id")
        OR EXISTS (SELECT 1 FROM "public_ticket_links" l WHERE l."shopId" = c."shopId" AND l."customerId" = c."id")
        OR EXISTS (SELECT 1 FROM "customer_consent_events" e WHERE e."shopId" = c."shopId" AND e."customerId" = c."id" AND e."createdAt" > c."createdAt" + interval '1 minute')
+     )`;
+}
+
+/** "Used since the import" for a device `d` the batch created. */
+export function deviceUsedSql(batchId: string): Prisma.Sql {
+  return Prisma.sql`(
+       d."updatedAt" > d."createdAt" + interval '2 seconds' OR d."archivedAt" IS NOT NULL OR d."passcodeSetAt" IS NOT NULL
+       OR EXISTS (SELECT 1 FROM "tickets" t WHERE t."shopId" = d."shopId" AND t."deviceId" = d."id" AND t."importBatchId" IS DISTINCT FROM ${batchId})
+     )`;
+}
+
+/** The data blockers (no time / billing checks). Also run by the undo job under its locks. */
+export async function usedBlockers(tx: ScopedTx, b: UndoBatch, prefix: string): Promise<ImportUndoBlocker[]> {
+  const out: ImportUndoBlocker[] = [];
+  const customers = await tx.$queryRaw<{ id: string; label: string; n: number }[]>`
+    SELECT c."id", c."displayName" AS "label", count(*) OVER ()::int AS "n" FROM "customers" c
+     WHERE c."shopId" = app_current_shop_id() AND c."importBatchId" = ${b.id} AND (
+       ${customerUsedSql(b.id)}
      )
      ORDER BY c."displayName", c."id" LIMIT 3`;
   if (customers.length) {
@@ -76,8 +94,7 @@ export async function usedBlockers(tx: ScopedTx, b: UndoBatch, prefix: string): 
   const devices = await tx.$queryRaw<{ id: string; customerId: string; label: string; n: number }[]>`
     SELECT d."id", d."customerId", trim(d."brand" || ' ' || d."model") AS "label", count(*) OVER ()::int AS "n" FROM "devices" d
      WHERE d."shopId" = app_current_shop_id() AND d."importBatchId" = ${b.id} AND (
-       d."updatedAt" > d."createdAt" + interval '2 seconds' OR d."archivedAt" IS NOT NULL OR d."passcodeSetAt" IS NOT NULL
-       OR EXISTS (SELECT 1 FROM "tickets" t WHERE t."shopId" = d."shopId" AND t."deviceId" = d."id" AND t."importBatchId" IS DISTINCT FROM ${b.id})
+       ${deviceUsedSql(b.id)}
      )
      ORDER BY d."createdAt", d."id" LIMIT 3`;
   if (devices.length) {

@@ -22,6 +22,7 @@ import {
   SPRINT6_AUDIT_ACTIONS,
   SPRINT7_ACCOUNT_AUDIT_ACTIONS,
   SPRINT7_AUDIT_ACTIONS,
+  SPRINT7_REVIEW_AUDIT_ACTIONS,
   StaffListQuery,
   TimesheetQuery,
   UpdateTimeEntryInput,
@@ -113,7 +114,7 @@ describe('timesheets', () => {
 });
 
 describe('audit', () => {
-  it('has the 22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3 + 20 Sprint 4 (+ 1 system) + 19 Sprint 5 + 16 Sprint 6 + 4 Sprint 7 actions, each in a group', () => {
+  it('has the 22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3 + 20 Sprint 4 (+ 1 system) + 19 Sprint 5 + 16 Sprint 6 + 4 Sprint 7 (+ 3 review) actions, each in a group', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT2_AUDIT_ACTIONS).toHaveLength(12);
     expect(SPRINT3_AUDIT_ACTIONS).toHaveLength(20);
@@ -123,9 +124,10 @@ describe('audit', () => {
     expect(SPRINT6_AUDIT_ACTIONS).toHaveLength(16);
     expect(SPRINT7_ACCOUNT_AUDIT_ACTIONS).toEqual(['flags.changed']);
     expect(SPRINT7_AUDIT_ACTIONS).toEqual(['customers.imported', 'tickets.imported', 'import.undone', 'customer.export_refused']);
-    expect(auditActionsInGroup('imports')).toEqual(['customers.imported', 'tickets.imported', 'import.undone']);
-    expect(AUDIT_ACTIONS).toHaveLength(115);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(115);
+    expect(auditActionsInGroup('imports')).toEqual(['customers.imported', 'tickets.imported', 'import.undone', 'import.retried', 'import.cancelled', 'import.recovered']);
+    expect(SPRINT7_REVIEW_AUDIT_ACTIONS).toEqual(['import.retried', 'import.cancelled', 'import.recovered']);
+    expect(AUDIT_ACTIONS).toHaveLength(118);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(118);
     expect(auditActionsInGroup('billing')).toHaveLength(12);
     expect(auditActionsInGroup('reports')).toEqual(['report.exported']);
     expect(auditActionsInGroup('sales')).toEqual([...SPRINT5_AUDIT_ACTIONS]);

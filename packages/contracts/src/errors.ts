@@ -195,6 +195,10 @@ export const ApiErrorCode = z.enum([
   'IMPORT_UNDO_BLOCKED',
   'IMPORT_UNDO_EXPIRED',
   'IMPORT_RESUME_NOT_ALLOWED',
+  // Sprint 7 code review (S5, N6, N7)
+  'IMPORT_NOT_STUCK',
+  'IMPORT_ERRORS_PURGED',
+  'PAID_BEFORE_NOT_ALLOWED',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
@@ -365,6 +369,9 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   IMPORT_UNDO_BLOCKED: 409,
   IMPORT_UNDO_EXPIRED: 409,
   IMPORT_RESUME_NOT_ALLOWED: 409,
+  IMPORT_NOT_STUCK: 409,
+  IMPORT_ERRORS_PURGED: 410,
+  PAID_BEFORE_NOT_ALLOWED: 409,
 };
 
 /** Default user-facing messages (the API may substitute {placeholders} with real values). */
@@ -535,6 +542,9 @@ export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   IMPORT_UNDO_BLOCKED: "This import can't be undone: some of what it created has been used since.",
   IMPORT_UNDO_EXPIRED: 'Undo was available until {until}.',
   IMPORT_RESUME_NOT_ALLOWED: "This import can't be resumed. Import the file again: rows already imported are skipped.",
+  IMPORT_NOT_STUCK: "This import is still moving. If it hasn't changed for {minutes} minutes, you can retry or cancel it.",
+  IMPORT_ERRORS_PURGED: 'Error details are deleted {days} days after an import finishes, so they are no longer available.',
+  PAID_BEFORE_NOT_ALLOWED: '“Paid before RepairOS” can only be used for a repair imported with a deposit, up to that deposit.',
 };
 
 /** Message for 409 TRANSITION_NOT_ALLOWED when trying to collect an open/waiting ticket (§5.4). */
@@ -558,6 +568,8 @@ export const ApiError = z.object({
    * Sprint 6: `SHOP_READ_ONLY { reason }` (`ShopReadOnlyDetails`), `SEAT_LIMIT_REACHED { limit, canAddSeats, isTrial }`
    * (`SeatLimitReachedDetails`), `SHOP_LIMIT_REACHED { reason, blockingShop }` (`ShopLimitReachedDetails`),
    * `SEATS_IN_USE { used, newLimit, mustRemove }`, `EXPORT_TOO_LARGE { limit }`.
+   * Sprint 7 review: `IMPORT_NOT_STUCK { batchId, stuckAfterMinutes }`, `PAID_BEFORE_NOT_ALLOWED { maxMinor }` (what is
+   * still left of the tickets' imported deposits; 0 = none).
    */
   details: z.record(z.unknown()).optional(),
   /**

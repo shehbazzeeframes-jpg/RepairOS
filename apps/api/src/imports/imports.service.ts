@@ -26,6 +26,7 @@ import {
   IMPORT_CHUNK_ROWS,
   IMPORT_FIELD_LABELS,
   IMPORT_FIELDS,
+  IMPORT_OPEN_TICKETS_FLAG,
   type ImportKindParam,
   importKindParamOf,
   ImportMapping,
@@ -44,6 +45,7 @@ import {
 } from '@repairos/contracts';
 import { Prisma, type ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
+import { FeatureFlagsService } from '../beta/feature-flags.service';
 import { BillingAccessService } from '../billing/billing-access.service';
 import { csvLine, csvDocument } from '../catalog/csv';
 import { decodeKeyset, encodeKeyset } from '../common/cursor';
@@ -84,6 +86,7 @@ export class ImportsService {
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(JOB_TRANSPORT) private readonly transport: JobTransport,
     @Inject(BillingAccessService) private readonly billing: BillingAccessService,
+    @Inject(FeatureFlagsService) private readonly flags: FeatureFlagsService,
   ) {
     this.store = new PreviewStore(redis);
   }
@@ -92,11 +95,26 @@ export class ImportsService {
     return this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
   }
 
-  /** `import.openTickets` stand-in (config IMPORT_OPEN_TICKETS): off → the ticket routes are a 404. */
-  assertKind(kind: string): ImportKindParam {
+  /**
+   * Unknown kinds, and `tickets` while open-ticket import is off for the caller's shop, are a 404. Pass `tx` when the
+   * caller is already inside a scoped transaction (the flags are then read in it).
+   */
+  async assertKind(actor: Actor, kind: string, tx?: ScopedTx): Promise<ImportKindParam> {
     if (kind !== 'customers' && kind !== 'tickets') throw notFound();
-    if (kind === 'tickets' && !this.config.importOpenTickets) throw notFound();
+    if (kind === 'tickets' && !(await this.ticketImportOn(actor, tx))) throw notFound();
     return kind;
+  }
+
+  /**
+   * The `import.openTickets` feature flag of the caller's shop (FLAGS_FORCE_OFF → FLAGS_FORCE_ON → `pnpm flags:set`
+   * row → default off), OR the env override IMPORT_OPEN_TICKETS (config `importOpenTickets`: development/test only,
+   * always false in production builds). FLAGS_FORCE_OFF wins over the override too.
+   */
+  private async ticketImportOn(actor: Actor, tx?: ScopedTx): Promise<boolean> {
+    if (this.config.flags.forceOff.includes(IMPORT_OPEN_TICKETS_FLAG)) return false;
+    if (this.config.importOpenTickets) return true;
+    const flags = tx ? await this.flags.inTx(tx) : await this.flags.forShop(actor.shopId, actor.userId);
+    return flags[IMPORT_OPEN_TICKETS_FLAG];
   }
 
   private async context(tx: ScopedTx): Promise<{ shop: Awaited<ReturnType<typeof loadShopInfo>>; ctx: ShopImportContext }> {
@@ -124,8 +142,8 @@ export class ImportsService {
   // ---------- Template ----------
 
   async templateCsv(actor: Actor, kindRaw: string): Promise<{ filename: string; body: string }> {
-    const kind = this.assertKind(kindRaw);
-    const shop = await this.db(actor).tx((tx) => loadShopInfo(tx));
+    if (kindRaw !== 'customers' && kindRaw !== 'tickets') throw notFound();
+    const { kind, shop } = await this.db(actor).tx(async (tx) => ({ kind: await this.assertKind(actor, kindRaw, tx), shop: await loadShopInfo(tx) }));
     const cols: readonly string[] = kind === 'customers' ? CUSTOMER_IMPORT_COLUMNS : TICKET_IMPORT_COLUMNS;
     const examples: readonly Partial<Record<string, string>>[] = kind === 'customers' ? CUSTOMER_IMPORT_TEMPLATE_ROWS[shop.country] : TICKET_IMPORT_TEMPLATE_ROWS[shop.country];
     return { filename: importTemplateFilename(kind), body: csvDocument(cols, examples.map((r) => cols.map((c) => r[c] ?? ''))) };
@@ -169,7 +187,7 @@ export class ImportsService {
 
   /** POST /api/imports/:kind/preview: parse, map (auto or given), dry run. Nothing is written. */
   async preview(actor: Actor, kindRaw: string, file: UploadedFileBuffer, body: Record<string, unknown>, now = new Date()): Promise<DataImportPreviewResponse> {
-    const kind = this.assertKind(kindRaw);
+    const kind = await this.assertKind(actor, kindRaw);
     const fields = ImportPreviewFields.safeParse(body ?? {});
     if (!fields.success) throw validationFailed(fields.error.issues.map((i) => ({ path: i.path, message: i.message })));
     const parsed = readImportFile(kind, file.buffer);
@@ -193,7 +211,7 @@ export class ImportsService {
     const input = ImportRecheckInput.safeParse(body ?? {});
     if (!input.success) throw validationFailed(input.error.issues.map((i) => ({ path: i.path, message: i.message })));
     const meta = await this.meta(actor, previewId);
-    const kind = this.assertKind(meta.kind);
+    const kind = meta.kind;
     const rows: { rowNumber: number; cells: string[] }[] = [];
     for (let c = 0; c < meta.chunks; c++) {
       const cells = await this.store.cells(actor.shopId, previewId, c);
@@ -316,7 +334,7 @@ export class ImportsService {
   private async meta(actor: Actor, previewId: string): Promise<PreviewMeta> {
     const meta = await this.store.meta(actor.shopId, previewId);
     if (!meta || meta.shopId !== actor.shopId) throw apiError('IMPORT_PREVIEW_EXPIRED');
-    this.assertKind(meta.kind);
+    await this.assertKind(actor, meta.kind);
     return meta;
   }
 
@@ -407,9 +425,10 @@ export class ImportsService {
     // A repeat after the preview expired still answers with its batch.
     const prior = await db.client.importBatch.findFirst({
       where: { OR: [{ previewId }, ...(idempotencyKey ? [{ idempotencyKey }] : [])] },
-      select: { id: true, status: true, previewId: true },
+      select: { id: true, status: true, previewId: true, kind: true },
     });
     if (prior) {
+      await this.assertKind(actor, importKindParamOf(prior.kind as 'CUSTOMERS' | 'TICKETS'));
       if (prior.previewId !== previewId) throw apiError('IDEMPOTENCY_KEY_REUSED');
       return { batchId: prior.id, status: prior.status as ImportBatchStatus };
     }
@@ -556,7 +575,7 @@ export class ImportsService {
     return this.db(actor).tx(async (tx) => {
       const b = await tx.importBatch.findFirst({ where: { id: batchId } });
       if (!b) throw notFound();
-      this.assertKind(importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'));
+      await this.assertKind(actor, importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), tx);
       const shop = await loadShopInfo(tx);
       const [summary] = await this.summaries(tx, [b], shop.prefix);
       const labels = IMPORT_FIELD_LABELS[importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS')];
@@ -580,8 +599,10 @@ export class ImportsService {
     const db = this.db(actor);
     const b = await db.client.importBatch.findFirst({ where: { id: batchId }, select: { id: true, kind: true } });
     if (!b) throw notFound();
-    const kind = this.assertKind(importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'));
-    const shop = await db.tx((tx) => loadShopInfo(tx));
+    const { kind, shop } = await db.tx(async (tx) => ({
+      kind: await this.assertKind(actor, importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), tx),
+      shop: await loadShopInfo(tx),
+    }));
     return {
       filename: importErrorsFilename(kind, localDateOf(now, shop.timezone)),
       write: async (emit) => {
@@ -617,7 +638,7 @@ export class ImportsService {
         const [b] = await tx.$queryRaw<{ status: string; kind: string }[]>`
           SELECT "status", "kind" FROM "import_batches" WHERE "id" = ${batchId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
         if (!b) throw notFound();
-        this.assertKind(importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'));
+        await this.assertKind(actor, importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), tx);
         const active = await tx.importBatch.findFirst({ where: { status: { in: [...ACTIVE_IMPORT_STATUSES] } }, select: { id: true } });
         if (active) throw apiError('IMPORT_IN_PROGRESS', undefined, undefined, { batchId: active.id });
         if (b.status !== 'FAILED') throw apiError('IMPORT_RESUME_NOT_ALLOWED');
@@ -645,7 +666,7 @@ export class ImportsService {
           SELECT "id" FROM "import_batches" WHERE "id" = ${batchId} AND "shopId" = app_current_shop_id() FOR UPDATE`;
         if (!locked) throw notFound();
         const b = (await tx.importBatch.findFirst({ where: { id: batchId } }))!;
-        this.assertKind(importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'));
+        await this.assertKind(actor, importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), tx);
         if (version !== undefined && version !== b.version) throw apiError('STALE_RECORD');
         const shop = await loadShopInfo(tx);
         const state = await undoState(tx, b, { now, readOnly, prefix: shop.prefix });

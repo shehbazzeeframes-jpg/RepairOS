@@ -10,6 +10,7 @@ describe('maintenance jobs', () => {
       ['daily-idempotency-key-purge', MAINTENANCE_JOBS.idempotencyKeyPurge],
       ['daily-webhook-event-purge', MAINTENANCE_JOBS.webhookEventPurge],
       ['daily-import-row-purge', MAINTENANCE_JOBS.importRowPurge],
+      ['daily-support-email-retry', MAINTENANCE_JOBS.supportEmailRetry],
     ]);
     for (const s of MAINTENANCE_SCHEDULES) expect(s.pattern).toMatch(/^\d+ \d+ \* \* \*$/); // daily
     for (const c of upsertJobScheduler.mock.calls) expect(c[1]).toMatchObject({ tz: 'UTC' });
@@ -29,5 +30,14 @@ describe('maintenance jobs', () => {
     const logger = { info: vi.fn() };
     await expect(processMaintenanceJob({ id: '4', name: MAINTENANCE_JOBS.importRowPurge }, { sweepPasscodes: vi.fn(), purgeIdempotencyKeys: vi.fn(), purgeImportRows, logger })).resolves.toEqual({ deleted: 12 });
     await expect(processMaintenanceJob({ id: '5', name: MAINTENANCE_JOBS.importRowPurge }, { sweepPasscodes: vi.fn(), purgeIdempotencyKeys: vi.fn(), logger })).resolves.toEqual({ deleted: 0 });
+  });
+
+  it('Sprint 7: the support-email retry reports the emails sent (0 without SUPPORT_EMAIL)', async () => {
+    const retrySupportEmails = vi.fn().mockResolvedValue(2);
+    const logger = { info: vi.fn() };
+    const base = { sweepPasscodes: vi.fn(), purgeIdempotencyKeys: vi.fn(), logger };
+    await expect(processMaintenanceJob({ id: '6', name: MAINTENANCE_JOBS.supportEmailRetry }, { ...base, retrySupportEmails })).resolves.toEqual({ deleted: 2 });
+    await expect(processMaintenanceJob({ id: '7', name: MAINTENANCE_JOBS.supportEmailRetry }, base)).resolves.toEqual({ deleted: 0 });
+    expect(retrySupportEmails).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,12 +3,15 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { BillingDetails, DashboardSummary, MeResponse, SignupConfigResponse } from '@repairos/contracts';
-import { createPrismaClient, PrismaClient } from '@repairos/db';
+import { BillingDetails, DashboardSummary, MeResponse, SignupConfigResponse, SUPPORT_EMAIL_MAX_ATTEMPTS } from '@repairos/contracts';
+import { createPrismaClient, dueSupportEmails, PrismaClient, retrySupportEmails } from '@repairos/db';
+import type { EmailProvider } from '@repairos/email';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { resetTwoFactor, setFlag } from '../src/account/support-actions';
 import { createPilotCode, hashPilotCode, listPilotCodes, normalisePilotCode, revokePilotCode } from '../src/beta/pilot-codes';
+import { EMAIL_PROVIDER } from '../src/email/email.service';
+import { JobsService } from '../src/jobs/jobs.service';
 import { emailsTo, inviteTokenFor, lastEmailTo, ownerWithShop } from './fixtures';
 import { agentFor, APP_URL, createTestApp, signUp, TEST_PASSWORD, uniqueEmail } from './helpers';
 import { secretOf, totp } from './totp';
@@ -171,6 +174,109 @@ describe('CS1: contact support', () => {
     expect(me.billing?.mode).toBe('READ_ONLY');
     expect((await owner.agent.post('/api/customers').send({ firstName: 'Blocked', phones: [{ number: '+12025550199' }] })).status).toBe(402);
     await owner.agent.post('/api/support/requests').send(input).expect(201);
+  });
+});
+
+describe('CS1: unsent support emails are retried daily (bounded attempts)', () => {
+  const input = { topic: 'QUESTION', message: 'How do I print a label for a part?', context: { path: '/inventory', appVersion: 'web-1', browser: 'Firefox' } };
+  const bounds = { maxAttempts: SUPPORT_EMAIL_MAX_ATTEMPTS, minAgeMinutes: 15, maxAgeDays: 14 };
+  const age = (id: string, ms: number) => adminDb.supportRequest.update({ where: { id }, data: { createdAt: new Date(Date.now() - ms) } });
+  const HOUR = 3_600_000;
+
+  it('a failed first send still answers 201: the request is stored unsent with 1 attempt, the copy still goes out', async () => {
+    const owner = await ownerWithShop(app);
+    const provider = app.get<EmailProvider>(EMAIL_PROVIDER);
+    const spy = vi.spyOn(provider, 'send').mockRejectedValueOnce(new Error('provider down'));
+    try {
+      const res = await owner.agent.post('/api/support/requests').send(input).expect(201);
+      const row = await adminDb.supportRequest.findUniqueOrThrow({ where: { id: res.body.id } });
+      expect(row).toMatchObject({ emailedAt: null, emailAttempts: 1 });
+      expect((await lastEmailTo(owner.email))?.subject).toBe('We got your message');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('the daily job sends due requests (reply-to the user, same email), sets emailedAt, and skips young, old and sent ones', async () => {
+    const owner = await ownerWithShop(app);
+    const provider = app.get<EmailProvider>(EMAIL_PROVIDER);
+    const spy = vi.spyOn(provider, 'send').mockRejectedValue(new Error('provider down'));
+    const ids: string[] = [];
+    try {
+      for (let i = 0; i < 3; i++) ids.push((await owner.agent.post('/api/support/requests').send({ ...input, message: `${input.message} #${i}` }).expect(201)).body.id);
+    } finally {
+      spy.mockRestore();
+    }
+    const [due, young, old] = ids as [string, string, string];
+    await age(due, HOUR);
+    await age(old, 15 * 24 * HOUR);
+    const sentOk = (await owner.agent.post('/api/support/requests').send(input).expect(201)).body.id as string;
+    await age(sentOk, HOUR);
+
+    const listed = (await dueSupportEmails(appDb, { ...bounds, limit: 500 })).map((r) => r.id);
+    expect(listed).toContain(due);
+    for (const id of [young, old, sentOk]) expect(listed).not.toContain(id);
+
+    const through = vi.spyOn(provider, 'send');
+    let r: Awaited<ReturnType<JobsService['runSupportEmailRetry']>>;
+    let messages: Parameters<EmailProvider['send']>[0][];
+    try {
+      r = await app.get(JobsService).runSupportEmailRetry();
+      messages = through.mock.calls.map(([m]) => m);
+    } finally {
+      through.mockRestore();
+    }
+    expect(r.sent).toBeGreaterThanOrEqual(1);
+    expect(await adminDb.supportRequest.findUniqueOrThrow({ where: { id: due } })).toMatchObject({ emailAttempts: 2, emailedAt: expect.any(Date) });
+    expect(await adminDb.supportRequest.findUniqueOrThrow({ where: { id: young } })).toMatchObject({ emailAttempts: 1, emailedAt: null });
+    expect(await adminDb.supportRequest.findUniqueOrThrow({ where: { id: old } })).toMatchObject({ emailAttempts: 1, emailedAt: null });
+    const sentMessage = messages.find((m) => m.text.includes(`Request ${due}`));
+    expect(sentMessage).toMatchObject({ to: SUPPORT, replyTo: owner.email });
+    expect(sentMessage?.subject).toMatch(/^\[Support\] Question: How do I print a label for a part\? #0/);
+    expect((await emailsTo(SUPPORT)).filter((m) => m.text.includes(`Request ${due}`))).toHaveLength(1);
+    // Sent once: a second run does not send it again.
+    await app.get(JobsService).runSupportEmailRetry();
+    expect((await emailsTo(SUPPORT)).filter((m) => m.text.includes(`Request ${due}`))).toHaveLength(1);
+  });
+
+  it('stops after SUPPORT_EMAIL_MAX_ATTEMPTS (the first send counts); every failed try is one attempt', async () => {
+    const owner = await ownerWithShop(app);
+    const provider = app.get<EmailProvider>(EMAIL_PROVIDER);
+    const spy = vi.spyOn(provider, 'send').mockRejectedValueOnce(new Error('provider down'));
+    const id = (await owner.agent.post('/api/support/requests').send(input).expect(201)).body.id as string;
+    spy.mockRestore();
+    await age(id, HOUR);
+    const send = vi.fn().mockRejectedValue(new Error('still down'));
+    const warn = vi.fn();
+    for (let i = 0; i < SUPPORT_EMAIL_MAX_ATTEMPTS + 2; i++) await retrySupportEmails(appDb, { ...bounds, limit: 500, send, logger: { warn } });
+    expect(send.mock.calls.filter(([r]) => r.id === id)).toHaveLength(SUPPORT_EMAIL_MAX_ATTEMPTS - 1);
+    expect(await adminDb.supportRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ emailAttempts: SUPPORT_EMAIL_MAX_ATTEMPTS, emailedAt: null });
+    expect((await dueSupportEmails(appDb, { ...bounds, limit: 500 })).map((r) => r.id)).not.toContain(id);
+    // Logs carry the id and the attempt, never the message or an address.
+    const calls = warn.mock.calls.filter(([o]) => o.supportRequestId === id);
+    expect(calls.every(([, msg]) => msg === 'ALERT support-email-failed')).toBe(true);
+    const logged = JSON.stringify(calls);
+    expect(logged).toContain('"attempt":2');
+    expect(logged).not.toContain(input.message);
+    expect(logged).not.toContain(owner.email);
+  });
+
+  it('the cross-shop list refuses a tenant transaction; claims run in the request\'s own shop (RLS)', async () => {
+    await expect(
+      appDb.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.shop_id', 'shop_x', true)`;
+        return tx.$queryRaw`SELECT * FROM app_support_emails_due(5, 15, 14, 10)`;
+      }),
+    ).rejects.toThrow(/daily job/);
+    const a = await ownerWithShop(app);
+    const provider = app.get<EmailProvider>(EMAIL_PROVIDER);
+    const spy = vi.spyOn(provider, 'send').mockRejectedValueOnce(new Error('provider down'));
+    const id = (await a.agent.post('/api/support/requests').send(input).expect(201)).body.id as string;
+    spy.mockRestore();
+    await age(id, HOUR);
+    const seen: { id: string; shopId: string; user: unknown }[] = [];
+    await retrySupportEmails(appDb, { ...bounds, limit: 500, send: async (r) => void seen.push(r) });
+    expect(seen.find((r) => r.id === id)).toMatchObject({ shopId: a.shopId, user: { email: a.email } });
   });
 });
 

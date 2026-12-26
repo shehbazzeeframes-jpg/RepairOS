@@ -881,7 +881,7 @@ export const IMPORT_PATHS = {
 } as const;
 
 /**
- * The `import.openTickets` feature flag key (story PB6.1). Until the flags module lands, the API gates the ticket
- * import with env `IMPORT_OPEN_TICKETS` (on by default outside production) and answers 404 when off.
+ * The `import.openTickets` feature flag key (story PB6.1). The API answers 404 on the ticket import routes while it is
+ * off for the caller's shop (env `IMPORT_OPEN_TICKETS=1` is a development/test override; FLAGS_FORCE_OFF wins).
  */
 export const IMPORT_OPEN_TICKETS_FLAG = 'import.openTickets';

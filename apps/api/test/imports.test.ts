@@ -4,7 +4,8 @@
  *    error), paged rows, dry-run CSV, background commit in 500-row chunks, resume, error CSV, never overwriting,
  *    fill-empty mode, consent provenance, passcode columns, Windows-1252 / BOM, formula escaping, size limits;
  *  - open tickets: status mapping (closed → skip), new numbers + externalRef search, no notifications, estimate line,
- *    deposit note + "Paid before RepairOS" method, already imported → skip, the env flag gate;
+ *    deposit note + "Paid before RepairOS" method, already imported → skip;
+ *  - the open-ticket gate: the per-shop `import.openTickets` flag, the dev/test env override, FLAGS_FORCE_OFF;
  *  - undo: allowed (deletes + counter reset), blocked (later ticket, used customer), expired, stale version;
  *  - one import per shop (409), idempotent commit, permissions, read-only, tenant isolation of the two new tables.
  */
@@ -20,6 +21,7 @@ import {
 } from '@repairos/contracts';
 import { PrismaClient, tenantDb } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setFlag } from '../src/account/support-actions';
 import { ImportRunner } from '../src/imports/import-runner';
 import type { ImportJob, InlineTransport } from '../src/jobs/transport';
 import { JOB_TRANSPORT } from '../src/jobs/transport.provider';
@@ -474,18 +476,6 @@ describe('open ticket import (IM4)', () => {
     expect(body.turnaround.count).toBe(0);
   });
 
-  it('flag off (IMPORT_OPEN_TICKETS=0): every ticket import route is a 404; customers still work', async () => {
-    const off = await createTestApp({ queueTransport: 'inline', importOpenTickets: false });
-    try {
-      const o = await ownerWithShop(off, { shopName: 'No ticket import' });
-      await o.agent.get('/api/imports/tickets/template.csv').expect(404);
-      await upload(o.agent, 'tickets', 'external_ref,problem\r\n1,Screen\r\n').expect(404);
-      await o.agent.get('/api/imports/customers/template.csv').expect(200);
-    } finally {
-      await off.close();
-    }
-  });
-
   it('dates: future check-in is an error, the other date order is an error, past due is a warning', async () => {
     const file = csv([
       ['external_ref', 'problem', 'customer_name', 'checked_in_at', 'due_at'],
@@ -499,6 +489,100 @@ describe('open ticket import (IM4)', () => {
     expect(rows.rows[1]!.messages[0]).toMatchObject({ level: 'error', code: 'DATE_ORDER' });
     expect(rows.rows[2]).toMatchObject({ outcome: 'CREATE_WITH_CUSTOMER' });
     expect(rows.rows[2]!.messages[0]).toMatchObject({ level: 'warning', code: 'DUE_PAST' });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ feature flag gate
+
+describe('open-ticket import gate: the import.openTickets flag per shop (env override off)', () => {
+  let off: NestExpressApplication;
+  let offTransport: InlineTransport;
+  let offRunner: ImportRunner;
+  const ticketCsv = (ref: string) => csv([['external_ref', 'problem', 'customer_name'], [ref, 'Screen', 'Gate Test']]);
+
+  beforeAll(async () => {
+    off = await createTestApp({ queueTransport: 'inline', importOpenTickets: false });
+    offTransport = off.get(JOB_TRANSPORT) as InlineTransport;
+    offRunner = off.get(ImportRunner);
+  });
+  afterAll(async () => {
+    await off?.close();
+  });
+
+  async function offDrain(): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const jobs = offTransport.take().filter((j) => j.topic === 'repairos-import');
+      if (!jobs.length) return;
+      for (const j of jobs) await offRunner.run(j.payload as ImportJob);
+    }
+  }
+
+  const flag = (shopId: string, mode: 'on' | 'off' | 'clear') =>
+    setFlag(appDb, { shop: shopId, flag: 'import.openTickets', [mode]: true, note: 'imports gate test' });
+
+  it('flag off and env off: every ticket route is a 404, including the preview and batch routes of a TICKETS batch', async () => {
+    const o = await ownerWithShop(off, { shopName: 'Gate off' });
+    // Make a TICKETS batch and a pending TICKETS preview while the flag is on, then turn it off.
+    await flag(o.shopId, 'on');
+    const p1 = await preview(o.agent, 'tickets', ticketCsv('G-1'));
+    const res = await o.agent.post(`/api/imports/previews/${p1.previewId}/commit`).expect(202);
+    await offDrain();
+    const batchId = res.body.batchId as string;
+    expect(((await o.agent.get(`/api/imports/${batchId}`).expect(200)).body as ImportBatchDetail).status).toBe('COMPLETED');
+    const p2 = await preview(o.agent, 'tickets', ticketCsv('G-2'));
+
+    await flag(o.shopId, 'clear');
+    await o.agent.get('/api/imports/tickets/template.csv').expect(404);
+    await upload(o.agent, 'tickets', ticketCsv('G-3')).expect(404);
+    await o.agent.post(`/api/imports/previews/${p2.previewId}/check`).send({}).expect(404);
+    await o.agent.get(`/api/imports/previews/${p2.previewId}/rows`).expect(404);
+    await o.agent.get(`/api/imports/previews/${p2.previewId}/result.csv`).expect(404);
+    await o.agent.post(`/api/imports/previews/${p2.previewId}/commit`).expect(404);
+    // Committing the already-committed preview again would answer with its batch: also a 404 now.
+    await o.agent.post(`/api/imports/previews/${p1.previewId}/commit`).expect(404);
+    await o.agent.get(`/api/imports/${batchId}`).expect(404);
+    await o.agent.get(`/api/imports/${batchId}/errors.csv`).expect(404);
+    await o.agent.post(`/api/imports/${batchId}/resume`).expect(404);
+    await o.agent.post(`/api/imports/${batchId}/undo`).send({}).expect(404);
+    // An explicit `--off` row behaves the same; customer imports are unaffected.
+    await flag(o.shopId, 'off');
+    await o.agent.get('/api/imports/tickets/template.csv').expect(404);
+    await o.agent.get(`/api/imports/${batchId}`).expect(404);
+    await o.agent.get('/api/imports/customers/template.csv').expect(200);
+    await o.agent.get('/api/imports/nonsense/template.csv').expect(404);
+  });
+
+  it('flags:set on for one shop turns ticket imports on there and not in another shop', async () => {
+    const a = await ownerWithShop(off, { shopName: 'Gate pilot' });
+    const b = await ownerWithShop(off, { shopName: 'Gate other' });
+    await a.agent.get('/api/imports/tickets/template.csv').expect(404);
+    await flag(a.shopId, 'on');
+    await a.agent.get('/api/imports/tickets/template.csv').expect(200);
+    const p = await preview(a.agent, 'tickets', ticketCsv('P-1'));
+    expect(p.canCommit).toBe(true);
+    await b.agent.get('/api/imports/tickets/template.csv').expect(404);
+    await upload(b.agent, 'tickets', ticketCsv('P-2')).expect(404);
+    expect(((await a.agent.get('/api/me').expect(200)).body as MeResponse).flags?.['import.openTickets']).toBe(true);
+    expect(((await b.agent.get('/api/me').expect(200)).body as MeResponse).flags?.['import.openTickets']).toBe(false);
+  });
+
+  it('FLAGS_FORCE_OFF wins over the shop flag and the env override', async () => {
+    const forced = await createTestApp({ queueTransport: 'inline', importOpenTickets: true, flags: { forceOff: ['import.openTickets'], forceOn: ['import.openTickets'] } });
+    try {
+      const o = await ownerWithShop(forced, { shopName: 'Gate forced off' });
+      await flag(o.shopId, 'on');
+      await o.agent.get('/api/imports/tickets/template.csv').expect(404);
+      await upload(o.agent, 'tickets', ticketCsv('F-1')).expect(404);
+      await o.agent.get('/api/imports/customers/template.csv').expect(200);
+      expect(((await o.agent.get('/api/me').expect(200)).body as MeResponse).flags?.['import.openTickets']).toBe(false);
+    } finally {
+      await forced.close();
+    }
+  });
+
+  it('env override on (development/test default) without a flag row: ticket imports work', async () => {
+    const o = await ownerWithShop(app, { shopName: 'Gate env' });
+    await o.agent.get('/api/imports/tickets/template.csv').expect(200);
   });
 });
 

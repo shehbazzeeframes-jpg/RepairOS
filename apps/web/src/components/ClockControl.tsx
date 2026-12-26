@@ -10,7 +10,7 @@ import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Table } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { HStack } from '@astryxdesign/core/HStack';
 import { VStack } from '@astryxdesign/core/VStack';
 import {

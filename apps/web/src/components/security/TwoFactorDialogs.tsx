@@ -17,22 +17,31 @@ import { Layout, LayoutContent, LayoutFooter, LayoutHeader } from '@astryxdesign
 import { Step, Stepper } from '@astryxdesign/core/Stepper';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { DocumentDuplicateIcon } from '@heroicons/react/24/outline';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { ACCOUNT_SECURITY_COPY, TwoFactorBackupCodesInput } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { FormTextInput } from '@/components/form';
 import {
   disableTwoFactor,
   enableTwoFactor,
   formatClock,
+  failureCode,
   groupKey,
+  isCodeFieldError,
   lockedUntil,
   regenerateBackupCodes,
   securityErrorCopy,
+  tooManyCopy,
   totpSecret,
   verifyTotp,
 } from '@/lib/account-security';
+import { isApiRequestError } from '@/lib/api';
 import { meQueryKey } from '@/lib/me';
 import { BackupCodesBlock, OneTimeCodeField, TotpQrCode } from './SecurityParts';
 
@@ -79,6 +88,7 @@ export function EnrolTwoFactorDialog({ email, onClose }: { email: string; onClos
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState<Date | null>(null);
+  const [alreadyOn, setAlreadyOn] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
 
@@ -96,7 +106,15 @@ export function EnrolTwoFactorDialog({ email, onClose }: { email: string; onClos
       setError(null);
       setStep(1);
     },
-    onError: (e) => setError(securityErrorCopy(e, 'password')),
+    onError: (e) => {
+      // Review B1: 409 while 2FA is already on (another tab or device turned it on). Show that, refresh the page.
+      if (failureCode(e) === 'CONFLICT') {
+        setPassword('');
+        void qc.invalidateQueries({ queryKey: meQueryKey });
+        return setAlreadyOn(true);
+      }
+      setError(securityErrorCopy(e, 'password'));
+    },
   });
   const verify = useMutation({
     mutationFn: (c: string) => verifyTotp(c),
@@ -163,7 +181,14 @@ export function EnrolTwoFactorDialog({ email, onClose }: { email: string; onClos
           ) : (
             <>
               <LayoutContent>
-                {step === 0 ? (
+                {step === 0 && alreadyOn ? (
+                  <Banner
+                    status="info"
+                    title="Two-step verification is already on"
+                    description="It was turned on from another tab or device. To set it up again, turn it off first. You can get new backup codes at any time."
+                  />
+                ) : null}
+                {step === 0 && !alreadyOn ? (
                   <form
                     id="enrol-password"
                     noValidate
@@ -248,8 +273,12 @@ export function EnrolTwoFactorDialog({ email, onClose }: { email: string; onClos
                 ) : null}
               </LayoutContent>
               <Footer>
-                {step === 0 ? <Button label="Cancel" variant="ghost" onClick={onClose} /> : <Button label="Back" variant="ghost" onClick={() => setStep(step - 1 === 0 ? 1 : step - 1)} isDisabled={step === 1} />}
-                {step === 0 ? <Button label={enable.isPending ? 'Checking…' : 'Continue'} variant="primary" type="submit" form="enrol-password" isLoading={enable.isPending} /> : null}
+                {step === 0 ? (
+                  <Button label={alreadyOn ? 'Done' : 'Cancel'} variant={alreadyOn ? 'primary' : 'ghost'} onClick={onClose} />
+                ) : (
+                  <Button label="Back" variant="ghost" onClick={() => setStep(step - 1 === 0 ? 1 : step - 1)} isDisabled={step === 1} />
+                )}
+                {step === 0 && !alreadyOn ? <Button label={enable.isPending ? 'Checking…' : 'Continue'} variant="primary" type="submit" form="enrol-password" isLoading={enable.isPending} /> : null}
                 {step === 1 ? <Button label="Next" variant="primary" onClick={() => setStep(2)} /> : null}
                 {step === 2 ? (
                   <Button
@@ -269,18 +298,44 @@ export function EnrolTwoFactorDialog({ email, onClose }: { email: string; onClos
   );
 }
 
+/** Review B1: the password and a current authenticator code (the shared contract; backup codes are refused). */
+const NewCodesForm = TwoFactorBackupCodesInput.extend({ password: z.string().min(1, 'Enter your password.').max(128) });
+type NewCodesValues = z.input<typeof NewCodesForm>;
+
 export function NewBackupCodesDialog({ email, onClose }: { email: string; onClose: () => void }) {
   const qc = useQueryClient();
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const [locked, setLocked] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const { control, handleSubmit, setError, setValue, setFocus, clearErrors } = useForm<NewCodesValues, unknown, TwoFactorBackupCodesInput>({
+    resolver: zodResolver(NewCodesForm),
+    defaultValues: { password: '', code: '' },
+  });
   const run = useMutation({
-    mutationFn: () => regenerateBackupCodes(password),
+    mutationFn: (v: TwoFactorBackupCodesInput) => regenerateBackupCodes(v),
     onSuccess: (r) => {
       setCodes(r.backupCodes);
       void qc.invalidateQueries({ queryKey: meQueryKey });
     },
-    onError: (e) => setError(securityErrorCopy(e, 'password')),
+    onError: (e) => {
+      // 5 wrong codes (here, on disable or at sign-in) lock two-step codes for 15 minutes: 429 with Retry-After.
+      if (isApiRequestError(e) && e.status === 429) return setLocked(tooManyCopy(e, 'codes'));
+      if (isCodeFieldError(e)) {
+        setValue('code', '');
+        setError('code', { message: "That code isn't right. Enter the current code from your app." });
+        return setFocus('code');
+      }
+      const text = securityErrorCopy(e, 'password');
+      if (text === ACCOUNT_SECURITY_COPY.INVALID_PASSWORD) {
+        setError('password', { message: text });
+        return setFocus('password');
+      }
+      setFormError(text);
+    },
+  });
+  const submit = handleSubmit((v) => {
+    setFormError(null);
+    run.mutate(v);
   });
   const close = (open: boolean) => !open && !codes && onClose();
   return (
@@ -295,36 +350,48 @@ export function NewBackupCodesDialog({ email, onClose }: { email: string; onClos
           ) : (
             <>
               <LayoutContent>
-                <form
-                  id="new-codes"
-                  noValidate
-                  aria-label="Get new backup codes"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!password) return setError('Enter your password.');
-                    run.mutate();
-                  }}
-                >
+                <form id="new-codes" noValidate aria-label="Get new backup codes" onSubmit={(e) => void submit(e)}>
                   <VStack gap={3}>
                     <Text>Your old backup codes stop working as soon as you get new ones.</Text>
-                    <TextInput
+                    {locked ? <Banner status="warning" title={locked} /> : null}
+                    {formError ? <Banner status="error" title={formError} /> : null}
+                    <FormTextInput
+                      control={control}
+                      name="password"
                       type="password"
                       label="Your password"
                       autoComplete="current-password"
                       hasAutoFocus
-                      value={password}
-                      onChange={(v) => {
-                        setPassword(v);
-                        setError(null);
-                      }}
-                      status={error ? { type: 'error', message: error } : undefined}
+                      onEnter={() => void submit()}
+                    />
+                    <Controller
+                      control={control}
+                      name="code"
+                      render={({ field, fieldState }) => (
+                        <OneTimeCodeField
+                          mode="totp"
+                          label="6-digit code from your authenticator app"
+                          description="A backup code can't be used here."
+                          inputRef={field.ref}
+                          value={field.value}
+                          onChange={(v) => {
+                            field.onChange(v);
+                            clearErrors('code');
+                          }}
+                          error={fieldState.error?.message ?? null}
+                          isDisabled={!!locked}
+                          onEnter={() => {
+                            if (!locked) void submit();
+                          }}
+                        />
+                      )}
                     />
                   </VStack>
                 </form>
               </LayoutContent>
               <Footer>
                 <Button label="Cancel" variant="ghost" onClick={onClose} />
-                <Button label="Get new codes" variant="primary" type="submit" form="new-codes" isLoading={run.isPending} />
+                <Button label="Get new codes" variant="primary" type="submit" form="new-codes" isLoading={run.isPending} isDisabled={!!locked} />
               </Footer>
             </>
           )

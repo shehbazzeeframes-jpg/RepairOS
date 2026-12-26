@@ -35,7 +35,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import { DevicePhoneMobileIcon, PencilIcon } from '@heroicons/react/24/outline';
 import { Switch } from '@astryxdesign/core/Switch';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { MESSAGING_PATHS, TicketNotificationsInput } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { QuotePanel, useMoney } from '@/components/quote/QuotePanel';

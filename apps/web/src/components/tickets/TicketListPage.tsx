@@ -24,7 +24,7 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import { InboxStackIcon, PlusIcon } from '@heroicons/react/24/outline';

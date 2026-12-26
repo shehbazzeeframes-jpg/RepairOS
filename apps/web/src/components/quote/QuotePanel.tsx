@@ -17,7 +17,7 @@ import { Icon } from '@astryxdesign/core/Icon';
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import type { DropdownMenuOption } from '@astryxdesign/core/DropdownMenu';
 import { LockClosedIcon, PaperAirplaneIcon, PlusIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';

@@ -48,7 +48,7 @@ export interface CancelDepositState {
   /** Ready to send (session open and the split covers the deposit). */
   isReady: boolean;
   idempotencyKey: string;
-  markFailed: () => void;
+  markFailed: (err?: unknown) => void;
 }
 
 export function useCancelDeposit(payment: TicketPaymentSummary | undefined): CancelDepositState {

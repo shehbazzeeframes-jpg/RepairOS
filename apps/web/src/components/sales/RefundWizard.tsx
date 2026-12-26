@@ -128,7 +128,7 @@ export function RefundWizard({ invoiceId, onClose }: { invoiceId: string; onClos
       setStep('done');
     },
     onError: (e) => {
-      attempt.markFailed();
+      attempt.markFailed(e);
       if (hasErrorCode(e, 'STALE_RECORD', 'REFUND_EXCEEDS')) void q.refetch();
     },
   });

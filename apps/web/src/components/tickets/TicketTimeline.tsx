@@ -18,7 +18,7 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { BanknotesIcon, EyeIcon, LockClosedIcon, WrenchScrewdriverIcon } from '@heroicons/react/20/solid';
 import {

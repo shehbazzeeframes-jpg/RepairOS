@@ -20,7 +20,7 @@ import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { MoreMenu } from '@astryxdesign/core/MoreMenu';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { CheckCircleIcon } from '@heroicons/react/24/outline';
 import { REFUND_REASON_LABELS, type RefundReason, type TicketDetail, type TicketPaymentSummary } from '@repairos/contracts';
@@ -30,7 +30,7 @@ import { useState } from 'react';
 import { DialogFooter } from '@/components/inventory/fields';
 import { useMoney } from '@/components/quote/QuotePanel';
 import { useCan } from '@/components/RequirePermission';
-import { errorDetails, errorMessage, hasErrorCode } from '@/lib/errors';
+import { errorDetails, errorMessage, hasErrorCode, moneyWriteError } from '@/lib/errors';
 import { useMoneyAttempt } from '@/lib/money-attempt';
 import { useRegister } from '@/lib/register';
 import { refundDeposit, takeDeposit } from '@/lib/sales-api';
@@ -191,7 +191,7 @@ export function TakeDepositDialog({ ticket, onClose }: { ticket: T; onClose: () 
       setDone({ amount: r.payment.amountMinor, change: r.changeMinor, paymentId: r.payment.id, method: r.payment.methodLabel.toLowerCase() });
       toast({ body: `Deposit taken · ${money(r.payment.amountMinor)}` });
     },
-    onError: () => attempt.markFailed(),
+    onError: (e) => attempt.markFailed(e),
   });
   const close = (o: boolean) => !o && !save.isPending && onClose();
   const exceeds = save.isError && hasErrorCode(save.error, 'DEPOSIT_EXCEEDS_QUOTE') ? errorDetails(save.error, DepositExceeds) : null;
@@ -239,14 +239,15 @@ export function TakeDepositDialog({ ticket, onClose }: { ticket: T; onClose: () 
             <CheckboxInput label="Email deposit receipt" value={email} onChange={setEmail} />
             {save.isError ? (
               <Banner
-                status="error"
-                title={
-                  exceeds
-                    ? p.quoteTotalMinor !== null
-                      ? `The quote is ${money(p.quoteTotalMinor)} and ${money(p.depositNetMinor)} is already paid`
-                      : `Up to ${money(exceeds.maxMinor)} without a quote`
-                    : errorMessage(save.error)
-                }
+                {...(exceeds
+                  ? {
+                      status: 'error' as const,
+                      title:
+                        p.quoteTotalMinor !== null
+                          ? `The quote is ${money(p.quoteTotalMinor)} and ${money(p.depositNetMinor)} is already paid`
+                          : `Up to ${money(exceeds.maxMinor)} without a quote`,
+                    }
+                  : moneyWriteError(save.error, money))}
               />
             ) : null}
             <DialogFooter>
@@ -281,7 +282,7 @@ export function RefundDepositDialog({ ticket, onClose }: { ticket: T; onClose: (
       toast({ body: `Deposit ${money(p.depositNetMinor)} refunded` });
       onClose();
     },
-    onError: () => attempt.markFailed(),
+    onError: (e) => attempt.markFailed(e),
   });
   const close = (o: boolean) => !o && !save.isPending && onClose();
   return (

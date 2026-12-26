@@ -1,7 +1,7 @@
 'use client';
 
 import { Banner } from '@astryxdesign/core/Banner';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useOnline } from '@/lib/online';

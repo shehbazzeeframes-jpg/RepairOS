@@ -50,9 +50,9 @@ import { useMoney } from '@/components/quote/QuotePanel';
 import { useCan } from '@/components/RequirePermission';
 import { CollectDialog } from '@/components/tickets/CollectDialog';
 import type { CartState } from '@/lib/cart';
-import { errorDetails, errorMessage, hasErrorCode } from '@/lib/errors';
+import { errorDetails, errorMessage, hasErrorCode, moneyWriteError } from '@/lib/errors';
 import { useClaimKey } from '@/lib/hotkey-claims';
-import { isNetworkError, useMoneyAttempt, withNetworkRetry } from '@/lib/money-attempt';
+import { isNetworkError, keepsKey, useMoneyAttempt, withNetworkRetry } from '@/lib/money-attempt';
 import { checkoutSale } from '@/lib/sales-api';
 import { maskEmail } from '@/lib/sales-display';
 import { useInvalidateMoney } from '@/lib/sales-queries';
@@ -169,8 +169,9 @@ export function PaymentDialog({
       onDone(r);
     },
     onError: (e) => {
-      if (isNetworkError(e)) return; // same key (and the same signature) on Try again
-      attempt.markFailed();
+      // No response, or 503 SERVICE_UNAVAILABLE (may have finished): same key (and the same signature) on Try again.
+      if (keepsKey(e)) return;
+      attempt.markFailed(e);
       // A refused request never claimed the staged signature, but SIGNATURE_REQUIRED / an expired or foreign upload
       // need a new one: capture again on the next Complete.
       if (hasErrorCode(e, 'SIGNATURE_REQUIRED', 'UPLOAD_EXPIRED', 'NOT_FOUND')) setPickup(null);
@@ -251,7 +252,7 @@ export function PaymentDialog({
           ) : hasErrorCode(complete.error, 'IDEMPOTENCY_KEY_REUSED') ? (
             <Banner status="error" title={errorMessage(complete.error)} endContent={<WriteButton label="Start the payment again" size="sm" variant="secondary" onClick={() => (attempt.renew(), setTenders([]), complete.reset())} />} />
           ) : (
-            <Banner status="error" title={errorMessage(complete.error)} />
+            <Banner {...moneyWriteError(complete.error, money)} />
           )
         ) : null}
         {importedTotal > 0 && returnDue === 0 && due > 0 ? (

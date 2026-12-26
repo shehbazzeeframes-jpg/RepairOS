@@ -2,6 +2,7 @@
 
 /* Settings → Imports history and import detail (spec sprint7 §8.9, §8.10). */
 
+import { Banner } from '@astryxdesign/core/Banner';
 import { BreadcrumbItem, Breadcrumbs } from '@astryxdesign/core/Breadcrumbs';
 import { Button } from '@astryxdesign/core/Button';
 import { Collapsible } from '@astryxdesign/core/Collapsible';
@@ -15,7 +16,7 @@ import { Skeleton } from '@astryxdesign/core/Skeleton';
 import { Table, pixel, proportional, type TableColumn } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { Timestamp } from '@astryxdesign/core/Timestamp';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
@@ -38,6 +39,7 @@ import {
   ImportBatchStatusBadge,
   ImportProgressCard,
   ResumeButton,
+  StuckImportBanner,
   UndoImportDialog,
   shopDate,
   useUndoneToast,
@@ -82,7 +84,7 @@ function ImportActions({ batch, now, onUndo }: { batch: ImportBatchSummary; now:
       alignment="end"
       items={[
         { label: 'View', href: `/settings/imports/${encodeURIComponent(batch.id)}` },
-        ...(batch.errorCount > 0 ? [{ label: 'Download errors', onClick: () => download(batch) }] : []),
+        ...(batch.errorCount > 0 && !batch.errorsPurged ? [{ label: 'Download errors', onClick: () => download(batch) }] : []),
         ...(!batch.undoneAt && batch.status !== 'UNDONE' && batch.status !== 'FAILED' && !isActiveStatus(batch.status)
           ? [
               {
@@ -272,6 +274,8 @@ export function ImportDetail({ batchId }: { batchId: string }) {
           <Heading level={1}>{`${b.kind === 'customers' ? 'Customer' : 'Open repair'} import, ${day}`}</Heading>
           <ImportBatchStatusBadge batch={b} />
         </HStack>
+        {b.stuck ? <StuckImportBanner batch={b} /> : null}
+        {b.lastError ? <Banner status={b.status === 'FAILED' ? 'error' : 'info'} title="Last problem" description={b.lastError} /> : null}
         {isActiveStatus(b.status) ? <ImportProgressCard batch={b} /> : null}
         <MetadataList label={{ position: 'start', width: 200 }}>
           <MetadataListItem label="File">
@@ -302,7 +306,12 @@ export function ImportDetail({ batchId }: { batchId: string }) {
         <BatchCounts batch={b} />
         <HStack gap={2} wrap="wrap" vAlign="center">
           {b.status === 'FAILED' && b.canResume ? <ResumeButton batch={b} /> : null}
-          {b.errorCount > 0 ? <DownloadErrorsButton batch={b} /> : null}
+          {b.errorCount > 0 && !b.errorsPurged ? <DownloadErrorsButton batch={b} /> : null}
+          {b.errorsNote ? (
+            <Text type="supporting" color="secondary">
+              {b.errorsNote}
+            </Text>
+          ) : null}
           {canUndo ? (
             <WriteButton label="Undo import" variant="secondary" onClick={() => setUndoOpen(true)} />
           ) : null}

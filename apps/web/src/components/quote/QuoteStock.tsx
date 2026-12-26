@@ -12,7 +12,7 @@ import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Text } from '@astryxdesign/core/Text';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { InsufficientStockDetail, type QuoteMargin, type StockWarning, type TicketItem } from '@repairos/contracts';
 import { useRouter } from 'next/navigation';

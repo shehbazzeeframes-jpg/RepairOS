@@ -179,3 +179,11 @@ export async function apiFetch<T>(
 export function isApiRequestError(err: unknown): err is ApiRequestError {
   return err instanceof ApiRequestError;
 }
+
+/**
+ * PERF-02: 503 SERVICE_UNAVAILABLE (the server is overloaded). The request may or may not have finished, so it is
+ * never retried automatically for writes; the UI shows the server's message as a non-destructive notice.
+ */
+export function isServiceUnavailable(err: unknown): boolean {
+  return isApiRequestError(err) && err.status === 503 && err.body.code === 'SERVICE_UNAVAILABLE';
+}

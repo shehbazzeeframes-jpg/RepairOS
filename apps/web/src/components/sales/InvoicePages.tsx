@@ -24,7 +24,7 @@ import { Table, pixel, proportional } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { VStack } from '@astryxdesign/core/VStack';
 import { useHotkeys } from '@astryxdesign/core/hooks';
 import { CheckCircleIcon, DocumentTextIcon, PrinterIcon } from '@heroicons/react/24/outline';
@@ -44,7 +44,7 @@ import { TotalsBlock } from '@/components/quote/QuoteParts';
 import { useMoney } from '@/components/quote/QuotePanel';
 import { useCan } from '@/components/RequirePermission';
 import { WriteButton } from '@/components/billing/BillingBanner';
-import { errorMessage, hasErrorCode } from '@/lib/errors';
+import { errorMessage, hasErrorCode, moneyWriteError } from '@/lib/errors';
 import { useMoneyAttempt } from '@/lib/money-attempt';
 import { lookupDocument, takeInvoicePayment, voidInvoice } from '@/lib/sales-api';
 import { negMoney, voidMinutesLeft } from '@/lib/sales-display';
@@ -503,7 +503,7 @@ function VoidDialog({ invoice, onClose, onVoided }: { invoice: InvoiceDetail; on
       onVoided(effects.slice(0, invoice.payments.length));
       onClose();
     },
-    onError: () => attempt.markFailed(),
+    onError: (e) => attempt.markFailed(e),
   });
   const close = (o: boolean) => !o && !save.isPending && onClose();
   return (
@@ -558,7 +558,7 @@ function TakeInvoicePaymentDialog({ invoice, onClose }: { invoice: InvoiceDetail
       void invalidate();
       setDone({ change: r.changeMinor, balance: r.invoice.balanceDueMinor, paymentId: r.payments[0]?.id ?? null });
     },
-    onError: () => attempt.markFailed(),
+    onError: (e) => attempt.markFailed(e),
   });
   const close = (o: boolean) => !o && !save.isPending && onClose();
   return (
@@ -599,8 +599,9 @@ function TakeInvoicePaymentDialog({ invoice, onClose }: { invoice: InvoiceDetail
             <CheckboxInput label="Email payment receipt" value={email} onChange={setEmail} />
             {save.isError ? (
               <Banner
-                status={hasErrorCode(save.error, 'PAYMENT_EXCEEDS_BALANCE') ? 'warning' : 'error'}
-                title={hasErrorCode(save.error, 'PAYMENT_EXCEEDS_BALANCE') ? 'Someone just took a payment. Check the balance due.' : errorMessage(save.error)}
+                {...(hasErrorCode(save.error, 'PAYMENT_EXCEEDS_BALANCE')
+                  ? { status: 'warning' as const, title: 'Someone just took a payment. Check the balance due.' }
+                  : moneyWriteError(save.error, money))}
               />
             ) : null}
             <DialogFooter>

@@ -48,6 +48,12 @@ export interface Sprint7World {
   usageAnalytics: boolean;
   /** false: GET /api/me answers 401 until sign-in (+ 2FA) completes. */
   signedIn: boolean;
+  /** Review B1: wrong session-side 2FA codes (generate-backup-codes, disable); 5 → locked (429 + Retry-After). */
+  twoFactorFailures: number;
+  /** Review B1: two-step codes are locked until this time (ms), shared with the sign-in step. */
+  twoFactorLockedUntil: number | null;
+  /** Review S7: the password re-check before revoking sessions answers 429 with this Retry-After (seconds). */
+  recheckRateLimitedFor: number | null;
 }
 
 /** The default statuses (Sprint 2): st_parts is 'Waiting for parts', st_in_repair 'In repair'. */
@@ -314,6 +320,9 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
     pollsToFinish: 1,
     usageAnalytics: true,
     signedIn: true,
+    twoFactorFailures: 0,
+    twoFactorLockedUntil: null,
+    recheckRateLimitedFor: null,
     ...opts.world,
   };
   const isOwnerBilling = base.permissions.includes('billing.manage');
@@ -361,11 +370,36 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
   const freshness = (r: Route) => {
     if (world.sessionFresh) return null;
     const body = (r.request().postDataJSON() ?? {}) as { password?: string };
+    // Review S7: over the per-user / per-IP re-check budget → 429 with Retry-After, before the password is looked at.
+    if (body.password !== undefined && world.recheckRateLimitedFor !== null) {
+      return r.fulfill({ status: 429, json: apiError(429, 'RATE_LIMITED', 'Too many wrong passwords. Try again later.'), headers: { 'retry-after': String(world.recheckRateLimitedFor) } });
+    }
     if (body.password === undefined) return json(r, apiError(403, 'SESSION_NOT_FRESH', 'Enter your password to continue'), 403);
     if (body.password !== 'correct horse') return json(r, apiError(400, 'PASSWORD_INCORRECT', 'Password incorrect'), 400);
     return null;
   };
   const batchById = (id: string) => world.batches.find((b) => b.id === id);
+  /**
+   * Review B1 (apps/api auth-front `verifySessionCode`): a code typed while signed in. Locked → 429 + Retry-After; a
+   * wrong code → 400 VALIDATION_FAILED on `code` (+1 failure, 5 → locked for 15 minutes); a right one clears the count.
+   */
+  const sessionCode = (r: Route, code: string, ok: boolean) => {
+    const now = Date.now();
+    if (world.twoFactorLockedUntil && world.twoFactorLockedUntil > now) {
+      return r.fulfill({
+        status: 429,
+        json: apiError(429, 'RATE_LIMITED', 'Too many wrong codes. Try again in 15 minutes.'),
+        headers: { 'retry-after': String(Math.ceil((world.twoFactorLockedUntil - now) / 1000)) },
+      });
+    }
+    if (ok) {
+      world.twoFactorFailures = 0;
+      return null;
+    }
+    world.twoFactorFailures += 1;
+    if (world.twoFactorFailures >= 5) world.twoFactorLockedUntil = now + 15 * 60_000;
+    return json(r, { ...apiError(400, 'VALIDATION_FAILED', "That code isn't right. Try the current code from your app."), issues: [{ path: ['code'], message: "That code isn't right" }] }, 400);
+  };
   const handlers: Record<string, (route: Route) => Promise<void> | void> = {
     'GET /api/me': (r) => (world.signedIn ? json(r, meNow()) : json(r, apiError(401, 'UNAUTHENTICATED', 'Sign in to continue'), 401)),
     'GET /api/shop': (r) => json(r, { ...SHOP_SETTINGS, shop: { ...SHOP_SETTINGS.shop, usageAnalytics: world.usageAnalytics } }),
@@ -376,6 +410,8 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
     },
     // ---------- account security ----------
     'POST /api/auth/two-factor/enable': (r) => {
+      // Review B1: refused while 2FA is on (turn it off first).
+      if (world.twoFactorEnabled) return json(r, apiError(409, 'CONFLICT', 'Two-step verification is already on. Turn it off first to set it up again.'), 409);
       const body = r.request().postDataJSON() as { password?: string };
       if (body.password !== 'correct horse') return json(r, { code: 'INVALID_PASSWORD', message: 'Invalid password' }, 400);
       return json(r, { totpURI: TOTP_URI, backupCodes: BACKUP_CODES });
@@ -403,6 +439,15 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
       return json(r, { status: true });
     },
     'POST /api/auth/two-factor/generate-backup-codes': (r) => {
+      // Review B1: `TwoFactorBackupCodesInput` { password, code }: a current authenticator code; backup codes refused.
+      const body = (r.request().postDataJSON() ?? {}) as { password?: string; code?: string };
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      if (!/^\d{6}$/.test(code)) {
+        return json(r, { ...apiError(400, 'VALIDATION_FAILED', 'Enter the 6-digit code from your authenticator app'), issues: [{ path: ['code'], message: 'Enter the 6-digit code' }] }, 400);
+      }
+      const refused = sessionCode(r, code, code === GOOD_CODE);
+      if (refused) return refused;
+      if (body.password !== 'correct horse') return json(r, { code: 'INVALID_PASSWORD', message: 'Invalid password' }, 400);
       world.backupCodesLeft = 10;
       return json(r, { status: true, backupCodes: BACKUP_CODES });
     },
@@ -526,13 +571,37 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
       return json(r, ImportBatchDetail.parse(b));
     },
     'GET /api/imports/:id/errors.csv': (r) =>
-      r.fulfill({ status: 200, body: 'row,outcome,field,problem\r\n3,ERROR,phone,Phone invalid\r\n', headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="repairos-customers-import-errors-2026-12-26.csv"' } }),
+      batchById(new URL(r.request().url()).pathname.split('/')[3]!)?.errorsPurged
+        ? json(r, { ...apiError(410, 'NOT_FOUND', 'Error details are no longer available.'), code: 'IMPORT_ERRORS_PURGED', details: { purgedAt: new Date().toISOString() } }, 410)
+        : r.fulfill({ status: 200, body: 'row,outcome,field,problem\r\n3,ERROR,phone,Phone invalid\r\n', headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="repairos-customers-import-errors-2026-12-26.csv"' } }),
     'POST /api/imports/:id/resume': (r) => {
       const id = new URL(r.request().url()).pathname.split('/')[3]!;
       const b = batchById(id);
       if (!b) return json(r, apiError(404, 'NOT_FOUND', 'x'), 404);
       Object.assign(b, { status: 'QUEUED', canResume: false });
       polls.set(id, 0);
+      return json(r, ImportBatchDetail.parse(b), 202);
+    },
+    // Review S5: stuck batches (detail `stuck`, `canRetry`, `canCancel`).
+    'POST /api/imports/:id/retry': (r) => {
+      const id = new URL(r.request().url()).pathname.split('/')[3]!;
+      const b = batchById(id);
+      if (!b) return json(r, apiError(404, 'NOT_FOUND', 'x'), 404);
+      if (!b.stuck) return json(r, { ...apiError(409, 'CONFLICT', 'Not stuck'), code: 'IMPORT_NOT_STUCK', details: { batchId: id, stuckAfterMinutes: 10 } }, 409);
+      Object.assign(b, { stuck: false, canRetry: false, canCancel: false });
+      polls.set(id, 0);
+      return json(r, ImportBatchDetail.parse(b), 202);
+    },
+    'POST /api/imports/:id/cancel': (r) => {
+      const id = new URL(r.request().url()).pathname.split('/')[3]!;
+      const b = batchById(id);
+      if (!b) return json(r, apiError(404, 'NOT_FOUND', 'x'), 404);
+      if (!b.stuck) return json(r, { ...apiError(409, 'CONFLICT', 'Not stuck'), code: 'IMPORT_NOT_STUCK', details: { batchId: id, stuckAfterMinutes: 10 } }, 409);
+      // QUEUED / RUNNING → FAILED (what was applied stays; Resume continues). UNDOING before deleting → back to completed.
+      if (b.status === 'UNDOING') Object.assign(b, { status: b.errorCount ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED', lastError: 'Undo was cancelled before anything was deleted. You can try again.' });
+      else Object.assign(b, { status: 'FAILED', canResume: true, lastError: `Cancelled at row ${b.progressRows}. Resume to continue.` });
+      Object.assign(b, { stuck: false, canRetry: false, canCancel: false, version: b.version + 1 });
+      if (world.runningImport?.batchId === id) world.runningImport = undefined;
       return json(r, ImportBatchDetail.parse(b), 202);
     },
     'POST /api/imports/:id/undo': (r) => {

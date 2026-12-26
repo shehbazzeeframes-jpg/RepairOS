@@ -7,7 +7,7 @@
  * again" error shows.
  */
 import { useCallback, useRef, useState } from 'react';
-import { isApiRequestError } from './api';
+import { isApiRequestError, isServiceUnavailable } from './api';
 import { newIdempotencyKey } from './check-in';
 
 export const NETWORK_RETRY_DELAYS_MS = [1_000, 3_000, 6_000] as const;
@@ -34,12 +34,21 @@ export async function withNetworkRetry<T>(
   }
 }
 
+/**
+ * PERF-02: after no response or a 503 SERVICE_UNAVAILABLE the money write may have finished. It is never retried
+ * automatically (503); the user checks and presses again, with the same Idempotency-Key so the API replays it.
+ */
+export const keepsKey = (err: unknown) => isNetworkError(err) || isServiceUnavailable(err);
+
 export interface MoneyAttempt {
   key: string;
   /** After a success or "Start the payment again". */
   renew: () => void;
-  /** Call when a request failed (non-network): the next change to the request gets a new key. */
-  markFailed: () => void;
+  /**
+   * Call when a request failed: the next change to the request gets a new key. A network failure or a 503
+   * SERVICE_UNAVAILABLE keeps the key (the write may have gone through; the same key replays it), see `keepsKey`.
+   */
+  markFailed: (err?: unknown) => void;
   /** Call on any change of the request (cart, tender, field). */
   markChanged: () => void;
 }
@@ -51,7 +60,8 @@ export function useMoneyAttempt(): MoneyAttempt {
     failed.current = false;
     setKey(newIdempotencyKey());
   }, []);
-  const markFailed = useCallback(() => {
+  const markFailed = useCallback((err?: unknown) => {
+    if (keepsKey(err)) return;
     failed.current = true;
   }, []);
   const markChanged = useCallback(() => {

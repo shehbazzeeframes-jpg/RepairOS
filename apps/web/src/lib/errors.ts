@@ -5,10 +5,14 @@ import {
   ShopReadOnlyDetails,
   SHOP_READ_ONLY_MESSAGES,
 } from '@repairos/contracts';
-import type { z } from 'zod';
-import { isApiRequestError } from './api';
+import { z } from 'zod';
+import { isApiRequestError, isServiceUnavailable } from './api';
 
 const FALLBACK = 'Something went wrong. Please try again.';
+
+/** PERF-02 copy of 503 SERVICE_UNAVAILABLE (the API sends the same sentence). */
+export const SERVICE_BUSY_MESSAGE =
+  API_ERROR_MESSAGES.SERVICE_UNAVAILABLE ?? 'RepairOS is busy right now, so this may not have finished. Check, then try again in a few seconds.';
 
 /** The contract error code of an API failure, or null (network, invalid response, unknown code). */
 export function errorCode(err: unknown): ApiErrorCode | null {
@@ -88,6 +92,8 @@ export function fillTemplate(
  */
 export function errorMessage(err: unknown, vars: Record<string, string | undefined> = {}): string {
   if (!isApiRequestError(err)) return err instanceof Error && err.message ? err.message : FALLBACK;
+  // PERF-02: the server's own words ("RepairOS is busy right now, so this may not have finished…").
+  if (isServiceUnavailable(err)) return err.body.message || SERVICE_BUSY_MESSAGE;
   const byReason = reasonCopy(err);
   if (byReason) return byReason;
   const code = errorCode(err);
@@ -97,4 +103,28 @@ export function errorMessage(err: unknown, vars: Record<string, string | undefin
     if (filled) return filled;
   }
   return err.body.message || FALLBACK;
+}
+
+/** `details` of 409 PAID_BEFORE_NOT_ALLOWED (review N6): what is left of the ticket's imported deposits. */
+const PaidBeforeDetails = z.object({ maxMinor: z.number().int().nonnegative() });
+
+/**
+ * 409 PAID_BEFORE_NOT_ALLOWED on a deposit, checkout or invoice payment with the "Paid before RepairOS" method:
+ * "You can record at most $20.00 as paid before RepairOS for this ticket." With nothing left (`maxMinor: 0`, a ticket
+ * without an imported deposit) the contract copy explains when the method can be used. Null for any other error.
+ */
+export function paidBeforeCopy(err: unknown, money: (minor: number) => string): string | null {
+  if (!hasErrorCode(err, 'PAID_BEFORE_NOT_ALLOWED')) return null;
+  const d = errorDetails(err, PaidBeforeDetails);
+  if (!d || d.maxMinor === 0) return API_ERROR_MESSAGES.PAID_BEFORE_NOT_ALLOWED ?? FALLBACK;
+  return `You can record at most ${money(d.maxMinor)} as paid before RepairOS for this ticket.`;
+}
+
+/**
+ * Banner props for a failed money write (deposit, checkout, invoice payment). 503 SERVICE_UNAVAILABLE is a warning,
+ * not an error: the write may have gone through, so the user checks before trying again (never retried for them).
+ */
+export function moneyWriteError(err: unknown, money: (minor: number) => string): { status: 'error' | 'warning'; title: string } {
+  if (isServiceUnavailable(err)) return { status: 'warning', title: errorMessage(err) };
+  return { status: 'error', title: paidBeforeCopy(err, money) ?? errorMessage(err) };
 }

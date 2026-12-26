@@ -8,7 +8,7 @@ import { Heading, Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { HStack } from '@astryxdesign/core/HStack';
 import { IconButton } from '@astryxdesign/core/IconButton';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { DocumentDuplicateIcon, LockClosedIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 import { useRouter } from 'next/navigation';

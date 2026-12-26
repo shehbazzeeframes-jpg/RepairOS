@@ -14,6 +14,7 @@ import {
   RevokeOtherSessionsResponse,
   SessionListResponse,
   TWO_FACTOR_PROMPT_REPEAT_DAYS,
+  TwoFactorBackupCodesInput,
   TwoFactorEnableResponse,
   type MeResponse,
   type SessionListItem,
@@ -21,7 +22,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import type { ZodType, ZodTypeDef } from 'zod';
 import { z } from 'zod';
-import { ApiRequestError, apiFetch, isApiRequestError, responseMeta } from './api';
+import { ApiRequestError, apiFetch, isApiRequestError, isServiceUnavailable, responseMeta } from './api';
 import { isOwner } from './flags';
 
 export const sessionsQueryKey = ['user', 'sessions'] as const;
@@ -52,10 +53,17 @@ export async function authCall<T>(path: string, body: unknown, schema: ZodType<T
     json = undefined;
   }
   if (!res.ok) {
-    const o = (json && typeof json === 'object' ? json : {}) as { code?: unknown; message?: unknown };
+    const o = (json && typeof json === 'object' ? json : {}) as { code?: unknown; message?: unknown; issues?: unknown };
     const code = typeof o.code === 'string' ? o.code : res.status === 429 ? 'RATE_LIMITED' : res.status === 401 ? 'UNAUTHENTICATED' : 'REQUEST_FAILED';
+    // RepairOS answers (e.g. a wrong code on generate-backup-codes) carry `issues` naming the field.
+    const issues = AuthIssues.safeParse(o.issues);
     throw new ApiRequestError(
-      { statusCode: res.status, code, message: typeof o.message === 'string' ? o.message : 'Something went wrong. Please try again.' },
+      {
+        statusCode: res.status,
+        code,
+        message: typeof o.message === 'string' ? o.message : 'Something went wrong. Please try again.',
+        ...(issues.success ? { issues: issues.data } : {}),
+      },
       responseMeta(res),
     );
   }
@@ -65,10 +73,30 @@ export async function authCall<T>(path: string, body: unknown, schema: ZodType<T
 }
 
 const Anything = z.unknown();
+const AuthIssues = z.array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }));
+
+/** Minutes until a 429 lockout ends, from Retry-After (rounded up, at least 1); 15 (the 2FA lock) when absent. */
+export function retryMinutes(err: unknown): number {
+  const s = isApiRequestError(err) ? err.retryAfterSeconds : null;
+  return s === null ? 15 : Math.max(1, Math.ceil(s / 60));
+}
+
+/** 429 copy: "Too many wrong codes. Try again in 15 minutes." (review B1 / S7). */
+export function tooManyCopy(err: unknown, what: 'codes' | 'passwords' | 'attempts'): string {
+  const m = retryMinutes(err);
+  return `Too many ${what === 'attempts' ? '' : 'wrong '}${what}. Try again in ${m} minute${m === 1 ? '' : 's'}.`;
+}
+
+/** True when a failure names the `code` field (RepairOS 400 VALIDATION_FAILED on a 2FA code). */
+export function isCodeFieldError(err: unknown): boolean {
+  return isApiRequestError(err) && err.body.code === 'VALIDATION_FAILED' && !!err.body.issues?.some((i) => i.path[0] === 'code');
+}
 
 /** Copy for a 2FA / password failure (spec §14). `kind` picks the wording for a wrong code. */
 export function securityErrorCopy(err: unknown, kind: 'totp' | 'backup' | 'password' = 'totp'): string {
   const code = failureCode(err);
+  if (isApiRequestError(err) && err.status === 429) return tooManyCopy(err, kind === 'password' ? 'passwords' : 'codes');
+  if (isApiRequestError(err) && isServiceUnavailable(err)) return err.body.message;
   if (code === 'PASSWORD_TOO_WEAK') return ACCOUNT_SECURITY_COPY.PASSWORD_TOO_WEAK;
   if (code === 'INVALID_PASSWORD' || code === 'INVALID_EMAIL_OR_PASSWORD') return ACCOUNT_SECURITY_COPY.INVALID_PASSWORD;
   if (code === 'INVALID_BACKUP_CODE' || (kind === 'backup' && code === 'INVALID_CODE')) return ACCOUNT_SECURITY_COPY.INVALID_BACKUP_CODE;
@@ -126,7 +154,9 @@ export const enableTwoFactor = (password: string) => authCall(ACCOUNT_SECURITY_P
 export const verifyTotp = (code: string, trustDevice?: boolean) => authCall(ACCOUNT_SECURITY_PATHS.twoFactorVerifyTotp, trustDevice === undefined ? { code } : { code, trustDevice }, Anything);
 export const verifyBackupCode = (code: string, trustDevice: boolean) => authCall(ACCOUNT_SECURITY_PATHS.twoFactorVerifyBackupCode, { code, trustDevice }, Anything);
 export const disableTwoFactor = (password: string, code: string) => authCall(ACCOUNT_SECURITY_PATHS.twoFactorDisable, { password, code }, Anything);
-export const regenerateBackupCodes = (password: string) => authCall(ACCOUNT_SECURITY_PATHS.twoFactorBackupCodes, { password }, BackupCodesResponse);
+/** Review B1: the password and a current authenticator code (`TwoFactorBackupCodesInput`; backup codes are refused). */
+export const regenerateBackupCodes = async (input: TwoFactorBackupCodesInput) =>
+  authCall(ACCOUNT_SECURITY_PATHS.twoFactorBackupCodes, TwoFactorBackupCodesInput.parse(input), BackupCodesResponse);
 export const changePassword = (currentPassword: string, newPassword: string) =>
   authCall(ACCOUNT_SECURITY_PATHS.changePassword, { currentPassword, newPassword, revokeOtherSessions: true }, Anything);
 export const sendVerificationEmail = (email: string) => authCall(ACCOUNT_SECURITY_PATHS.sendVerificationEmail, { email, callbackURL: '/?verified=1' }, Anything);

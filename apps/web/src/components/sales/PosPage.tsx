@@ -26,7 +26,7 @@ import { Table, pixel, proportional } from '@astryxdesign/core/Table';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
-import { useToast } from '@astryxdesign/core/Toast';
+import { useToast } from '@/lib/toast';
 import { Token } from '@astryxdesign/core/Token';
 import { Typeahead, TypeaheadItem } from '@astryxdesign/core/Typeahead';
 import { VStack } from '@astryxdesign/core/VStack';

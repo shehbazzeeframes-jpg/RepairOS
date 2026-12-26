@@ -65,7 +65,7 @@ test('an older session confirms the password before signing out others', async (
   const confirm = page.getByRole('dialog', { name: 'Confirm your password' });
   await confirm.getByRole('textbox', { name: 'Your password' }).fill('wrong one');
   await confirm.getByRole('button', { name: 'Confirm' }).click();
-  await expect(confirm.getByText("That password isn't right.")).toBeVisible();
+  await expect(confirm.getByRole('textbox', { name: 'Your password' })).toHaveAccessibleDescription(/That password isn't right\./);
   await confirm.getByRole('textbox', { name: 'Your password' }).fill('correct horse');
   await confirm.getByRole('button', { name: 'Confirm' }).click();
   await expect(confirm).toBeHidden();

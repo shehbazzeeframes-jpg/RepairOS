@@ -4,7 +4,8 @@
  * - CSV (§7, F14, F16, F17): `reports.export` (+ `reports.view`); 30 per user per hour (429 + Retry-After, G5); the
  *   row count is checked before streaming (422 EXPORT_TOO_LARGE above 100,000); streamed in a 30 s-per-statement
  *   snapshot; the file ALWAYS ends with the "Total" row, or with `CSV_TRUNCATION_MARKER` when it stops after the
- *   headers were sent (G4); one `report.exported` audit row per export (report, from, to, row count; no filter text).
+ *   headers were sent (G4); one `report.exported` audit row per export (report, from, to, row count; no filter text),
+ *   preceded by `report.export_started`, committed before anything streams (PERF-09).
  * - Cost columns (cost, COGS, gross profit, margin, value at cost) only with `inventory.view_cost`: the keys are left
  *   out of the JSON and the columns out of the CSV (not blank).
  * - A timeout answers 503 REPORT_TIMEOUT and logs `ALERT report-timeout key=…`.
@@ -139,19 +140,27 @@ export class ReportsService {
   async exportCsv(actor: Actor, rawKey: string, rawQuery: unknown, res: Response, now = new Date()): Promise<void> {
     const key = this.requireKey(rawKey);
     const query = parseQuery(key, rawQuery);
-    await this.stream(actor, key, null, res, now, (db, shop, viewCost) => REPORT_RUNNERS[key].csv(db, shop, query, { viewCost, now }));
+    await this.stream(actor, key, null, requestedRange(query), res, now, (db, shop, viewCost) => REPORT_RUNNERS[key].csv(db, shop, query, { viewCost, now }));
   }
 
   /** GET /api/reports/sales/invoice-lines.csv (cut item 4). */
   async invoiceLinesCsv(actor: Actor, rawQuery: unknown, res: Response, now = new Date()): Promise<void> {
     const query = parseQuery('sales', rawQuery) as SalesReportQuery;
-    await this.stream(actor, 'sales', 'invoice_lines', res, now, (db, shop) => invoiceLinesPlan(db, shop, query));
+    await this.stream(actor, 'sales', 'invoice_lines', requestedRange(query), res, now, (db, shop) => invoiceLinesPlan(db, shop, query));
   }
 
+  /**
+   * PERF-09: (1) `report.export_started` is committed in its own transaction before anything is read or sent: if it
+   * cannot be written (e.g. the pool is exhausted: 503), no file goes out. (2) The rows stream from one snapshot.
+   * (3) `report.exported` (resolved range, rows written) is the completion row; if it fails, the started row remains
+   * and the failure is logged (`ALERT report-export-audit-failed`). Never two connections at once (no nested pool
+   * checkout under load).
+   */
   private async stream(
     actor: Actor,
     key: ReportKey,
     detail: 'invoice_lines' | null,
+    requested: RequestedRange,
     res: Response,
     now: Date,
     plan: (db: ReportDb, shop: ReportShop, viewCost: boolean) => Promise<CsvPlan>,
@@ -160,6 +169,14 @@ export class ReportsService {
     const viewCost = hasPermission(actor.role, 'inventory.view_cost');
     const limit = await this.limits.hit(EXPORT_RATE_LIMIT_NAME, actor.userId, EXPORT_RATE_LIMIT.max, EXPORT_RATE_LIMIT.windowSeconds);
     if (!limit.allowed) throw tooMany(res, limit.retryAfter, `You can export ${EXPORT_RATE_LIMIT.max} reports an hour. Try again later.`);
+
+    try {
+      await this.auditStarted(actor, key, detail, requested);
+    } catch (err) {
+      // Nothing was read or sent: the attempt doesn't count against the hourly limit.
+      await this.limits.refund(EXPORT_RATE_LIMIT_NAME, actor.userId);
+      throw err;
+    }
 
     let written = 0;
     let file: { from: string; to: string } | null = null;
@@ -197,8 +214,8 @@ export class ReportsService {
           { statementTimeoutMs: EXPORT_STATEMENT_TIMEOUT_MS, transactionTimeoutMs: 120_000 },
         ),
       );
-      // The audit row is written before the response ends, so a finished download always has its row.
-      if (file) await this.audit(actor, key, detail, file, written);
+      // The completion row is written before the response ends (the started row is already committed).
+      if (file) await this.auditCompleted(actor, key, detail, file, written);
       res.end();
     } catch (err) {
       // Review fix 9: an export refused as too large produced no file, so it doesn't count against the hourly limit.
@@ -206,7 +223,7 @@ export class ReportsService {
       if (!res.headersSent) throw err;
       // G4: headers are gone, so the status can't change: end the file with the marker line the web checks for.
       this.logger.warn(`ALERT report-export-aborted key=${key} rows=${written} (${err instanceof Error ? err.message : String(err)})`);
-      if (file) await this.audit(actor, key, detail, file, written);
+      if (file) await this.auditCompleted(actor, key, detail, file, written);
       try {
         res.end(`${CSV_TRUNCATION_MARKER}\r\n`);
       } catch {
@@ -215,21 +232,50 @@ export class ReportsService {
     }
   }
 
-  private async audit(actor: Actor, key: ReportKey, detail: string | null, file: { from: string; to: string }, rowCount: number): Promise<void> {
+  /** PERF-09 step 1: its own committed transaction; throws (the export is refused) when it cannot be written. */
+  private async auditStarted(actor: Actor, key: ReportKey, detail: string | null, requested: RequestedRange): Promise<void> {
+    await this.db(actor).tx((tx) =>
+      writeAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'report.export_started',
+        entityId: actor.shopId,
+        after: { report: key, ...(detail ? { detail } : {}), ...requested },
+      }),
+    );
+  }
+
+  /** PERF-09 step 3: the completion row; a failure is logged and the started row stays. */
+  private async auditCompleted(actor: Actor, key: ReportKey, detail: string | null, file: { from: string; to: string }, rowCount: number): Promise<void> {
     try {
-      await this.db(actor).tx((tx) =>
-        writeAudit(tx, {
-          shopId: actor.shopId,
-          actorUserId: actor.userId,
-          action: 'report.exported',
-          entityId: actor.shopId,
-          after: { report: key, ...(detail ? { detail } : {}), from: file.from, to: file.to, rowCount },
-        }),
-      );
+      await this.writeCompleted(actor, key, detail, file, rowCount);
     } catch (err) {
-      this.logger.error(`report.exported audit failed key=${key}: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.error(`ALERT report-export-audit-failed key=${key} rows=${rowCount} (report.export_started is kept): ${err instanceof Error ? err.message.split('\n').pop() : String(err)}`);
     }
   }
+
+  /** Separate so tests can make the completion write fail. */
+  protected async writeCompleted(actor: Actor, key: ReportKey, detail: string | null, file: { from: string; to: string }, rowCount: number): Promise<void> {
+    await this.db(actor).tx((tx) =>
+      writeAudit(tx, {
+        shopId: actor.shopId,
+        actorUserId: actor.userId,
+        action: 'report.exported',
+        entityId: actor.shopId,
+        after: { report: key, ...(detail ? { detail } : {}), from: file.from, to: file.to, rowCount },
+      }),
+    );
+  }
+}
+
+/** The range the export asked for (validated LocalDates only; never filter text), for `report.export_started`. */
+type RequestedRange = { from?: string; to?: string; asOf?: string };
+
+function requestedRange(query: unknown): RequestedRange {
+  const q = (query ?? {}) as Record<string, unknown>;
+  const out: RequestedRange = {};
+  for (const k of ['from', 'to', 'asOf'] as const) if (typeof q[k] === 'string') out[k] = q[k] as string;
+  return out;
 }
 
 /** res.write with backpressure (a slow client must not make the API buffer the whole file). */

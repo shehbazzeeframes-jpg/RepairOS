@@ -160,7 +160,8 @@ export class TicketConfigService {
 
   async updateSettings(actor: Actor, input: UpdateTicketSettingsInput): Promise<TicketSettings> {
     return this.db(actor).tx(async (tx) => {
-      // Same row lock as nextTicketNumber(), so a check-in cannot take a number between the check and the update.
+      // Same row lock as assignTicketNumber() / nextTicketNumber(), so a check-in cannot take a number between the check
+      // and the update (a check-in's provisional, uncommitted ticket is not counted: it gets its number under this lock).
       await tx.$queryRaw`SELECT "id" FROM "shop_ticket_settings" WHERE "shopId" = ${actor.shopId} FOR UPDATE`;
       const current = await this.settings(tx);
       if (input.nextNumber !== undefined && !isValidNextNumber(input.nextNumber, current.highestUsedNumber)) {

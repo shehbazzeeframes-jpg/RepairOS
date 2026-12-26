@@ -1,7 +1,10 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import {
+  applyPoolSize,
   assertAppRole,
   createPrismaClient,
+  describePool,
+  type PooledUrl,
   tenantDb,
   userTx,
   type MembershipStatus,
@@ -58,6 +61,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    */
   roundTrips = 0;
   transactions = 0;
+  /** Tests: when set, every statement (transaction control included, first 160 characters) is appended (PERF-07). */
+  roundTripLog: string[] | null = null;
   /**
    * PERF-01: scoped `db.client` operations that ran outside `tx()` (each one is its own BEGIN / set_config / query /
    * COMMIT with its own pool checkout). The hot paths must have none (`apps/api/test/perf-round-trips.test.ts`).
@@ -66,11 +71,17 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   /** Tests: when set, `model.operation` of every standalone scoped operation is appended. */
   standaloneLog: string[] | null = null;
 
+  /** PERF-06: the effective pool size of `base` and where it came from (logged once at startup). */
+  readonly pool: Omit<PooledUrl, 'url'>;
+
   constructor(@Inject(CONFIG) config: AppConfig) {
     const slowMs = config.slowQueryMs;
-    this.base = createPrismaClient(config.databaseUrl, {
+    const pooled = applyPoolSize(config.databaseUrl, config.databasePool ?? { poolSize: null, serverless: false });
+    this.pool = { connectionLimit: pooled.connectionLimit, source: pooled.source };
+    this.base = createPrismaClient(pooled.url, {
       onQuery: (e) => {
         this.roundTrips += 1;
+        this.roundTripLog?.push(normaliseSql(e.query).slice(0, 160));
         if (IS_BEGIN.test(e.query)) this.transactions += 1;
         if (!NOT_COUNTED.test(e.query)) {
           this.statementCount += 1;
@@ -84,6 +95,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   /** Fails startup if the connection would bypass RLS (superuser, BYPASSRLS or table owner). */
   async onModuleInit(): Promise<void> {
+    new Logger('Database').log(describePool(this.pool));
     await assertAppRole(this.base);
   }
 

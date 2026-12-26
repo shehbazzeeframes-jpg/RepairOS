@@ -1,8 +1,9 @@
 /**
  * Sprint 4 §3 (C3): stock moves of ticket part lines, called by the line writes, check-in, cancel and reopen while
- * they hold the ticket row lock. Products and stock levels are the LAST locks of every ticket path (after the device
- * and the ticket-number counter at check-in, after the device on cancel), so ticket and inventory paths never form
- * a cycle (packages/db/README.md "Sprint 4 lock order additions").
+ * they hold the ticket row lock. Products and stock levels are the last row locks of every ticket path (after the
+ * device at check-in and on cancel); only check-in's ticket-number counter comes after them, as its very last statement
+ * (PERF-07, a leaf lock). So ticket and inventory paths never form a cycle (packages/db/README.md "Sprint 4 lock order
+ * additions").
  */
 import { hasPermission, type Role, type StockWarning } from '@repairos/contracts';
 import { type AppliedStockMovement, applyStockMovements, InsufficientStockError, type ScopedTx } from '@repairos/db';

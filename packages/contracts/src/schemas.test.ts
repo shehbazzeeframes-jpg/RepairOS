@@ -23,6 +23,7 @@ import {
   SPRINT7_ACCOUNT_AUDIT_ACTIONS,
   SPRINT7_AUDIT_ACTIONS,
   SPRINT7_REVIEW_AUDIT_ACTIONS,
+  SPRINT7_PERF_AUDIT_ACTIONS,
   StaffListQuery,
   TimesheetQuery,
   UpdateTimeEntryInput,
@@ -126,10 +127,11 @@ describe('audit', () => {
     expect(SPRINT7_AUDIT_ACTIONS).toEqual(['customers.imported', 'tickets.imported', 'import.undone', 'customer.export_refused']);
     expect(auditActionsInGroup('imports')).toEqual(['customers.imported', 'tickets.imported', 'import.undone', 'import.retried', 'import.cancelled', 'import.recovered']);
     expect(SPRINT7_REVIEW_AUDIT_ACTIONS).toEqual(['import.retried', 'import.cancelled', 'import.recovered']);
-    expect(AUDIT_ACTIONS).toHaveLength(118);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(118);
+    expect(AUDIT_ACTIONS).toHaveLength(119);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(119);
+    expect(SPRINT7_PERF_AUDIT_ACTIONS).toEqual(['report.export_started']);
     expect(auditActionsInGroup('billing')).toHaveLength(12);
-    expect(auditActionsInGroup('reports')).toEqual(['report.exported']);
+    expect(auditActionsInGroup('reports')).toEqual(['report.exported', 'report.export_started']);
     expect(auditActionsInGroup('sales')).toEqual([...SPRINT5_AUDIT_ACTIONS]);
     expect(Object.keys(AUDIT_ACTION_META).sort()).toEqual([...AUDIT_ACTIONS].sort());
     expect(auditActionsInGroup('business_hours')).toEqual(['shop.hours_updated']);

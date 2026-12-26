@@ -13,6 +13,7 @@ import {
   ERASED_CUSTOMER_DISPLAY_NAME,
   eraseCustomer,
   EraseCustomerError,
+  assignTicketNumber,
   nextTicketNumber,
   parseFieldKeyring,
   passcodeAad,
@@ -110,19 +111,40 @@ describe('gapless ticket numbers (A4)', () => {
     expect(await numbersOf()).toEqual([1001, 1002]);
   });
 
-  it('20 parallel creates (with forced failures in between) give 20 consecutive unique numbers', async () => {
+  it('PERF-07: a number taken LAST (provisional insert, assignTicketNumber) is not consumed when the check-in fails before it', async () => {
     const before = await numbersOf();
     const start = before[before.length - 1]! + 1;
-    const ok = Array.from({ length: 20 }, () => dbOther().tx((tx) => createTicket(tx, other.shopId, other.userId, ref), { timeout: 20_000, maxWait: 20_000 }));
-    const failing = Array.from({ length: 6 }, () =>
-      dbOther().tx(
-        async (tx) => {
-          await nextTicketNumber(tx, other.shopId);
-          throw new Error('forced failure');
-        },
-        { timeout: 20_000, maxWait: 20_000 },
-      ),
+    await expect(
+      dbOther().tx((tx) => createTicket(tx, other.shopId, other.userId, ref, { numberLast: true, failBeforeNumber: true })),
+    ).rejects.toThrow(/before its number/);
+    const t = await dbOther().tx((tx) => createTicket(tx, other.shopId, other.userId, ref, { numberLast: true }));
+    expect(t.ticketNumber).toBe(start);
+    expect(await numbersOf()).toEqual([...before, start]);
+    // assignTicketNumber refuses a ticket that is already numbered (and rolls its counter increment back).
+    await expect(dbOther().tx((tx) => assignTicketNumber(tx, other.shopId, t.ticketId))).rejects.toThrow(/Could not number/);
+    expect((await adminDb.shopTicketSettings.findUniqueOrThrow({ where: { shopId: other.shopId } })).nextNumber).toBe(start + 1);
+  });
+
+  it('20 parallel creates (number first and number last mixed, forced failures in between) give 20 consecutive unique numbers', async () => {
+    const before = await numbersOf();
+    const start = before[before.length - 1]! + 1;
+    const ok = Array.from({ length: 20 }, (_, i) =>
+      dbOther().tx((tx) => createTicket(tx, other.shopId, other.userId, ref, { numberLast: i % 2 === 0 }), { timeout: 20_000, maxWait: 20_000 }),
     );
+    const failing = [
+      ...Array.from({ length: 6 }, () =>
+        dbOther().tx(
+          async (tx) => {
+            await nextTicketNumber(tx, other.shopId);
+            throw new Error('forced failure');
+          },
+          { timeout: 20_000, maxWait: 20_000 },
+        ),
+      ),
+      ...Array.from({ length: 4 }, () =>
+        dbOther().tx((tx) => createTicket(tx, other.shopId, other.userId, ref, { numberLast: true, failBeforeNumber: true }), { timeout: 20_000, maxWait: 20_000 }),
+      ),
+    ];
     const results = await Promise.allSettled([...ok, ...failing]);
     expect(results.slice(0, 20).every((r) => r.status === 'fulfilled')).toBe(true);
     expect(results.slice(20).every((r) => r.status === 'rejected')).toBe(true);

@@ -279,8 +279,8 @@ const SPRINT5_SALES_ACTIONS = [
 ] as const;
 /** Sprint 6 actions written by the dashboard module and the Tax page (G16, F36). */
 const SPRINT6_DASHBOARD_ACTIONS = ['shop.tax_reviewed', 'shop.getting_started_dismissed', 'shop.getting_started_restored'] as const;
-/** Sprint 6 actions written by the reports module. */
-const SPRINT6_REPORTS_ACTIONS = ['report.exported'] as const;
+/** Sprint 6 actions written by the reports module (plus Sprint 7 PERF-09's `report.export_started`). */
+const SPRINT6_REPORTS_ACTIONS = ['report.exported', 'report.export_started'] as const;
 /**
  * Sprint 6 billing actions: written by the billing module and asserted (entity, before/after, actor user or system)
  * in test/billing.test.ts and test/billing-stripe.test.ts; most have actor system (webhooks, daily job, support CLI),

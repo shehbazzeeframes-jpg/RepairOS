@@ -276,6 +276,14 @@ export const SPRINT7_AUDIT_ACTIONS = ['customers.imported', 'tickets.imported', 
  */
 export const SPRINT7_REVIEW_AUDIT_ACTIONS = ['import.retried', 'import.cancelled', 'import.recovered'] as const;
 
+/**
+ * Sprint 7 PERF-09 (load test Run 2): `report.export_started` (Shop) `{ report, detail?, from?, to?, asOf? }` (the
+ * requested range; no filter text) is committed in its own transaction BEFORE a CSV export streams, so a file never
+ * goes out without an audit row, even when the database is too busy for the completion row. `report.exported` (same
+ * shape as before: resolved range and the rows written) is the completion row, written after the rows.
+ */
+export const SPRINT7_PERF_AUDIT_ACTIONS = ['report.export_started'] as const;
+
 /** Every audit action (Sprint 1, 2, 3, 4, 5, 6, then 7). */
 export const AUDIT_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
@@ -288,6 +296,7 @@ export const AUDIT_ACTIONS = [
   ...SPRINT7_ACCOUNT_AUDIT_ACTIONS,
   ...SPRINT7_AUDIT_ACTIONS,
   ...SPRINT7_REVIEW_AUDIT_ACTIONS,
+  ...SPRINT7_PERF_AUDIT_ACTIONS,
 ] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
@@ -481,6 +490,7 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'billing.sms_credits_adjusted': { label: 'Adjusted SMS credits', group: 'billing', entityType: 'ShopBilling' },
   'billing.fake_ids_cleared': { label: 'Cleared test billing data', group: 'billing', entityType: 'ShopBilling' },
   'report.exported': { label: 'Exported a report', group: 'reports', entityType: 'Shop' },
+  'report.export_started': { label: 'Started a report export', group: 'reports', entityType: 'Shop' },
   'shop.tax_reviewed': { label: 'Confirmed tax rates', group: 'tax', entityType: 'Shop' },
   'shop.getting_started_dismissed': { label: 'Hid Getting started', group: 'shop_settings', entityType: 'Shop' },
   'shop.getting_started_restored': { label: 'Showed Getting started again', group: 'shop_settings', entityType: 'Shop' },

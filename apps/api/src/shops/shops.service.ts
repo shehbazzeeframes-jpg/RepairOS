@@ -1,8 +1,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createId } from '@paralleldrive/cuid2';
 import {
+  type CountryCode,
   type CreateShopInput,
   DEFAULT_BUSINESS_HOURS,
+  endOfLocalDay,
+  localDateInZone,
   MARKET_DEFAULTS,
   type Shop,
   type ShopCreation,
@@ -26,6 +29,23 @@ import { apiError, ApiException, validationFailed } from '../common/errors';
 import { CONFIG, type AppConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
 import { BillingAccessService } from '../billing/billing-access.service';
+import { RateLimitStore } from '../common/rate-limit-store';
+import { writePlatformAudit } from '../common/platform-audit';
+
+const SHOP_CREATE_LIMIT = 'shop-create';
+
+export interface PilotTerms {
+  id: string;
+  market: CountryCode | null;
+  complimentaryDays: number | null;
+}
+
+/** "2027-01-01" + 3 → "2027-01-04" (calendar arithmetic on a local date). */
+function addDaysToDate(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 export function toShopDto(row: ShopRow): Shop {
   return {
@@ -54,54 +74,16 @@ export function canonicalTimeZone(tz: string): string | null {
   }
 }
 
-/**
- * Sliding one-hour window of shop creations per user (§7 SC1.2). In-memory per process, acceptable until the
- * BACKLOG Redis-store item. M1: a slot is reserved before the create (so parallel requests can't all pass the
- * check) and released if the create fails.
- */
-export class HourlyLimiter {
-  private readonly hits = new Map<string, number[]>();
-
-  constructor(private readonly max: number) {}
-
-  private recent(key: string, now: number): number[] {
-    const recent = (this.hits.get(key) ?? []).filter((t) => now - t < 60 * 60 * 1000);
-    this.hits.set(key, recent);
-    return recent;
-  }
-
-  isLimited(key: string, now = Date.now()): boolean {
-    return this.recent(key, now).length >= this.max;
-  }
-
-  /** Takes a slot if one is free (check and take are one synchronous step). Returns the slot, or null. */
-  tryReserve(key: string, now = Date.now()): number | null {
-    const recent = this.recent(key, now);
-    if (recent.length >= this.max) return null;
-    recent.push(now);
-    return now;
-  }
-
-  /** Gives back a slot taken by `tryReserve` (the create failed). */
-  release(key: string, slot: number): void {
-    const list = this.hits.get(key);
-    const i = list?.indexOf(slot) ?? -1;
-    if (list && i >= 0) list.splice(i, 1);
-  }
-}
-
 @Injectable()
 export class ShopsService {
   private readonly logger = new Logger('ShopsService');
-  private readonly createLimiter: HourlyLimiter;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(BillingAccessService) private readonly billing: BillingAccessService,
-  ) {
-    this.createLimiter = new HourlyLimiter(config.shopCreatePerHour);
-  }
+    @Inject(RateLimitStore) private readonly limits: RateLimitStore,
+  ) {}
 
   /**
    * Onboarding: creates the shop with market defaults (tax rates with goods/services defaults, D9 business
@@ -128,7 +110,7 @@ export class ShopsService {
         };
       }
     }
-    if (this.createLimiter.isLimited(userId))
+    if ((await this.limits.peek(SHOP_CREATE_LIMIT, userId)) >= this.config.shopCreatePerHour)
       return { allowed: false, reason: 'RATE', blockingShop: null, owned: owned.length };
     return { allowed: true, reason: null, blockingShop: null, owned: owned.length };
   }
@@ -154,9 +136,17 @@ export class ShopsService {
     const timezone = canonicalTimeZone(input.timezone ?? market.timezone);
     if (!timezone) throw validationFailed([{ path: ['timezone'], message: 'Unknown time zone' }]);
 
-    // M1: reserve the hourly slot before creating, so N parallel requests can't all pass the check.
-    const slot = this.createLimiter.tryReserve(userId);
-    if (slot === null) {
+    // Sprint 7 (PB1): the pilot code this user signed up with sets the market (locked) and the complimentary period.
+    const pilot = await this.pendingPilot(userId);
+    if (pilot?.market && pilot.market !== input.country) {
+      throw validationFailed([{ path: ['country'], message: 'Your pilot code is for another country' }], 'Your pilot code is for another country');
+    }
+
+    // M1 / S11 (SEC-14): reserve the hourly slot before creating (Redis: shared by every API instance, atomic INCR),
+    // so N parallel requests can't all pass the check; given back if the create fails.
+    const slot = await this.limits.hit(SHOP_CREATE_LIMIT, userId, this.config.shopCreatePerHour, 3600);
+    if (!slot.allowed) {
+      await this.limits.refund(SHOP_CREATE_LIMIT, userId);
       this.logger.warn(`shop.create_blocked user=${userId} reason=rate_limited`);
       throw new ApiException(
         429,
@@ -186,15 +176,52 @@ export class ShopsService {
         // (provider none) every shop counts as paid and only the cap applies.
         if (ownedNow > state.owned && this.config.billing.provider !== 'none')
           this.blocked(userId, ownedNow, { reason: 'UNPAID_SHOP', blockingShop: null });
-        return this.insertShop(tx, shopId, userId, input, timezone);
+        const created = await this.insertShop(tx, shopId, userId, input, timezone);
+        if (pilot) await this.applyPilot(tx, created, userId, pilot);
+        return created;
       });
     } catch (err) {
-      this.createLimiter.release(userId, slot);
+      await this.limits.refund(SHOP_CREATE_LIMIT, userId);
       throw err;
     }
+    if (pilot) await this.clearPendingPilot(userId, pilot.id);
 
     await this.prisma.base.session.update({ where: { id: auth.sessionId }, data: { activeShopId: shop.id } });
     return toShopDto(shop);
+  }
+
+  /** The not-yet-used pilot code of this user's sign-up (PB1), or null. */
+  async pendingPilot(userId: string): Promise<PilotTerms | null> {
+    const rows = await this.prisma.base.$queryRaw<PilotTerms[]>`
+      SELECT pc."id", pc."market"::text AS "market", pc."complimentaryDays"
+        FROM "users" u JOIN "pilot_codes" pc ON pc."id" = u."pendingPilotCodeId"
+       WHERE u."id" = ${userId}`;
+    return rows[0] ?? null;
+  }
+
+  /**
+   * PB1.3: the shop records its pilot code; with `complimentaryDays` it starts COMPLIMENTARY until the end of that
+   * many shop-local days (instead of the 14-day trial), audited like the support CLI's `billing.complimentary_set`.
+   */
+  private async applyPilot(tx: ScopedTx, shop: ShopRow, userId: string, pilot: PilotTerms): Promise<void> {
+    await tx.shop.update({ where: { id: shop.id }, data: { pilotCodeId: pilot.id } });
+    if (pilot.complimentaryDays) {
+      const today = localDateInZone(new Date(), shop.timezone);
+      const until = endOfLocalDay(addDaysToDate(today, pilot.complimentaryDays), shop.timezone);
+      await tx.shopBilling.updateMany({ where: { shopId: shop.id }, data: { status: 'COMPLIMENTARY', complimentaryUntil: until, complimentaryNote: 'Pilot code' } });
+      await writeAudit(tx, {
+        shopId: shop.id,
+        actorUserId: userId,
+        action: 'billing.complimentary_set',
+        entityId: shop.id,
+        after: { status: 'COMPLIMENTARY', complimentaryUntil: until.toISOString(), note: 'Pilot code' },
+      });
+    }
+  }
+
+  private async clearPendingPilot(userId: string, pilotId: string): Promise<void> {
+    await this.prisma.base.user.updateMany({ where: { id: userId, pendingPilotCodeId: pilotId }, data: { pendingPilotCodeId: null } });
+    await writePlatformAudit(this.prisma.base, { action: 'pilot_code.redeemed', userId, data: { codeId: pilotId } }).catch(() => undefined);
   }
 
   private blocked(userId: string, owned: number, details: ShopLimitReachedDetails): never {

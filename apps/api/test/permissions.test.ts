@@ -107,7 +107,7 @@ describe('permission denials per role', () => {
       const me = MeResponse.parse((await people[role].agent.get('/api/me').expect(200)).body);
       expect(me.role).toBe(role);
       expect(me.permissions).toEqual(permissionsFor(role));
-      expect(me.memberships).toEqual([{ shopId: owner.shopId, shopName: expect.any(String), role, status: 'ACTIVE', membershipId: people[role].membershipId, lowStockDigest: true }]);
+      expect(me.memberships).toEqual([{ shopId: owner.shopId, shopName: expect.any(String), role, status: 'ACTIVE', membershipId: people[role].membershipId, lowStockDigest: true, isOwner: false, welcomeSeenAt: null }]);
       expect(me.accessRemoved).toBeNull();
     }
     const me = MeResponse.parse((await owner.agent.get('/api/me').expect(200)).body);

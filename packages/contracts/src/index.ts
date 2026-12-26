@@ -49,3 +49,6 @@ export * from './report-helpers';
 export * from './report-csv';
 export * from './reports';
 export * from './billing';
+// Sprint 7: account security, beta operations
+export * from './account';
+export * from './beta';

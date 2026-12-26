@@ -1,16 +1,14 @@
-import { timingSafeEqual } from 'node:crypto';
 import { Controller, Get, Headers, Inject, Post } from '@nestjs/common';
 import { Public } from '../auth/auth-context';
+import { secretMatches } from '../common/client-ip';
 import { ApiException, notFound } from '../common/errors';
 import { CONFIG, type AppConfig } from '../config';
 import { JobsService } from './jobs.service';
 
-/** Constant-time check of `Authorization: Bearer <CRON_SECRET>`. */
+/** Constant-time check of `Authorization: Bearer <CRON_SECRET>` (SEC-20: hashed compare, no length shortcut). */
 export function isCronAuthorized(header: string | undefined, secret: string | null): boolean {
   if (!secret || !header?.startsWith('Bearer ')) return false;
-  const a = Buffer.from(header.slice('Bearer '.length));
-  const b = Buffer.from(secret);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return secretMatches(header.slice('Bearer '.length), secret);
 }
 
 /**

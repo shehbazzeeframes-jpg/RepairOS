@@ -657,9 +657,13 @@ export const LowStockReportRow = z.object({
   name: z.string(),
   categoryName: z.string().nullable(),
   onHand: Int,
-  reorderPoint: Int,
+  /** Sprint 7 (BF4): null for a negative product without a reorder point (the "Below zero" group). */
+  reorderPoint: Int.nullable(),
   onOrder: Int,
+  /** `suggestReorderQty` (the Sprint 4 rule); 0 when `covered`. */
   suggestedOrder: Int,
+  /** Sprint 7 (BF4): open POs already bring it above the reorder point ("Covered by open POs"). */
+  covered: z.boolean().optional(),
   supplierSku: z.string().nullable(),
   lastCostMinor: Minor.nullable().optional(),
   orderValueMinor: Minor.nullable().optional(),
@@ -668,8 +672,13 @@ export type LowStockReportRow = z.infer<typeof LowStockReportRow>;
 export const LowStockReportResponse = z.object({
   meta: ReportMeta,
   totals: z.object({ products: Int, suggestedUnits: Int, orderValueMinor: OptMinor }),
-  /** Grouped by preferred supplier; no supplier last (`supplierId` null). */
-  groups: z.array(z.object({ supplierId: z.string().nullable(), supplierName: z.string().nullable(), rows: z.array(LowStockReportRow) })),
+  /**
+   * Grouped by preferred supplier; no supplier after them (`supplierId` null); Sprint 7 (BF4): negative products
+   * without a reorder point last, in one group with `belowZero: true` ("Below zero").
+   */
+  groups: z.array(
+    z.object({ supplierId: z.string().nullable(), supplierName: z.string().nullable(), belowZero: z.literal(true).optional(), rows: z.array(LowStockReportRow) }),
+  ),
 });
 export type LowStockReportResponse = z.infer<typeof LowStockReportResponse>;
 

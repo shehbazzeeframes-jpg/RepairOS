@@ -37,11 +37,110 @@ describe('schema: row-level security', () => {
     expect(rows.length).toBe(TENANT_MODELS.length + 1);
   });
 
+  it('SEC-11: every tenant table (and shops) also FORCES row-level security', async () => {
+    const rows = await admin.$queryRaw<{ table: string; forced: boolean }[]>`
+      SELECT c.relname AS "table", c.relforcerowsecurity AS forced
+      FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+        AND (c.relname = 'shops' OR EXISTS (
+          SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'shopId' AND NOT a.attisdropped))
+      ORDER BY 1`;
+    expect(rows.filter((r) => !r.forced).map((r) => r.table)).toEqual([]);
+  });
+
+  it('SEC-11: every table without shopId is on the platform allow-list', async () => {
+    const rows = await admin.$queryRaw<{ table: string }[]>`
+      SELECT c.relname AS "table" FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname <> 'shops'
+        AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname IN ('shopId', 'shop_id') AND NOT a.attisdropped)
+      ORDER BY 1`;
+    expect(rows.map((r) => r.table)).toEqual(Object.keys(PLATFORM_TABLES).sort());
+  });
+
   it('the app role is not privileged and cannot delete shops', async () => {
     const [role] = await admin.$queryRaw<{ rolsuper: boolean; rolbypassrls: boolean; can_delete: boolean }[]>`
       SELECT rolsuper, rolbypassrls, has_table_privilege('repairos_app', 'public.shops', 'DELETE') AS can_delete
       FROM pg_roles WHERE rolname = 'repairos_app'`;
     expect(role).toEqual({ rolsuper: false, rolbypassrls: false, can_delete: false });
+  });
+});
+
+/** Tables that belong to no shop, and why (SEC-11). Adding one needs a reason here. */
+const PLATFORM_TABLES: Record<string, string> = {
+  _prisma_migrations: 'migration history',
+  users: 'Better Auth accounts (a user can belong to several shops)',
+  sessions: 'Better Auth sessions (read by user id; tokens never leave the API)',
+  accounts: 'Better Auth credentials',
+  verifications: 'Better Auth reset / verify tokens',
+  two_factors: 'Better Auth TOTP secrets and backup codes (encrypted), per user',
+  whatsapp_template_library: 'read-only reference data',
+  platform_audit_logs: 'account events (2FA, sessions, password, pilot codes); append-only',
+  pilot_codes: 'beta codes before any shop exists (hash only)',
+  early_access_requests: 'signed-out requests (no shop)',
+  user_announcement_dismissals: "a user's dismissed announcements (any shop)",
+};
+
+/** Every SECURITY DEFINER function and why it bypasses RLS (SEC-11). */
+const SECURITY_DEFINER_FUNCTIONS: Record<string, string> = {
+  app_billing_due_shops: 'daily billing job: ids of shops to process',
+  app_billing_fake_shops: 'billing:clear-fake support CLI: ids only',
+  app_billing_shop_by_stripe_ids: 'Stripe webhook: shop id for a customer/subscription id',
+  app_due_messages: 'notification worker: due message ids + shopId',
+  app_due_storage_cleanup: 'storage cleanup job: keys to delete',
+  app_erase_customer: 'GDPR erase across tables, scoped to the current shop',
+  app_erase_customer_sales: 'GDPR erase of sales documents, scoped to the current shop',
+  app_finish_storage_cleanup: 'storage cleanup job: marks done',
+  app_invitation_by_token_hash: 'invite link: id + shopId for a token hash',
+  app_low_stock_digest_shops: 'daily digest: shop ids',
+  app_mark_billing_webhook_event_processed: 'Stripe webhook bookkeeping',
+  app_mark_webhook_event_processed: 'provider webhook bookkeeping',
+  app_message_by_provider_id: 'provider status webhook: message id + shopId',
+  app_messaging_account_by_webhook_key: 'provider webhook: account by its URL key',
+  app_next_notification_work_at: 'worker scheduling: a timestamp only',
+  app_owned_shops_billing: "GET /api/me: the caller's owned shops' billing rows",
+  app_pending_notification_outbox: 'worker: outbox ids + shopId',
+  app_pilot_shop_ids: 'flags:set --all-pilots support CLI: ids only; refuses a tenant transaction',
+  app_public_link_by_token_hash: 'public status page: link id + shopId for a token hash',
+  app_purge_billing_webhook_events: 'retention purge',
+  app_purge_messaging: 'retention purge',
+  app_purge_ticket_idempotency_keys: 'retention purge',
+  app_record_billing_webhook_event: 'Stripe webhook dedupe',
+  app_record_webhook_event: 'provider webhook dedupe',
+  app_search_customers: 'search, scoped to app_current_shop_id()',
+  app_search_devices: 'search, scoped to app_current_shop_id()',
+  app_stock_integrity_check: 'stock check of ONE shop (SEC-12: NULL no longer means every shop)',
+  app_stock_integrity_check_all: 'nightly all-shops stock check; refuses a tenant transaction (SEC-12)',
+  app_sweep_unused_passcodes: 'retention sweep',
+  app_take_pending_webhook_events: 'webhook replay for one shop',
+  app_ticket_prices_include_tax: 'migration helper',
+};
+
+describe('schema: SECURITY DEFINER allow-list (SEC-11, SEC-12)', () => {
+  it('every SECURITY DEFINER function is listed with a reason', async () => {
+    const rows = await admin.$queryRaw<{ name: string }[]>`
+      SELECT DISTINCT p.proname AS name FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef ORDER BY 1`;
+    expect(rows.map((r) => r.name)).toEqual(Object.keys(SECURITY_DEFINER_FUNCTIONS).sort());
+  });
+
+  it('SEC-12: app_stock_integrity_check(NULL) without a shop returns nothing; the all-shops scan refuses a tenant tx', async () => {
+    const app = new PrismaClient({ datasourceUrl: process.env.APP_DATABASE_URL_TEST });
+    try {
+      expect(await app.$queryRaw<unknown[]>`SELECT * FROM app_stock_integrity_check(NULL)`).toEqual([]);
+      await expect(
+        app.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.shop_id', 'shop_x', true)`;
+          return tx.$queryRaw`SELECT * FROM app_stock_integrity_check_all()`;
+        }),
+      ).rejects.toThrow(/nightly job/);
+      await expect(
+        app.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.shop_id', 'shop_x', true)`;
+          return tx.$queryRaw`SELECT * FROM app_pilot_shop_ids()`;
+        }),
+      ).rejects.toThrow(/support scripts/);
+    } finally {
+      await app.$disconnect();
+    }
   });
 });
 

@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { HELP_SEARCH_MIN_LENGTH, searchHelp, type HelpSearchEntry } from '@/lib/help/search';
 import { useDebounced } from '@/lib/use-debounced';
 import { useSiteSession } from '@/lib/site-session';
+import { countLabel } from '@/lib/plural';
 
 function replaceQuery(q: string) {
   const url = new URL(window.location.href);
@@ -90,7 +91,7 @@ export function HelpSearch({
       {active ? (
         <VStack gap={3}>
           <Text aria-live="polite" color="secondary">
-            {results.length === 1 ? '1 article' : `${results.length} articles`} for “
+            {countLabel(results.length, 'article')} for “
             {debounced.trim()}”
           </Text>
           {results.length > 0 ? (

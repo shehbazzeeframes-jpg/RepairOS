@@ -79,6 +79,7 @@ import {
   templatePath,
   useImportBatch,
 } from '@/lib/imports-api';
+import { countLabel } from '@/lib/plural';
 import { countryLabel } from '@/lib/markets';
 import { useOnline } from '@/lib/online';
 import { can } from '@/lib/permissions';
@@ -141,8 +142,8 @@ export function uploadProblem(err: unknown, kind: ImportKindParam, locale: strin
       field: null,
       banner: {
         status: 'warning',
-        title: rows ? `This file has ${n(rows, locale)} rows` : 'This file has too many rows',
-        description: `Split it into files of up to ${n(max, locale)} rows and import them one after another.`,
+        title: rows ? `This file has ${countLabel(rows, 'row', locale)}` : 'This file has too many rows',
+        description: `Split it into files of up to ${countLabel(max, 'row', locale)} and import them one after another.`,
       },
     };
   }
@@ -329,7 +330,7 @@ function DryRunRows({ preview, onExpired }: { preview: DataImportPreviewResponse
         return (
           <VStack gap={1} hAlign="start">
             <Badge variant={o.variant} label={outcomeLabel(r)} />
-            {warnings ? <Badge variant="warning" label={`${warnings} warning${warnings === 1 ? '' : 's'}`} /> : null}
+            {warnings ? <Badge variant="warning" label={countLabel(warnings, 'warning', shop.locale)} /> : null}
           </VStack>
         );
       },
@@ -784,7 +785,7 @@ function Wizard({ kind }: { kind: ImportKindParam }) {
 
   const importable = dryRun?.counts.importable ?? 0;
   const tnp = dryRun?.ticketNumberPreview ?? null;
-  const confirmTitle = kind === 'customers' ? `Import ${n(importable, loc)} customers?` : `Import ${n(importable, loc)} open repairs?`;
+  const confirmTitle = `Import ${countLabel(importable, kind === 'customers' ? 'customer' : 'open repair', loc)}?`;
   const confirmDescription =
     kind === 'customers'
       ? 'No messages are sent to customers. You can undo this import for 7 days, as long as nothing it created has been used.'
@@ -916,7 +917,7 @@ function Wizard({ kind }: { kind: ImportKindParam }) {
                   ) : (
                     <Text color="secondary">No status column matched. Every repair starts in your first open status.</Text>
                   )}
-                  {unchosenStatuses ? <Banner status="error" title={`Choose a status for ${unchosenStatuses} value${unchosenStatuses === 1 ? '' : 's'}`} /> : null}
+                  {unchosenStatuses ? <Banner status="error" title={`Choose a status for ${countLabel(unchosenStatuses, 'value', loc)}`} /> : null}
                 </VStack>
               </Section>
             )}
@@ -940,10 +941,10 @@ function Wizard({ kind }: { kind: ImportKindParam }) {
             <Totals preview={dryRun} />
             <Text>
               {kind === 'customers'
-                ? `${n(dryRun.rowCount, loc)} rows: ${n(importable, loc)} will be imported${dryRun.counts?.error ? `, ${n(dryRun.counts.error, loc)} have errors and will be left out` : ''}.`
+                ? `${countLabel(dryRun.rowCount, 'row', loc)}: ${n(importable, loc)} will be imported${dryRun.counts?.error ? `, ${n(dryRun.counts.error, loc)} ${dryRun.counts.error === 1 ? 'has an error and' : 'have errors and'} will be left out` : ''}.`
                 : tnp
-                  ? `${n(importable, loc)} repairs will get ticket numbers ${tnp.fromLabel} to ${tnp.toLabel}.`
-                  : `${n(importable, loc)} repairs will be imported.`}
+                  ? `${countLabel(importable, 'repair', loc)} will get ${importable === 1 ? `ticket number ${tnp.fromLabel}` : `ticket numbers ${tnp.fromLabel} to ${tnp.toLabel}`}.`
+                  : `${countLabel(importable, 'repair', loc)} will be imported.`}
             </Text>
             {expired ? (
               <Banner
@@ -958,7 +959,7 @@ function Wizard({ kind }: { kind: ImportKindParam }) {
             {footer(
               () => setStep(1),
               <WriteButton
-                label={`Import ${n(importable, loc)} rows`}
+                label={`Import ${countLabel(importable, 'row', loc)}`}
                 variant="primary"
                 isDisabled={!dryRun.canCommit || importable === 0 || expired || !online}
                 tooltip={importable === 0 ? 'Nothing to import' : offlineTip}

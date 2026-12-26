@@ -174,7 +174,7 @@ test('CSV-04 browser: the Check step shows errors and offers the error CSV after
   await dialog.getByRole('button', { name: /^Import 1 valid row/ }).click();
   await expect(dialog.getByText('Products imported')).toBeVisible();
   const dl = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: /Download 1 rows? with errors/ }).or(dialog.getByRole('link', { name: /Download 1 rows? with errors/ })).click();
+  await dialog.getByRole('button', { name: /Download 1 row with errors/ }).or(dialog.getByRole('link', { name: /Download 1 row with errors/ })).click();
   const file = await dl;
   expect(file.suggestedFilename()).toMatch(/\.csv$/);
 });

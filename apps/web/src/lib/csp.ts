@@ -92,7 +92,11 @@ export function cspMode(env: Env = process.env): CspMode {
   return env.CSP_MODE?.trim().toLowerCase() === 'enforce' ? 'enforce' : 'report-only';
 }
 
-/** Embedded video players (tech lead U10): app and help pages; frames load only after the user clicks play. */
+/**
+ * Embedded video players (U10, story S8.2): allowed on `/help/*` only, and frames load only after the user clicks
+ * play. App pages send `frame-src 'none'` (QA OBS-2); their in-app video slots open the help article in a new tab.
+ * The app's own print and email previews are `srcdoc` frames, which frame-src doesn't govern.
+ */
 export const VIDEO_FRAME_SOURCES = ['https://www.youtube-nocookie.com', 'https://player.vimeo.com'] as const;
 
 /**
@@ -162,7 +166,7 @@ export function appCsp(nonce: string, opts: PageCspOptions = {}): string {
     `img-src ${img}`,
     "font-src 'self' data:",
     `connect-src ${connect}`,
-    `frame-src ${VIDEO_FRAME_SOURCES.join(' ')}`,
+    "frame-src 'none'",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "frame-ancestors 'none'",

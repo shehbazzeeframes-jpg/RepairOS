@@ -50,6 +50,7 @@ import { useOnline } from '@/lib/online';
 import { useSession } from '@/lib/shop-context';
 import { openSupport } from '@/lib/support';
 import { NewBackupCodesDialog, EnrolTwoFactorDialog, TurnOffTwoFactorDialog } from './TwoFactorDialogs';
+import { countLabel } from '@/lib/plural';
 
 const SESSION_LIMIT = 50;
 
@@ -108,7 +109,7 @@ function TwoFactorSection() {
           {lowBackupCodes(left) ? (
             <Banner
               status="warning"
-              title={`Only ${left} backup code${left === 1 ? '' : 's'} left`}
+              title={`Only ${countLabel(left ?? 0, 'backup code')} left`}
               description="Get new ones so you can still sign in if you lose your phone."
               endContent={<Button label="Get new backup codes" size="sm" variant="secondary" isDisabled={!online} tooltip={offline} onClick={() => setDialog('codes')} />}
             />
@@ -286,6 +287,9 @@ function ConfirmPasswordDialog({ submit, onClose }: { submit: (password: string)
   );
 }
 
+/** Below this the sessions table uses its 1024 layout (§9.8). */
+const SESSIONS_NARROW_QUERY = '(max-width: 1180px)';
+
 type PendingAction = ({ kind: 'one'; session: SessionListItem } | { kind: 'others'; count: number }) & { password?: string };
 
 function SessionsSection() {
@@ -293,8 +297,9 @@ function SessionsSection() {
   const qc = useQueryClient();
   const showToast = useToast();
   const online = useOnline();
-  // The 640 column keeps the IP under the device name (U33); at 1024 "Signed in" hides too (§9.8).
-  const isNarrow = useMediaQuery('(max-width: 1180px)');
+  // §9.8: desktop shows Device · Location · Signed in · Last active · action; at 1024 the IP (Location, U33) moves
+  // under the device name and "Signed in" hides. Below 1180 px the five columns don't fit (BUG-S7QA-05).
+  const isNarrow = useMediaQuery(SESSIONS_NARROW_QUERY);
   const sessions = useSessions();
   const [showAll, setShowAll] = useState(false);
   const [confirmOthers, setConfirmOthers] = useState(false);
@@ -315,7 +320,7 @@ function SessionsSection() {
       if (a.kind === 'one') showToast({ body: `Signed out ${sessionName(a.session)}` });
       else {
         const count = r && typeof r === 'object' && 'revoked' in r ? (r as { revoked: number }).revoked : a.count;
-        showToast({ body: `Signed out of ${count} other session${count === 1 ? '' : 's'}` });
+        showToast({ body: `Signed out of ${countLabel(count, 'other session')}` });
       }
     },
     onError: (e, a, ctx) => {
@@ -341,7 +346,7 @@ function SessionsSection() {
     {
       key: 'device',
       header: 'Device',
-      width: proportional(1, { minWidth: 220 }),
+      width: proportional(2, { minWidth: 220 }),
       renderCell: (s) => (
         <HStack gap={2} vAlign="center">
           <Icon icon={DEVICE_ICON[s.deviceKind]} size="sm" color="secondary" />
@@ -350,7 +355,7 @@ function SessionsSection() {
               <Text>{sessionName(s)}</Text>
               {s.isCurrent ? <Badge variant="info" label="This device" /> : null}
             </HStack>
-            {s.ipAddress ? (
+            {isNarrow && s.ipAddress ? (
               <Text type="supporting" color="secondary">
                 {s.ipAddress}
               </Text>
@@ -362,13 +367,20 @@ function SessionsSection() {
     ...(isNarrow
       ? []
       : [
-          { key: 'created', header: 'Signed in', width: pixel(170), renderCell: (s: SessionListItem) => <Timestamp value={s.createdAt} format="date_time" timezoneID={shop.timezone} /> },
+          {
+            key: 'location',
+            header: 'Location',
+            width: proportional(1, { minWidth: 128 }),
+            renderCell: (s: SessionListItem) => (s.ipAddress ? <Text hasTabularNumbers>{s.ipAddress}</Text> : <Text color="secondary">Unknown</Text>),
+          },
+          { key: 'created', header: 'Signed in', width: pixel(184), renderCell: (s: SessionListItem) => <Timestamp value={s.createdAt} format="date_time" timezoneID={shop.timezone} /> },
         ]),
     { key: 'last', header: 'Last active', width: pixel(140), renderCell: (s) => <Timestamp value={s.lastActiveAt} format="relative" isLive /> },
     {
       key: 'action',
       header: <VisuallyHidden>Actions</VisuallyHidden>,
-      width: pixel(104),
+      // Fits the whole "Sign out" sm button plus the cell padding (BUG-S7QA-05: it was cut to "Sign o…").
+      width: pixel(120),
       renderCell: (s) =>
         s.isCurrent ? null : (
           <Button
@@ -411,7 +423,7 @@ function SessionsSection() {
       <AlertDialog
         isOpen={confirmOthers}
         onOpenChange={setConfirmOthers}
-        title={`Sign out of ${others} other session${others === 1 ? '' : 's'}?`}
+        title={`Sign out of ${countLabel(others, 'other session')}?`}
         description="Anyone using RepairOS on those devices will need to sign in again."
         actionLabel="Sign out others"
         isActionLoading={run.isPending}
@@ -430,15 +442,16 @@ function SessionsSection() {
 function relative(iso: string): string {
   const mins = Math.round((Date.now() - Date.parse(iso)) / 60_000);
   if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} minute${mins === 1 ? '' : 's'} ago`;
+  if (mins < 60) return `${countLabel(mins, 'minute')} ago`;
   const h = Math.round(mins / 60);
-  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+  if (h < 24) return `${countLabel(h, 'hour')} ago`;
   const d = Math.round(h / 24);
-  return `${d} day${d === 1 ? '' : 's'} ago`;
+  return `${countLabel(d, 'day')} ago`;
 }
 
 export function SecurityPage() {
   const { me } = useSession();
+  const isNarrow = useMediaQuery(SESSIONS_NARROW_QUERY);
   return (
     <VStack gap={5}>
       <title>Security · RepairOS</title>
@@ -447,6 +460,9 @@ export function SecurityPage() {
       <VStack gap={5} width="100%" maxWidth={640}>
         <TwoFactorSection />
         <PasswordSection />
+      </VStack>
+      {/* The sessions table needs more than the 640 settings column for its five desktop columns (§9.8, BUG-S7QA-05). */}
+      <VStack width="100%" maxWidth={isNarrow ? 640 : 960}>
         <SessionsSection />
       </VStack>
     </VStack>

@@ -291,12 +291,10 @@ test.describe('S7 import wizard UI', () => {
     await page.screenshot({ path: shot7('import-dry-run-1024'), fullPage: true });
     await axe(page, 'import dry run');
     await noHorizontalScroll(page, 'import dry run @1024');
-    // Copy: the button reads "Import 1 rows" and the confirm "Import 1 customers?" (pluralisation, reported).
-    await page.getByRole('button', { name: /^Import 1 rows?$/ }).click();
+    // Copy (BUG-S7QA-04, fixed): counts of one read in the singular.
+    await page.getByRole('button', { name: 'Import 1 row', exact: true }).click();
     const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'));
-    await expect(confirm.getByText(/Import 1 customers?\?/)).toBeVisible();
-    const pluralTitle = await confirm.getByText(/Import 1 customers?\?/).innerText();
-    test.info().annotations.push({ type: 'copy', description: `confirm title: ${pluralTitle}` });
+    await expect(confirm.getByText('Import 1 customer?', { exact: true })).toBeVisible();
     await confirm.getByRole('button', { name: 'Import' }).click();
     await expect(page.getByRole('button', { name: /Go to step 5: Done/ })).toBeVisible();
     await expect.poll(async () => (await ctx.get('/api/imports').then((r) => r.json())).items?.[0]?.status, { timeout: 60_000 }).toMatch(/COMPLETED/);
@@ -308,14 +306,17 @@ test.describe('S7 import wizard UI', () => {
     await axe(page, 'settings imports');
     await noHorizontalScroll(page, 'settings imports @1024');
     const row = page.getByRole('table', { name: 'Imports' }).getByRole('row').filter({ hasText: 'qa-customers.csv' });
-    test.info().annotations.push({ type: 'copy', description: `history row: ${await row.innerText()}` });
+    const rowText = await row.innerText();
+    expect(rowText).not.toMatch(/\b1 (errors|rows|customers)\b/);
     await row.getByRole('link').first().click();
     await expect(page).toHaveURL(/settings\/imports\/.+/);
     await axe(page, 'import detail');
     await page.getByRole('button', { name: /undo import/i }).click();
     const dlg = page.getByRole('alertdialog', { name: 'Undo this import?' });
     await expect(dlg.getByText(/Details it filled in on existing customers stay as they are/)).toBeVisible();
-    test.info().annotations.push({ type: 'copy', description: `undo dialog: ${await dlg.innerText()}` });
+    const undoText = await dlg.innerText();
+    expect(undoText).toMatch(/deletes the 1 customer and \d+ devices? this import created/);
+    expect(undoText).not.toMatch(/\b1 (customers|devices)\b/);
     await page.screenshot({ path: shot7('import-undo-dialog-1024') });
     await axe(page, 'undo dialog');
     await dlg.getByRole('button', { name: 'Undo import' }).click();

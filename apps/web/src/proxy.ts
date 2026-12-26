@@ -16,8 +16,8 @@ import { SITE_PREFIX, hasSessionCookie, isSitePath, requestRegion, siteRewritePa
  *   is public (G24). Direct requests for the internal `/site/*` paths are 404.
  * - Every page gets a CSP (Sprint 7 S8, review SEC-05; `pageSecurity` in lib/csp.ts), chosen for the page actually
  *   rendered (the rewrite target): a per-request nonce for the app and the public pages (Next reads the nonce from
- *   the request's CSP header and puts it on its scripts), a no-nonce policy for the prebuilt site variants (video
- *   frames allowed on help pages only, U10). Report-Only until CSP_MODE=enforce; `/s/*` and `/u/*` are always
+ *   the request's CSP header and puts it on its scripts), a no-nonce policy for the prebuilt site variants. Video
+ *   frames (youtube-nocookie, Vimeo) are allowed on `/help/*` only (U10, S8.2); app pages send `frame-src 'none'`. Report-Only until CSP_MODE=enforce; `/s/*` and `/u/*` are always
  *   enforced. The other security headers (HSTS, nosniff, Referrer-Policy, X-Frame-Options, Permissions-Policy) come
  *   from next.config.ts `headers()`, for every path.
  */

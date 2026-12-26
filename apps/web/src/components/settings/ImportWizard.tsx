@@ -40,6 +40,7 @@ import { formatMoney } from '@/lib/format';
 import { useSession } from '@/lib/shop-context';
 import { apiPath, qk3 } from '@/lib/sprint3-queries';
 import { apiFetch } from '@/lib/api';
+import { countLabel } from '@/lib/plural';
 
 const OUTCOME: Record<ImportRowOutcome, { label: string; variant: 'success' | 'info' | 'neutral' | 'error' }> = {
   CREATE: { label: 'Create', variant: 'success' },
@@ -224,7 +225,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
             <HStack gap={2} hAlign="end" wrap="wrap">
               {result.skipped > 0 && result.errorCsvUrl ? (
                 <Button
-                  label={`Download ${result.skipped} rows with errors`}
+                  label={`Download ${countLabel(result.skipped, 'row')} with errors`}
                   onClick={() =>
                     void downloadFile(result.errorCsvUrl!, 'price-list-errors.csv').catch((e) =>
                       showToast({ body: errorMessage(e), type: 'error' }),

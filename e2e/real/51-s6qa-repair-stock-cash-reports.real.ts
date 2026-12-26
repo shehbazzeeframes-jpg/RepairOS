@@ -159,8 +159,9 @@ test('LOW-01 low stock: at or below reorder point, on order from open POs, sugge
   const rx = (acmeG.rows as Json[]).find((q) => q.productId === x.id);
   const ry = (acmeG.rows as Json[]).find((q) => q.productId === y.id);
   expect(rx).toMatchObject({ onHand: 1, reorderPoint: 5, onOrder: 0, suggestedOrder: 6, lastCostMinor: 400, orderValueMinor: 2400 });
-  // No reorderQty: reorder point − on hand − on order = 4 − 2 − 1 = 1.
-  expect(ry).toMatchObject({ onHand: 2, onOrder: 1, suggestedOrder: 1 });
+  // No reorderQty: the Sprint 4 rule (`suggestReorderQty`, BF4) restocks to above the reorder point:
+  // reorder point − (on hand + on order) + 1 = 4 − 3 + 1 = 2.
+  expect(ry).toMatchObject({ onHand: 2, onOrder: 1, suggestedOrder: 2 });
   expect((acmeG.rows as Json[]).find((q) => q.productId === fine.id)).toBeUndefined();
   expect((groups[groups.length - 1]!.rows as Json[]).map((q) => q.productId)).toContain(z.id);
   // Dashboard Low stock tile = report count.

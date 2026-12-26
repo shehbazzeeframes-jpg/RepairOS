@@ -1,5 +1,9 @@
 'use client';
 
+import { ResendEmailButton } from '@/components/FrameBanners';
+import { useEmailVerified } from '@/lib/email-verified';
+import { isApiRequestError } from '@/lib/api';
+
 /*
  * Settings → Billing (spec sprint6 §9–§10, §11.3). Owner (`billing.manage`): GET /api/billing (BillingDetails), all
  * plan states, checkout / bundle return handling, switch to annual, extra users, SMS bundle, portal, Test controls
@@ -177,6 +181,15 @@ function IntervalChoice({ d, interval, onChange }: { d: BillingDetails; interval
   );
 }
 
+/** §9.10: warning banner inside the Plan card while the owner's email isn't verified. */
+function VerifyEmailBanner({ title }: { title: string }) {
+  return <Banner status="warning" title={title} description="Check your inbox for the link from RepairOS." endContent={<ResendEmailButton />} />;
+}
+
+function isEmailNotVerified(err: unknown): boolean {
+  return isApiRequestError(err) && err.body.code === 'EMAIL_NOT_VERIFIED';
+}
+
 function SubscribeBlock({ d, note }: { d: BillingDetails; note?: ReactNode }) {
   const { shop } = useSession();
   const [interval, setInterval] = useState<BillingInterval>('month');
@@ -189,6 +202,7 @@ function SubscribeBlock({ d, note }: { d: BillingDetails; note?: ReactNode }) {
       goTo(r.url);
     },
   );
+  const verify = useEmailVerified();
   return (
     <VStack gap={3}>
       <IntervalChoice d={d} interval={interval} onChange={setInterval} />
@@ -196,10 +210,19 @@ function SubscribeBlock({ d, note }: { d: BillingDetails; note?: ReactNode }) {
         {chargeNote(d, amount, shop.locale)}
       </Text>
       {note}
+      {/* Spec sprint7 §9.10 (G5): Subscribe waits for a verified email; a 403 from another tab shows the same banner. */}
+      {!verify.verified || isEmailNotVerified(a.error) ? <VerifyEmailBanner title="Verify your email to subscribe" /> : null}
       <HStack>
-        <Button label={a.busy ? 'Opening checkout…' : 'Subscribe'} variant="primary" isLoading={a.busy} isDisabled={!d.actions.subscribe} onClick={a.run} />
+        <Button
+          label={a.busy ? 'Opening checkout…' : 'Subscribe'}
+          variant="primary"
+          isLoading={a.busy}
+          isDisabled={!d.actions.subscribe || !verify.verified}
+          tooltip={verify.gateTooltip}
+          onClick={a.run}
+        />
       </HStack>
-      <InlineError error={a.error} />
+      {isEmailNotVerified(a.error) ? null : <InlineError error={a.error} />}
     </VStack>
   );
 }
@@ -257,6 +280,7 @@ function PlanSection({ d }: { d: BillingDetails }) {
   const showToast = useToast();
   const refresh = useRefreshBilling();
   const [annual, setAnnual] = useState(false);
+  const verify = useEmailVerified();
   const date = (iso: string | null, y = true) => (iso ? billingDate(iso, shop.locale, y) : '');
   const resume = useAction(resumeSubscription, async () => {
     await refresh();
@@ -337,7 +361,7 @@ function PlanSection({ d }: { d: BillingDetails }) {
         {endsOn ?? (
           <HStack gap={2} wrap="wrap">
             <ManageBillingButton />
-            {d.actions.switchToAnnual ? <Button label="Switch to annual" variant="ghost" onClick={() => setAnnual(true)} /> : null}
+            {d.actions.switchToAnnual ? <Button label="Switch to annual" variant="ghost" isDisabled={!verify.verified} tooltip={verify.gateTooltip} onClick={() => setAnnual(true)} /> : null}
           </HStack>
         )}
       </VStack>
@@ -360,7 +384,7 @@ function PlanSection({ d }: { d: BillingDetails }) {
         ) : null}
         <HStack gap={2} wrap="wrap">
           <ManageBillingButton />
-          {d.actions.switchToAnnual ? <Button label="Switch to annual" variant="ghost" onClick={() => setAnnual(true)} /> : null}
+          {d.actions.switchToAnnual ? <Button label="Switch to annual" variant="ghost" isDisabled={!verify.verified} tooltip={verify.gateTooltip} onClick={() => setAnnual(true)} /> : null}
         </HStack>
       </VStack>
     );
@@ -588,6 +612,7 @@ function takeCreditsBefore(shopId: string): number | null {
 }
 
 function SmsSection({ status, d, returnBanner }: { status: BillingStatusResponse; d: BillingDetails | null; returnBanner: ReactNode }) {
+  const verify = useEmailVerified();
   const { sms } = status;
   const { shop } = useSession();
   const pct = sms.allowance ? sms.used / sms.allowance : 0;
@@ -624,8 +649,8 @@ function SmsSection({ status, d, returnBanner }: { status: BillingStatusResponse
             label={`Buy ${bundle.segments.toLocaleString()} SMS · ${formatMoney(bundle.amountMinor, { currency: d.prices.currency, locale: shop.locale })}`}
             variant="secondary"
             isLoading={a.busy}
-            isDisabled={!d.actions.buySmsBundle}
-            tooltip={!d.actions.buySmsBundle ? 'Subscribe to buy SMS bundles.' : undefined}
+            isDisabled={!d.actions.buySmsBundle || !verify.verified}
+            tooltip={!verify.verified ? verify.gateTooltip : !d.actions.buySmsBundle ? 'Subscribe to buy SMS bundles.' : undefined}
             onClick={a.run}
           />
         </HStack>

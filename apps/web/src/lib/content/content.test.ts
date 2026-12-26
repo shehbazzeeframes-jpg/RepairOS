@@ -41,16 +41,10 @@ function appRouteManifest(): Set<string> {
 }
 
 /**
- * Routes from Sprint 7 features being built on other branches (imports, account security). Articles about them are
- * drafts; remove an entry once its page is merged (the test then checks it for real).
+ * Routes from Sprint 7 features still being built on other branches. Articles about them are drafts; remove an entry
+ * once its page is merged (the test then checks it for real). Imports and account security are merged (feat/s7-app).
  */
-const PENDING_ROUTES = new Set([
-  '/customers/import',
-  '/tickets/import',
-  '/settings/imports',
-  '/settings/imports/[batchId]',
-  '/profile/security',
-]);
+const PENDING_ROUTES = new Set<string>([]);
 
 /** Story HC1.6 launch articles + PB5.4. */
 const LAUNCH_SLUGS = [

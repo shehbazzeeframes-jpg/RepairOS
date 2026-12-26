@@ -7,7 +7,7 @@ import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PASSWORD_MIN_LENGTH } from '@repairos/contracts';
+import { PASSWORD_RULES_DESCRIPTION } from '@repairos/contracts';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -56,7 +56,7 @@ function ResetPassword() {
       <AuthLayout title="Password updated">
         <VStack gap={4}>
           <Text>Your password has been changed. Sign in with your new password.</Text>
-          <Button label="Sign in" variant="primary" width="100%" href="/sign-in" />
+          <Button label="Sign in" variant="primary" width="100%" href="/sign-in?passwordReset=1" />
         </VStack>
       </AuthLayout>
     );
@@ -84,7 +84,7 @@ function ResetPassword() {
             label="New password"
             type="password"
             autoComplete="new-password"
-            description={`At least ${PASSWORD_MIN_LENGTH} characters.`}
+            description={PASSWORD_RULES_DESCRIPTION}
             hasAutoFocus
           />
           <FormTextInput

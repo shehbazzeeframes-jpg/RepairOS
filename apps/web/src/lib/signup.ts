@@ -30,18 +30,11 @@ export function checkPilotCode(input: PilotCodeCheckInput): Promise<PilotCodeChe
   return apiFetch(PILOT_CODE_CHECK_PATH, PilotCodeCheckResponse, { method: 'POST', json: input });
 }
 
-/** Onboarding: the country a pilot code reserved (U18). A 404 (API not deployed yet) means no lock. */
+/** Onboarding: the country a pilot code reserved (U18). Always 200; `{}` when there is no lock. */
 export function useOnboardingDefaults() {
   return useQuery({
     queryKey: ['onboarding', 'defaults'],
-    queryFn: async () => {
-      try {
-        return await apiFetch(ONBOARDING_DEFAULTS_PATH, OnboardingDefaultsResponse);
-      } catch (err) {
-        if (isApiRequestError(err) && err.status === 404) return {};
-        throw err;
-      }
-    },
+    queryFn: () => apiFetch(ONBOARDING_DEFAULTS_PATH, OnboardingDefaultsResponse),
     staleTime: Infinity,
     retry: 1,
   });

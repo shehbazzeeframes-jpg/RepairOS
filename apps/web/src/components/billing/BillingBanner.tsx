@@ -24,6 +24,7 @@ import {
 import { goTo, openPortal } from '@/lib/billing-api';
 import { errorMessage } from '@/lib/errors';
 import { useSession } from '@/lib/shop-context';
+import { openSupport } from '@/lib/support';
 import { todayInZone } from '@/lib/timezone';
 
 /** "Update card": opens the provider portal (owner) in the same tab (D21). */
@@ -65,6 +66,15 @@ export function BillingBanner() {
   if (copy.action?.kind === 'portal') end = <PortalButton label={copy.action.label} />;
   else if (copy.action)
     end = <Button label={copy.action.label} size="sm" variant={copy.action.kind === 'resume' ? 'secondary' : 'primary'} href={copy.action.href} />;
+  // Spec sprint7 U27: the owner's read-only banner also offers Contact support.
+  if (billing.mode === 'READ_ONLY' && billing.isOwnerBilling) {
+    end = (
+      <HStack gap={2}>
+        {end}
+        <Button label="Contact support" size="sm" variant="ghost" onClick={() => openSupport({ topic: 'BILLING' })} />
+      </HStack>
+    );
+  }
   return (
     <Banner
       status={copy.status}

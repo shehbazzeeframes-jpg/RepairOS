@@ -153,14 +153,18 @@ test.describe('help center', () => {
     await expect(page.getByRole('heading', { level: 3, name: 'In the UK' })).toBeHidden();
   });
 
-  test('category and what\u2019s new; drafts are not built in production', async ({ page }) => {
+  test('category and what\u2019s new; unknown articles are not found', async ({ page }) => {
     await mockSite(page);
     await page.goto('/help/c/sales');
     await expect(page.getByRole('heading', { level: 1, name: 'Sales & register' })).toBeVisible();
     await page.goto('/help/whats-new');
     await expect(page.getByRole('heading', { level: 1, name: "What's new" })).toBeVisible();
-    const res = await page.goto('/help/import-open-repairs');
-    expect(res?.status()).toBe(404);
+    // The import and account-security articles are published now that their app routes exist (feat/s7-app);
+    // drafts staying out of the build is covered by lib/content/content.test.ts.
+    const published = await page.goto('/help/import-open-repairs');
+    expect(published?.status()).toBe(200);
+    const missing = await page.goto('/help/not-an-article');
+    expect(missing?.status()).toBe(404);
   });
 
   test('help data JSON for the in-app side', async ({ request }) => {

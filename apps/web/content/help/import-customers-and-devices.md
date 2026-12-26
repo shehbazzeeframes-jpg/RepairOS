@@ -8,7 +8,7 @@ routes: ["/customers/import", "/settings/imports", "/settings/imports/[batchId]"
 video:
   provider: none
   title: "Import customers and devices"
-status: draft
+status: published
 updated: 2026-12-20
 order: 1
 related: [import-open-repairs, import-products-and-services, getting-started-in-15-minutes]

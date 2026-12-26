@@ -43,7 +43,7 @@ export function searchItems(
     for (const t of r.tickets) {
       items.push({
         id: `ticket:${t.id}`,
-        label: `${t.numberLabel} · ${t.customerDisplayName}`,
+        label: t.externalRef ? `${t.numberLabel} · Previous system #${t.externalRef.replace(/^#/, "")} · ${t.customerDisplayName}` : `${t.numberLabel} · ${t.customerDisplayName}`,
         auxiliaryData: {
           group: 'Tickets',
           description: `${t.deviceLabel} · ${t.status.name}`,

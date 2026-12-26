@@ -5,7 +5,7 @@ area: importing
 roles: [OWNER, MANAGER]
 markets: [all]
 routes: ["/tickets/import"]
-status: draft
+status: published
 updated: 2026-12-20
 order: 2
 related: [import-customers-and-devices, checkout-split-payments-and-refunds, statuses-and-automatic-messages]

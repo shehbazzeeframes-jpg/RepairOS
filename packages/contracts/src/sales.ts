@@ -701,6 +701,8 @@ export const SalePreviewTicket = z.object({
   approvedQuoteRevision: z.number().int().nullable(),
   deposits: z.array(DepositSummary),
   depositNetMinor: z.number().int(),
+  /** Sprint 7 (contract ask 14, U37): a deposit paid in the previous system, offered as "Paid before RepairOS". */
+  importedDeposit: z.object({ amountMinor: z.number().int().min(0), currency: z.string().length(3) }).nullable().optional(),
 });
 export type SalePreviewTicket = z.infer<typeof SalePreviewTicket>;
 

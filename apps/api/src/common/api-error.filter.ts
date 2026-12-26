@@ -1,5 +1,5 @@
 import { type ArgumentsHost, Catch, type ExceptionFilter, HttpException, Logger } from '@nestjs/common';
-import type { ApiError } from '@repairos/contracts';
+import { type ApiError, API_ERROR_MESSAGES, SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS } from '@repairos/contracts';
 import { InvalidStockMoveError, retryableSqlState } from '@repairos/db';
 import type { Response } from 'express';
 import { ApiException, STATUS_TO_CODE } from './errors';
@@ -21,6 +21,21 @@ export function isPrivilegeViolation(e: unknown): boolean {
   if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return false;
   const meta = (e as { meta?: { code?: unknown } }).meta;
   return meta?.code === '42501' || /code: "42501"/.test(e.message);
+}
+
+const TX_START_TIMEOUT = /Unable to start a transaction in the given time/i;
+
+/**
+ * PERF-02: the request could not get a database connection or start its transaction in time (overload, not a bug):
+ * P2024 "Timed out fetching a new connection from the connection pool", and P2028 "Unable to start a transaction in
+ * the given time" (interactive `tx()` and the batch transaction of a scoped call). Nothing ran, so the client may
+ * retry. Other P2028 errors (a transaction that expired while running) stay 500.
+ */
+export function isDbOverloaded(e: unknown): boolean {
+  if (!(e instanceof Error) || !e.name.startsWith('PrismaClient')) return false;
+  const code = (e as { code?: unknown }).code;
+  if (code === 'P2024') return true;
+  return TX_START_TIMEOUT.test(e.message);
 }
 
 /** Fixed, parser-independent messages: never echo body-parser internals. */
@@ -63,6 +78,10 @@ export function toApiError(exception: unknown): ApiError {
     };
   }
 
+  if (isDbOverloaded(exception)) {
+    return { statusCode: 503, code: 'SERVICE_UNAVAILABLE', message: API_ERROR_MESSAGES.SERVICE_UNAVAILABLE! };
+  }
+
   // Treated as "not found" so the response never confirms another shop's data exists.
   if (isPrivilegeViolation(exception)) return { statusCode: 404, code: 'NOT_FOUND', message: 'Not found' };
 
@@ -84,6 +103,8 @@ export function toApiError(exception: unknown): ApiError {
  * header (exposed through CORS), so the web's "Page could not load" can show it for support.
  */
 export function sendApiError(res: Response, body: ApiError): void {
+  // PERF-02: every 503 SERVICE_UNAVAILABLE tells the client when to retry.
+  if (body.code === 'SERVICE_UNAVAILABLE' && !res.getHeader('Retry-After')) res.setHeader('Retry-After', String(SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS));
   const id = res.getHeader('x-request-id');
   res.status(body.statusCode).json(typeof id === 'string' ? { ...body, requestId: id } : body);
 }
@@ -99,6 +120,12 @@ export class ApiErrorFilter implements ExceptionFilter {
       this.logger.warn(
         `SECURITY: database privilege/RLS violation on ${req.method} ${redactSecrets(req.url ?? '')} user=${req.auth?.user?.id ?? 'anonymous'} ` +
           `activeShop=${JSON.stringify(req.auth?.activeShop ?? null)}: ${exception instanceof Error ? exception.message.split('\n').pop() : ''}`,
+      );
+    } else if (isDbOverloaded(exception)) {
+      // Alert on this line (pool too small or saturated); not an error stack per request under load.
+      const req = host.switchToHttp().getRequest<{ method?: string; route?: { path?: string } }>();
+      this.logger.warn(
+        `ALERT db-overloaded code=${String((exception as { code?: unknown }).code ?? '-')} ${req.method ?? ''} ${req.route?.path ?? ''}: ${exception instanceof Error ? exception.message.split('\n').pop() : ''}`,
       );
     } else if (retryableSqlState(exception) !== null) {
       this.logger.warn(`Transaction gave up after retries: ${exception instanceof Error ? exception.message.split('\n').pop() : ''}`);

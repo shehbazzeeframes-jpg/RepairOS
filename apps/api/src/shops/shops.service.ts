@@ -98,6 +98,15 @@ export class ShopsService {
   async creationState(userId: string, now = new Date()): Promise<ShopCreation & { owned: number }> {
     // Review fix 11: one query for every owned shop's billing row (was a transaction per shop on each GET /api/me).
     const owned = await this.prisma.forUser(userId, (tx) => ownedShopsBilling(tx));
+    return this.creationStateFrom(owned, userId, now);
+  }
+
+  /** PERF-01: the same decision from snapshots the caller already read (`ownedShopsBilling` in its own transaction). */
+  async creationStateFrom(
+    owned: Awaited<ReturnType<typeof ownedShopsBilling>>,
+    userId: string,
+    now = new Date(),
+  ): Promise<ShopCreation & { owned: number }> {
     if (owned.length >= this.config.shopOwnedLimit)
       return { allowed: false, reason: 'CAP', blockingShop: null, owned: owned.length };
     for (const snap of owned) {

@@ -13,6 +13,12 @@ export const ApiErrorCode = z.enum([
   'CONFLICT',
   'RATE_LIMITED',
   'INTERNAL',
+  /**
+   * PERF-02: the server is overloaded (no database connection or transaction slot in time). Nothing was done; the
+   * response carries `Retry-After` (seconds, `SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS`). Safe to retry; writes with an
+   * Idempotency-Key replay as usual.
+   */
+  'SERVICE_UNAVAILABLE',
   // shops (§7)
   'SHOP_LIMIT_REACHED',
   // staff (§2)
@@ -192,6 +198,9 @@ export const ApiErrorCode = z.enum([
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
+/** PERF-02: `Retry-After` (seconds) of a 503 SERVICE_UNAVAILABLE. */
+export const SERVICE_UNAVAILABLE_RETRY_AFTER_SECONDS = 2;
+
 /** HTTP status per code. */
 export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   VALIDATION_FAILED: 400,
@@ -201,6 +210,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   CONFLICT: 409,
   RATE_LIMITED: 429,
   INTERNAL: 500,
+  SERVICE_UNAVAILABLE: 503,
   SHOP_LIMIT_REACHED: 403,
   SEAT_LIMIT_REACHED: 403,
   ALREADY_MEMBER: 409,
@@ -366,6 +376,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
 export const BALANCE_DUE_COVERED_MESSAGE = '{ticket} is fully covered by deposits. Check out to issue the invoice.';
 
 export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
+  SERVICE_UNAVAILABLE: 'RepairOS is busy right now. Try again in a few seconds.',
   FORBIDDEN: 'Your role does not allow this action',
   SHOP_LIMIT_REACHED: 'You can own up to 10 shops. Contact support if you need more.',
   SEAT_LIMIT_REACHED:

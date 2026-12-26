@@ -27,7 +27,8 @@ let sessionA: string;
 const DAY = 86_400_000;
 /** Measured statements of GET /api/dashboard for an Owner with every block (see the budget test). */
 /** Sprint 7 (BF3): 32 → 29 (registers + balance due + ready badges in one statement; the checklist reads its flag itself). */
-const BUDGET = 29;
+/** PERF-01: 29 → 20 (session + user in one statement, queue rows in one statement, sales today in the sales statement). */
+const BUDGET = 20;
 
 const dashboard = async (agent: ShopTeam['owner']['agent']) => DashboardSummary.parse((await agent.get('/api/dashboard').expect(200)).body);
 
@@ -341,10 +342,10 @@ describe('statement budget (§P1.5, P4.6)', () => {
     const used = prisma.statementCount - before;
     if (process.env.DEBUG_STATEMENTS) console.log(`${used} statements\n${prisma.statementLog.join('\n')}`);
     prisma.statementLog = null;
-    // Measured 32: auth + Sprint 2/5 blocks (queue items with their badges, registers) ~20; Sprint 6 adds 12
-    // (business = the report functions, 9; waiting for pickup 1; billing snapshot 1; getting started 1). With
-    // dedicated one-statement tiles it was 24. The story's 8 is not met: see the hand-off notes; this guards against
-    // regressions.
+    // Measured 20 (PERF-01): auth 2 (session + user, memberships); shop 1, counts 1, queue 1-2 + its rows 1, sales 1;
+    // Sprint 6 business = the report functions 9, waiting for pickup 1, billing snapshot 1, getting started 1. The
+    // story's 8 is not met (the report functions are shared with the reports); this guards against regressions.
+    // Round trips and transactions: apps/api/test/perf-round-trips.test.ts.
     expect(used).toBeLessThanOrEqual(BUDGET);
   });
 });

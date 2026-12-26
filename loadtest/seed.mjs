@@ -27,8 +27,8 @@ const TOKENS_PER_SHOP = Number(arg('tokens', '20'));
 const LARGE_CUSTOMERS = Number(arg('large-customers', '5000'));
 const LARGE_TICKETS = Number(arg('large-tickets', '10000'));
 const API = (process.env.LOADTEST_API ?? 'http://localhost:54080').replace(/\/$/, '');
-const ORIGIN = process.env.LOADTEST_ORIGIN ?? 'http://lt-web:3000';
-const DB = process.env.LOADTEST_DATABASE_URL ?? 'postgresql://repairos:loadtest@localhost:55432/repairos_loadtest';
+const ORIGIN = process.env.LOADTEST_ORIGIN ?? 'https://lt-web:3000';
+const DB = process.env.LOADTEST_DATABASE_URL ?? `postgresql://repairos:loadtest@localhost:55432/${process.env.LT_DB ?? 'repairos_loadtest'}`;
 export const PASSWORD = 'Loadtest-Pass-123!';
 
 const host = new URL(API).hostname;
@@ -36,8 +36,8 @@ if (!['localhost', '127.0.0.1', 'lt-lb', 'host.docker.internal'].includes(host) 
   console.error(`[seed] refusing to seed ${API}: load tests run against the local Docker stack only (story G12).`);
   process.exit(2);
 }
-if (!/repairos_loadtest/.test(new URL(DB).pathname)) {
-  console.error('[seed] refusing: LOADTEST_DATABASE_URL must point at the repairos_loadtest database.');
+if (!/^\/repairos_(loadtest|s7lt)\w*$/.test(new URL(DB).pathname)) {
+  console.error('[seed] refusing: LOADTEST_DATABASE_URL must point at a load-test database (repairos_loadtest*, repairos_s7lt*).');
   process.exit(2);
 }
 
@@ -91,6 +91,8 @@ async function seedShop(i) {
   const email = `lt-owner-${i}@loadtest.test`;
   const c = client();
   const signUp = await c.call('POST', '/api/auth/sign-up/email', { name: `Load Owner ${i}`, email, password: PASSWORD });
+  // SEC-06 (Sprint 7): sign-up never signs in (same answer for new and existing emails); sign in like the web app.
+  await c.call('POST', '/api/auth/sign-in/email', { email, password: PASSWORD });
   const shop = await c.call('POST', '/api/shops', { name: `Load Shop ${i}`, country });
   c.setShop(shop.id);
   const statuses = (await c.call('GET', '/api/ticket-statuses')).items.map((s) => ({ id: s.id, name: s.name, category: s.category }));

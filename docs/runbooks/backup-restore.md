@@ -42,6 +42,10 @@ unreadable, so make the second copy the same day.
      instead);
    - variables: `BACKUP_AGE_RECIPIENT` (public key), `BACKUP_DEST` (`s3://bucket/repairos`), `BACKUP_S3_ENDPOINT`
      (e.g. `https://<account>.r2.cloudflarestorage.com`), `BACKUP_S3_REGION` (`auto` for R2);
+   - **protection rules (required):** Required reviewers = the tech lead (so every run that can read these secrets
+     waits for approval, including the nightly one: approve it or accept that runs wait), and Deployment branches =
+     `main` only. Without them any workflow on any branch that names the environment can read the database URL and
+     bucket keys. Check it on the environment page before setting `BACKUPS_ENABLED`;
    - repository variable `BACKUPS_ENABLED=true`.
 4. Run the workflow by hand (Actions → Backups → Run workflow → `backup`) and check that the file appears in the bucket.
 5. Test the failure alert: run it once with a wrong `BACKUP_DEST` and confirm the GitHub failure email and the
@@ -49,7 +53,8 @@ unreadable, so make the second copy the same day.
 
 Storing `BACKUP_AGE_IDENTITY` in GitHub makes the monthly drill automatic, but it means a GitHub compromise could
 decrypt backups. **Decision for the tech lead.** Default: leave it unset and run the drill by hand from the tech
-lead's machine (below).
+lead's machine (below). With the key unset, the scheduled monthly drill job **skips with a notice** ("Restore drill
+skipped") instead of failing, as a reminder that the drill is due by hand.
 
 ## Restore drill (before the first pilot, then monthly)
 

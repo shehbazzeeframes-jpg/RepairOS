@@ -3,13 +3,9 @@
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Known fake values"
 paths = [
-  # Load-test stack: fixed, documented throwaway values for a local Docker stack (loadtest/README.md).
-  '''^loadtest/config/''',
-  # Documentation of variable names with placeholder values.
-  '''^\.env\.example$''',
   '''^pnpm-lock\.yaml$''',
 ]
 regexes = [
@@ -19,3 +15,19 @@ regexes = [
   # Stripe/Twilio documented test fixtures used by unit tests.
   '''whsec_test_[A-Za-z0-9_]*''',
 ]
+
+# Exact fixture values, each only in the file that holds it (condition AND: path and value must both match). No whole
+# file or folder is ignored: a new value in loadtest/config/ or .env.example is scanned like any other (review N2).
+[[allowlists]]
+description = "Load-test stack: fixed, documented throwaway encryption key (loadtest/config/api.env, local Docker only)"
+condition = "AND"
+paths = ['''^loadtest/config/api\.env$''']
+regexTarget = "secret"
+regexes = ['''^bG9hZHRlc3Qtb25seS1ub3QtYS1zZWNyZXQtMzJieXQ=$''']
+
+[[allowlists]]
+description = "Stripe key-shape placeholders in API tests (they check that live/test keys are refused, never real keys)"
+condition = "AND"
+paths = ['''^apps/api/test/(api|sprint2-db)\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^sk_(live|test)_placeholder$''']

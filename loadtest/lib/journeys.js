@@ -6,7 +6,8 @@ import { api, dayOffset, done, json, openStatuses, pick, statusByName, uuid } fr
 
 const PHONE = {
   US: () => `+1212${400 + Math.floor(Math.random() * 500)}${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`,
-  GB: () => `+447911${String(Math.floor(Math.random() * 1000000)).padStart(6, '0')}`,
+  // +447911 3xxxxx-6xxxxx and 9xxxxx are not valid mobile ranges in the current libphonenumber metadata; 7400 all are.
+  GB: () => `+447400${String(Math.floor(Math.random() * 1000000)).padStart(6, '0')}`,
   PK: () => `+92300${String(1000000 + Math.floor(Math.random() * 8999999))}`,
 };
 

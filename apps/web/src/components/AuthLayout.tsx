@@ -3,10 +3,12 @@
 import { Card } from '@astryxdesign/core/Card';
 import { Center } from '@astryxdesign/core/Center';
 import { Icon } from '@astryxdesign/core/Icon';
+import { Link } from '@astryxdesign/core/Link';
 import { Section } from '@astryxdesign/core/Section';
 import { Heading, Text } from '@astryxdesign/core/Text';
 import { VStack } from '@astryxdesign/core/VStack';
 import { WrenchScrewdriverIcon } from '@heroicons/react/24/outline';
+import { PRODUCT_NAME } from '@repairos/contracts';
 import type { ReactNode } from 'react';
 
 export interface AuthLayoutProps {
@@ -28,9 +30,12 @@ export function AuthLayout({ title, subtitle, footer, width = 400, children }: A
         <VStack gap={5} hAlign="center" width="100%" maxWidth={width}>
           <VStack gap={2} hAlign="center">
             <Icon icon={WrenchScrewdriverIcon} size="lg" color="accent" />
-            <Text type="body" weight="bold" size="lg">
-              RepairOS
-            </Text>
+            {/* U17: the wordmark goes to the site home (or the dashboard when signed in). */}
+            <Link href="/" label={`${PRODUCT_NAME} home`}>
+              <Text type="body" weight="bold" size="lg" color="inherit">
+                {PRODUCT_NAME}
+              </Text>
+            </Link>
           </VStack>
           <Card padding={8} width="100%">
             <VStack gap={6} hAlign="stretch">

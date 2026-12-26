@@ -1,0 +1,84 @@
+  ✓   1 real/70-s7-2fa.real.ts:11:3 › S7 2FA (AS1) › 2FA-01 enrol: enable → 10 backup codes, 2FA stays off until the first code, then on + email + audit
+  ✓   2 real/70-s7-2fa.real.ts:39:3 › S7 2FA (AS1) › 2FA-02 enable while 2FA is on → 409 CONFLICT (review B1)
+  ✓   3 real/70-s7-2fa.real.ts:47:3 › S7 2FA (AS1) › 2FA-03 sign in with password → twoFactorRedirect (no session), then TOTP completes; trust device off by default
+  ✓   4 real/70-s7-2fa.real.ts:69:3 › S7 2FA (AS1) › 2FA-04 sign in with a backup code; the code is single-use
+  ✓   5 real/70-s7-2fa.real.ts:86:3 › S7 2FA (AS1) › 2FA-05 new backup codes: needs a TOTP code; refuses a backup code and a password alone; old set stops working
+  ✓   6 real/70-s7-2fa.real.ts:111:3 › S7 2FA (AS1) › 2FA-06 review blocker sequence fails: password-only new codes, then disable with a backup code
+  ✓   7 real/70-s7-2fa.real.ts:128:3 › S7 2FA (AS1) › 2FA-07 disable: needs password + current code (TOTP or backup); then sign-in has no 2FA step; email sent
+  ✓   8 real/70-s7-2fa.real.ts:145:3 › S7 2FA (AS1) › 2FA-08 lockout: 5 wrong sign-in codes → 429 + Retry-After, even the right code is refused; audited without codes
+  ✓   9 real/70-s7-2fa.real.ts:175:3 › S7 2FA (AS1) › 2FA-09 lockout from the session side: 5 wrong codes on disable lock the sign-in step
+  ✓  10 real/70-s7-2fa.real.ts:193:3 › S7 2FA (AS1) › 2FA-10 TOTP accepts ±1 step of clock skew, refuses ±3
+  ✓  11 real/70-s7-2fa.real.ts:204:3 › S7 2FA (AS1) › 2FA-11 2FA routes not on the allow-list are 404 (get-totp-uri, send-otp, list-sessions, get-session)
+  ✘  12 real/70-s7-2fa.real.ts:218:3 › S7 2FA (AS1) › 2FA-12 a wrong password on disable does not use up the backup code sent with it
+  ✓  13 real/70-s7-2fa.real.ts:229:3 › S7 2FA (AS1) › 2FA-13 the lockout also stops the backup-code sign-in path
+  ✘  14 real/70-s7-2fa.real.ts:240:3 › S7 2FA (AS1) › 2FA-14 a TOTP code that was just used cannot be replayed for a second sign-in
+  ✓  15 real/70-s7-2fa.real.ts:256:3 › S7 2FA (AS1) › 2FA-15 support reset CLI: removes 2FA, signs out everywhere, emails the user, audited with the note
+  ✓  16 real/71-s7-sessions-password-verify.real.ts:17:3 › S7 sessions (AS2) › SES-01 list: current first, browser/OS/IP parsed, never a token
+  ✓  17 real/71-s7-sessions-password-verify.real.ts:40:3 › S7 sessions (AS2) › SES-02 revoke one (fresh session, no password): that session gets 401 UNAUTHENTICATED; own / foreign ids are 404
+  ✓  18 real/71-s7-sessions-password-verify.real.ts:63:3 › S7 sessions (AS2) › SES-03 revoke others on an old session: 403 SESSION_NOT_FRESH → 400 PASSWORD_INCORRECT → right password revokes all others
+  ✓  19 real/71-s7-sessions-password-verify.real.ts:86:3 › S7 sessions (AS2) › SES-04 password re-check limit: 5 wrong → 429 + Retry-After, then even the right password waits
+  ✓  20 real/71-s7-sessions-password-verify.real.ts:99:3 › S7 sessions (AS2) › SES-05 re-check failures share the per-account sign-in budget (SEC-01)
+  ✓  21 real/71-s7-sessions-password-verify.real.ts:120:3 › S7 change password (S1, SEC-02) › PWD-01 weak passwords refused: too short, common
+  ✓  22 real/71-s7-sessions-password-verify.real.ts:132:3 › S7 change password (S1, SEC-02) › PWD-02 change password: no token in the body, other sessions signed out, email sent, old password dead
+  ✓  23 real/71-s7-sessions-password-verify.real.ts:155:3 › S7 change password (S1, SEC-02) › PWD-03 no Better Auth JSON body carries a session token (sign-in, sign-up, sign-out)
+  ✓  24 real/71-s7-sessions-password-verify.real.ts:168:3 › S7 email verification (AS4) and sign-up enumeration (S1) › VER-01 unverified owner: invite and subscribe are 403 EMAIL_NOT_VERIFIED; after the link both work
+  ✓  25 real/71-s7-sessions-password-verify.real.ts:189:3 › S7 email verification (AS4) and sign-up enumeration (S1) › VER-02 a bad verification link lands on /sign-in?verifyError=1
+  ✓  26 real/71-s7-sessions-password-verify.real.ts:196:3 › S7 email verification (AS4) and sign-up enumeration (S1) › ENUM-01 sign-up with an existing email answers like a new one and mails the owner
+  ✓  27 real/71-s7-sessions-password-verify.real.ts:209:3 › S7 email verification (AS4) and sign-up enumeration (S1) › ENUM-02 sign-in: unknown email and wrong password give the same answer
+  ✓  28 real/71-s7-sessions-password-verify.real.ts:217:3 › S7 email verification (AS4) and sign-up enumeration (S1) › ENUM-03 forgot password: same answer for known and unknown emails
+  ✓  29 real/71-s7-sessions-password-verify.real.ts:226:1 › SIGNUP-01 code mode: sign-up without a code or with a bad one → 400 PILOT_CODE_INVALID; weak password → PASSWORD_TOO_WEAK
+  ✓  30 real/72-s7-origin-check.real.ts:69:5 › S7 origin check (SEC-04, review S2) › ORG-01 foreign Origin POST with a session cookie is refused for every spelling (API direct)
+  ✓  31 real/72-s7-origin-check.real.ts:90:5 › S7 origin check (SEC-04, review S2) › ORG-02 no Origin: cross-site Sec-Fetch-Site → 403; neither header but a cookie → 403 (API direct)
+  ✓  32 real/72-s7-origin-check.real.ts:99:5 › S7 origin check (SEC-04, review S2) › ORG-03 Better Auth routes with a foreign Origin are refused (API direct)
+  ✓  33 real/72-s7-origin-check.real.ts:69:5 › S7 origin check (SEC-04, review S2) › ORG-01 foreign Origin POST with a session cookie is refused for every spelling (web proxy)
+  ✓  34 real/72-s7-origin-check.real.ts:90:5 › S7 origin check (SEC-04, review S2) › ORG-02 no Origin: cross-site Sec-Fetch-Site → 403; neither header but a cookie → 403 (web proxy)
+  ✓  35 real/72-s7-origin-check.real.ts:99:5 › S7 origin check (SEC-04, review S2) › ORG-03 Better Auth routes with a foreign Origin are refused (web proxy)
+  ✓  36 real/72-s7-origin-check.real.ts:107:3 › S7 origin check (SEC-04, review S2) › ORG-04 same-origin text/plain body → 415 (a cross-site form cannot send JSON)
+  ✓  37 real/72-s7-origin-check.real.ts:114:3 › S7 origin check (SEC-04, review S2) › ORG-05 the session survives every refused request (sanity: the cookie works with the right Origin)
+  ✘  38 real/72-s7-origin-check.real.ts:119:3 › S7 origin check (SEC-04, review S2) › ORG-06 a foreign-Origin 2FA disable with wrong codes must not count towards the owner's lockout
+  ✓  39 real/73-s7-import-customers.real.ts:32:3 › S7 customer import (IM3) › IMC-01 dry run → commit → worker → done; E.164, consent IMPORT, devices, merge, passcode ignored, errors.csv value-free
+  ✓  40 real/73-s7-import-customers.real.ts:101:3 › S7 customer import (IM3) › IMC-02 importing the same file again: existing customers are skipped; FILL_EMPTY only fills blanks
+  ✓  41 real/73-s7-import-customers.real.ts:124:3 › S7 customer import (IM3) › IMC-03 undo: deletes what the batch created; blocked once a customer is used (ticket); fill updates are kept
+  ✓  42 real/73-s7-import-customers.real.ts:163:3 › S7 customer import (IM3) › IMC-04 undo after 7 days → IMPORT_UNDO_EXPIRED; stale version → STALE_RECORD
+  ✓  43 real/73-s7-import-customers.real.ts:177:3 › S7 customer import (IM3) › IMC-05 limits: no data rows, too many rows, file too large, bad mapping JSON
+  ✓  44 real/73-s7-import-customers.real.ts:196:3 › S7 customer import (IM3) › IMC-06 roles: front desk and technician get 403 on every import route; manager can import
+  ✓  45 real/73-s7-import-customers.real.ts:210:3 › S7 customer import (IM3) › IMC-07 committing a preview twice with the same Idempotency-Key gives the same batch; a second import while one runs → 409
+  ✓  46 real/73-s7-import-customers.real.ts:234:3 › S7 customer import (IM3) › IMC-08 PK and UK formats: 03xx → +92, UK 07… → +44, Windows-1252 file converted with a warning
+  ✓  47 real/74-s7-import-tickets.real.ts:40:3 › S7 open-ticket import (IM4) › IMT-01 dry run: status mapping, closed → skip, future date + wrong date order are errors, duplicate new customer → one
+  ✓  48 real/74-s7-import-tickets.real.ts:77:3 › S7 open-ticket import (IM4) › IMT-02 commit: tickets numbered, externalRef searchable, imported deposit badge, estimate line, no notifications, one customer
+  ✓  49 real/74-s7-import-tickets.real.ts:120:3 › S7 open-ticket import (IM4) › IMT-03 "Paid before RepairOS" is limited to the imported deposit (deposit route)
+  ✓  50 real/74-s7-import-tickets.real.ts:155:3 › S7 open-ticket import (IM4) › IMT-04 undo a ticket batch: tickets, created customers removed, counter reset; blocked after a later check-in
+  ✓  51 real/74-s7-import-tickets.real.ts:179:3 › S7 open-ticket import (IM4) › IMT-05 same external_ref twice in the file → both rows are errors
+  ✓  52 real/74-s7-import-tickets.real.ts:194:1 › IMT-06 a 2,001-row ticket file → 413 IMPORT_TOO_LARGE
+  -  53 real/75-s7-import-stuck.real.ts:18:1 › IMS-01 phase 1 (worker off): stuck → retry / cancel / resume; one import per shop
+  -  54 real/75-s7-import-stuck.real.ts:72:1 › IMS-02 phase 2 (worker back on): the re-sent jobs finish the batch exactly once
+  ✓  55 real/76-s7-beta-ops.real.ts:20:3 › S7 pilot codes (PB1) › PIL-01 one single-use code, five parallel sign-ups → exactly one account and one complimentary shop
+  ✓  56 real/76-s7-beta-ops.real.ts:55:3 › S7 pilot codes (PB1) › PIL-02 check endpoint: valid → terms; used, revoked, unknown and malformed → the same 400
+  ✓  57 real/76-s7-beta-ops.real.ts:73:3 › S7 pilot codes (PB1) › PIL-03 check is limited to 10 per IP per hour (429 + Retry-After)
+  ✓  58 real/76-s7-beta-ops.real.ts:87:3 › S7 pilot codes (PB1) › PIL-04 invited staff sign up without a code in code mode
+  ✓  59 real/76-s7-beta-ops.real.ts:101:1 › PIL-05 sign-up with an existing email and a single-use code answers 200 but does not use up the code
+  ✓  60 real/76-s7-beta-ops.real.ts:117:3 › S7 early access (PB1.6) › EA-01 stored + emailed; honeypot dropped silently; 3 per IP per hour
+  ✓  61 real/76-s7-beta-ops.real.ts:139:3 › S7 Contact support (CS1) › SUP-01 any member can send; server adds context; emailed with a copy; query strings refused; 5 per hour
+  ✓  62 real/76-s7-beta-ops.real.ts:159:3 › S7 Contact support (CS1) › SUP-02 works in a read-only shop; imports there are 402 SHOP_READ_ONLY (GETs keep working)
+  ✓  63 real/76-s7-beta-ops.real.ts:171:3 › S7 Contact support (CS1) › SUP-03 front desk and technician can send too (any member)
+  ✓  64 real/76-s7-beta-ops.real.ts:180:3 › S7 flags, onboarding, health › FLG-01 /api/me returns resolved flags; FLAGS_FORCE_ON opens ticket import for a new shop
+  ✓  65 real/76-s7-beta-ops.real.ts:187:3 › S7 flags, onboarding, health › ONB-01 skip / unskip checklist items; shop_details and subscribe can't be skipped; front desk can't skip
+  ✓  66 real/76-s7-beta-ops.real.ts:203:3 › S7 flags, onboarding, health › ME-01 personal routes: changelog-seen, announcement dismiss (slug only), welcome-seen keeps the first date
+  ✓  67 real/76-s7-beta-ops.real.ts:221:3 › S7 flags, onboarding, health › HLT-01 /api/health: db, redis, cron and version, no-store
+  ✓  68 real/76-s7-beta-ops.real.ts:239:3 › S7 flags, onboarding, health › SIGNUP-CFG-01 /api/public/signup-config
+  ✓  69 real/77-s7-isolation.real.ts:8:1 › ISO-01 imports: another shop's batch and preview ids are 404 / expired; lists and filters stay empty; B unchanged
+  ✓  70 real/77-s7-isolation.real.ts:50:1 › ISO-02 X-Shop-Id of another shop → 409; foreign shop id on active-shop → 403/404
+  ✓  71 real/77-s7-isolation.real.ts:65:1 › ISO-03 the app role sees no Sprint 7 tenant rows without a shop context (RLS + FORCE)
+  ✓  72 real/78-s7-ui-flows.real.ts:51:5 › S7 public pages: render, CSP, axe, widths › PUB-01 every public page renders without CSP violations or page errors at 1440px; axe clean
+  ✓  73 real/78-s7-ui-flows.real.ts:51:5 › S7 public pages: render, CSP, axe, widths › PUB-01 every public page renders without CSP violations or page errors at 1024px; axe clean
+  ✓  74 real/78-s7-ui-flows.real.ts:75:3 › S7 public pages: render, CSP, axe, widths › PUB-02 marketing pages are unlisted: noindex header, robots disallow, preview banners on pricing and legal
+  ✓  75 real/78-s7-ui-flows.real.ts:92:3 › S7 public pages: render, CSP, axe, widths › PUB-03 security headers on app, site and public pages
+  ✓  76 real/78-s7-ui-flows.real.ts:110:3 › S7 sign-up and early access UI › SUI-01 pilot code link → "Welcome to the RepairOS pilot" → account → onboarding
+  ✓  77 real/78-s7-ui-flows.real.ts:128:3 › S7 sign-up and early access UI › SUI-02 bad code shows the one message; early access form sends
+  ✓  78 real/78-s7-ui-flows.real.ts:148:3 › S7 account security UI › SEC-UI-01 enrol 2FA through the dialog with a real TOTP code, then sign in through the 2FA step
+  ✓  79 real/78-s7-ui-flows.real.ts:194:3 › S7 account security UI › SEC-UI-02 sessions: sign out of all other sessions from the page; the other browser lands on sign-in
+  ✓  80 real/78-s7-ui-flows.real.ts:220:3 › S7 account security UI › SEC-UI-03 owner sees the 2FA prompt banner and the staff "2-step" column; the banner can be dismissed
+  ✓  81 real/78-s7-ui-flows.real.ts:240:3 › S7 help and support UI › HLP-01 contextual help panel opens from "Help for this page"; Contact support sends a request
+  ✓  82 real/78-s7-ui-flows.real.ts:269:3 › S7 import wizard UI › IMUI-01 customers: upload → match → dry run → import → done; history; axe and 1024px on every step
+  ✓  83 real/78-s7-ui-flows.real.ts:325:3 › S7 import wizard UI › IMUI-02 tickets: status mapping step renders; axe at 1024px; front desk does not see Import
+  ✓  84 real/78-s7-ui-flows.real.ts:352:1 › CSP-APP-01 main app pages and print pages: no CSP violations or page errors with the enforced CSP (seed owner)

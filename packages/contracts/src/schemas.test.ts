@@ -20,6 +20,8 @@ import {
   SPRINT4_SYSTEM_AUDIT_ACTIONS,
   SPRINT5_AUDIT_ACTIONS,
   SPRINT6_AUDIT_ACTIONS,
+  SPRINT7_ACCOUNT_AUDIT_ACTIONS,
+  SPRINT7_AUDIT_ACTIONS,
   StaffListQuery,
   TimesheetQuery,
   UpdateTimeEntryInput,
@@ -111,7 +113,7 @@ describe('timesheets', () => {
 });
 
 describe('audit', () => {
-  it('has the 22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3 + 20 Sprint 4 (+ 1 system) + 19 Sprint 5 + 16 Sprint 6 actions, each in a group', () => {
+  it('has the 22 Sprint 1 + 12 Sprint 2 + 20 Sprint 3 + 20 Sprint 4 (+ 1 system) + 19 Sprint 5 + 16 Sprint 6 + 4 Sprint 7 actions, each in a group', () => {
     expect(SPRINT1_AUDIT_ACTIONS).toHaveLength(22);
     expect(SPRINT2_AUDIT_ACTIONS).toHaveLength(12);
     expect(SPRINT3_AUDIT_ACTIONS).toHaveLength(20);
@@ -119,8 +121,11 @@ describe('audit', () => {
     expect(SPRINT4_SYSTEM_AUDIT_ACTIONS).toEqual(['stock.integrity_mismatch']);
     expect(SPRINT5_AUDIT_ACTIONS).toHaveLength(19);
     expect(SPRINT6_AUDIT_ACTIONS).toHaveLength(16);
-    expect(AUDIT_ACTIONS).toHaveLength(110);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(110);
+    expect(SPRINT7_ACCOUNT_AUDIT_ACTIONS).toEqual(['flags.changed']);
+    expect(SPRINT7_AUDIT_ACTIONS).toEqual(['customers.imported', 'tickets.imported', 'import.undone', 'customer.export_refused']);
+    expect(auditActionsInGroup('imports')).toEqual(['customers.imported', 'tickets.imported', 'import.undone']);
+    expect(AUDIT_ACTIONS).toHaveLength(115);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(115);
     expect(auditActionsInGroup('billing')).toHaveLength(12);
     expect(auditActionsInGroup('reports')).toEqual(['report.exported']);
     expect(auditActionsInGroup('sales')).toEqual([...SPRINT5_AUDIT_ACTIONS]);
@@ -137,7 +142,7 @@ describe('audit', () => {
       'ticket_status.reordered',
       'shop.ticket_settings_updated',
     ]);
-    expect(auditActionsInGroup('customers')).toHaveLength(7);
+    expect(auditActionsInGroup('customers')).toHaveLength(8);
   });
   it('query range max one year, limit defaults to 50', () => {
     expect(AuditEventListQuery.parse({ from: '2026-01-01', to: '2026-01-07' }).limit).toBe(50);
@@ -150,9 +155,9 @@ describe('errors and auth', () => {
   it('every error code has an HTTP status', () => {
     for (const code of ApiErrorCode.options) expect(API_ERROR_STATUS[code]).toBeGreaterThanOrEqual(400);
   });
-  it('password policy is 8–128', () => {
-    expect(PasswordSchema.safeParse('a'.repeat(7)).success).toBe(false);
-    expect(PasswordSchema.safeParse('a'.repeat(8)).success).toBe(true);
+  it('password policy is 10–128 (Sprint 7 S1; the common-password list is checked by the API)', () => {
+    expect(PasswordSchema.safeParse('a'.repeat(9)).success).toBe(false);
+    expect(PasswordSchema.safeParse('a'.repeat(10)).success).toBe(true);
     expect(PasswordSchema.safeParse('a'.repeat(128)).success).toBe(true);
     expect(PasswordSchema.safeParse('a'.repeat(129)).success).toBe(false);
   });

@@ -61,6 +61,15 @@ export class RateLimitStore implements OnModuleDestroy {
     }
   }
 
+  /** Hits counted so far in the current window of `subject` under `name` (0 when none or Redis is down). */
+  async peek(name: string, subject: string): Promise<number> {
+    try {
+      return Number((await this.redis.get(`${this.prefix}:${name}:${subject}`)) ?? 0);
+    } catch {
+      return 0;
+    }
+  }
+
   /** Remaining block time (seconds) of `subject` under `name`, 0 when not blocked. */
   async blockedFor(name: string, subject: string): Promise<number> {
     try {

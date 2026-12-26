@@ -26,7 +26,8 @@ let B: ShopTeam;
 let sessionA: string;
 const DAY = 86_400_000;
 /** Measured statements of GET /api/dashboard for an Owner with every block (see the budget test). */
-const BUDGET = 32;
+/** Sprint 7 (BF3): 32 → 29 (registers + balance due + ready badges in one statement; the checklist reads its flag itself). */
+const BUDGET = 29;
 
 const dashboard = async (agent: ShopTeam['owner']['agent']) => DashboardSummary.parse((await agent.get('/api/dashboard').expect(200)).body);
 
@@ -245,9 +246,14 @@ describe('getting started (Owner, F36)', () => {
     expect((await dashboard(A.frontDesk.agent)).gettingStarted).toBeUndefined();
     const g = (await dashboard(A.owner.agent)).gettingStarted!;
     expect(g.dismissed).toBe(false);
-    expect(g.items.map((i) => i.key)).toEqual([...GETTING_STARTED_ITEMS]);
+    // Sprint 7: import_tickets is listed only with the `import.openTickets` pilot flag.
+    expect(g.items.map((i) => i.key)).toEqual(GETTING_STARTED_ITEMS.filter((k) => k !== 'import_tickets'));
     const done = Object.fromEntries(g.items.map((i) => [i.key, i.done]));
     expect(done).toEqual({
+      watch_tour: false,
+      import_customers: false,
+      print_test: false,
+      two_factor: false,
       shop_details: false,
       tax_rates: false,
       price_list: false,
@@ -291,6 +297,10 @@ describe('getting started (Owner, F36)', () => {
     await adminDb.shopPrintSettings.upsert({ where: { shopId }, create: { shopId, logoAttachmentId: logo.id, paperSize: 'A4' }, update: { logoAttachmentId: logo.id } });
     await adminDb.shop.update({ where: { id: shopId }, data: { addressLine1: '1 High St', phone: '+442071234567' } });
     await createPart(B.owner.agent, { name: 'B part', sku: 'B-1', price: { amountMinor: 100, currency: 'GBP' } });
+    // Sprint 7 items: the tour opened, the rest skipped (a skip counts as done).
+    expect((await dashboard(B.owner.agent)).gettingStarted).toBeDefined();
+    await B.owner.agent.post('/api/onboarding/tour-opened').expect(204);
+    for (const itemKey of ['import_customers', 'print_test', 'two_factor']) await B.owner.agent.post('/api/onboarding/skips').send({ itemKey }).expect(204);
     expect((await dashboard(B.owner.agent)).gettingStarted).toBeUndefined();
   });
 
@@ -326,8 +336,11 @@ describe('statement budget (§P1.5, P4.6)', () => {
 
   it('GET /api/dashboard stays within its measured budget (Owner, every block)', async () => {
     const before = prisma.statementCount;
+    prisma.statementLog = [];
     await A.owner.agent.get('/api/dashboard').expect(200);
     const used = prisma.statementCount - before;
+    if (process.env.DEBUG_STATEMENTS) console.log(`${used} statements\n${prisma.statementLog.join('\n')}`);
+    prisma.statementLog = null;
     // Measured 32: auth + Sprint 2/5 blocks (queue items with their badges, registers) ~20; Sprint 6 adds 12
     // (business = the report functions, 9; waiting for pickup 1; billing snapshot 1; getting started 1). With
     // dedicated one-statement tiles it was 24. The story's 8 is not met: see the hand-off notes; this guards against

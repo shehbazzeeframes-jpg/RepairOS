@@ -26,6 +26,17 @@ export class InvitesService {
     return row;
   }
 
+  /** PB1.4: the email of a pending, unexpired invite (sign-up without a pilot code in SIGNUP_MODE=code), or null. */
+  async pendingEmail(token: string): Promise<string | null> {
+    const { id, shopId } = await this.locate(token).catch(() => ({ id: '', shopId: '' }));
+    if (!id) return null;
+    return this.prisma.forShop({ shopId }).tx(async (tx) => {
+      const invite = await tx.invitation.findFirst({ where: { id }, select: { status: true, email: true, expiresAt: true } });
+      if (!invite || invite.status !== 'PENDING' || isInviteExpired(invite)) return null;
+      return invite.email;
+    });
+  }
+
   /** GET /api/invites/:token */
   async preview(token: string, auth: AuthContext | null): Promise<InvitePreview> {
     const { id, shopId } = await this.locate(token);

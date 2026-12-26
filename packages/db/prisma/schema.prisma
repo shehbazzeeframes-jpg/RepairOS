@@ -69,20 +69,111 @@ enum TimeEntryClosedReason {
 // ---------- Better Auth ----------
 
 model User {
-  id            String       @id
-  name          String
-  email         String       @unique
-  emailVerified Boolean      @default(false)
-  image         String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  sessions      Session[]
-  accounts      Account[]
-  memberships   Membership[]
-  auditLogs     AuditLog[]
-  timeEntries   TimeEntry[]
+  id                         String                      @id
+  name                       String
+  email                      String                      @unique
+  emailVerified              Boolean                     @default(false)
+  image                      String?
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  sessions                   Session[]
+  accounts                   Account[]
+  memberships                Membership[]
+  auditLogs                  AuditLog[]
+  timeEntries                TimeEntry[]
+  /// Sprint 7 (AS1): Better Auth twoFactor plugin. true only after the first authenticator code was confirmed.
+  twoFactorEnabled           Boolean                     @default(false)
+  twoFactors                 TwoFactor[]
+  /// Sprint 7 (AS1.5): the owner dismissed the "turn on two-step verification" banner (shown again after 14 days).
+  twoFactorPromptDismissedAt DateTime?
+  /// Sprint 7 (PB2.1): opening What's new sets it; entries newer than this show the dot.
+  lastSeenChangelogAt        DateTime?
+  /// Sprint 7 (PB1): the pilot code this user signed up with, until their first shop is created with it.
+  pendingPilotCodeId         String?
+  announcementDismissals     UserAnnouncementDismissal[]
 
   @@map("users")
+}
+
+/// Sprint 7 (AS1, story §1.5): Better Auth twoFactor plugin table (platform, per user). `secret` is encrypted by Better
+/// Auth with BETTER_AUTH_SECRET; `backupCodes` is the encrypted JSON list of unused codes. Lockout after 5 wrong codes
+/// (failedVerificationCount / lockedUntil, see apps/api/src/auth/auth.ts).
+model TwoFactor {
+  id                      String    @id
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+
+  @@index([userId])
+  @@index([secret])
+  @@map("two_factors")
+}
+
+/// Sprint 7: account and support events that belong to no shop (2FA, sessions, pilot codes). Append-only (the app role
+/// has no UPDATE/DELETE). Support reads it; it is never shown in a shop's audit log. No codes, passwords or tokens.
+model PlatformAuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  userId    String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@map("platform_audit_logs")
+}
+
+/// Sprint 7 (PB1, G28): pilot codes, created by the support CLI (`pnpm pilot:code`). Only the SHA-256 of the
+/// normalised code is stored (`hint` = its last 4 characters for support lookups).
+model PilotCode {
+  id                String       @id @default(cuid())
+  codeHash          String       @unique
+  hint              String
+  /// Presets (and locks) the onboarding country; null = any.
+  market            CountryCode?
+  /// The new shop starts COMPLIMENTARY until the end of this many shop-local days; null = the normal 14-day trial.
+  complimentaryDays Int?
+  maxUses           Int          @default(1)
+  usedCount         Int          @default(0)
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  note              String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  shops             Shop[]
+
+  @@map("pilot_codes")
+}
+
+/// Sprint 7 (PB1.6, G29): "Request early access" (public form). Platform table; support reads it.
+model EarlyAccessRequest {
+  id          String    @id @default(cuid())
+  name        String
+  shopName    String
+  email       String
+  country     String
+  currentTool String?
+  staffCount  String
+  createdAt   DateTime  @default(now())
+  emailedAt   DateTime?
+
+  @@index([createdAt])
+  @@map("early_access_requests")
+}
+
+/// Sprint 7 (PB2.2): announcement banners a user closed (announcement = changelog file slug). Platform table.
+model UserAnnouncementDismissal {
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  announcementId String
+  dismissedAt    DateTime @default(now())
+
+  @@id([userId, announcementId])
+  @@map("user_announcement_dismissals")
 }
 
 model Session {
@@ -197,7 +288,19 @@ model Shop {
   billing                   ShopBilling?
   smsCreditGrants           SmsCreditGrant[]
   smsCredits                ShopSmsCredits?
+  // Sprint 7: beta operations
+  /// The pilot code the shop was created with (support lookups, `flags:set --all-pilots`).
+  pilotCodeId               String?
+  pilotCode                 PilotCode?                   @relation(fields: [pilotCodeId], references: [id], onDelete: SetNull)
+  /// PB4.4: "Share anonymous usage data with RepairOS" (default on during the pilot).
+  usageAnalytics            Boolean                      @default(true)
+  /// OB1.1: the tour video was opened (Getting started "Watch the 3-minute tour").
+  tourOpenedAt              DateTime?
+  featureFlags              ShopFeatureFlag[]
+  supportRequests           SupportRequest[]
+  onboardingSkips           ShopOnboardingSkip[]
 
+  @@index([pilotCodeId])
   @@map("shops")
 }
 
@@ -230,6 +333,8 @@ model Membership {
   deactivatedByUserId String?
   /// Sprint 4 LS3.6: daily low-stock email for this membership (only Owners/Managers receive it).
   lowStockDigest      Boolean          @default(true)
+  /// Sprint 7 (OB1.4): the first sign-in welcome dialog was seen for this shop.
+  welcomeSeenAt       DateTime?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
   assignedTickets     Ticket[]
@@ -492,6 +597,9 @@ enum TicketEventType {
   public_link_revoked
   // Sprint 5 (§10.7). Added by migration 20261226090000_sprint5_pos_money.
   invoice_emailed
+  // Sprint 7 (§3.2 IM4.10): "Imported from previous system (#4512)". Not in the notification outbox trigger's list, so
+  // an imported ticket never notifies. Added by migration 20270101090000_sprint7_imports.
+  imported
 }
 
 /// A shop's customer (person or business). Never hard-deleted: archived (`archivedAt`) or erased (`erasedAt`;
@@ -540,6 +648,11 @@ model Customer {
   createdByUserId       String?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
+  /// Sprint 7 (§3.6): the import batch that created this customer (undo, `?importBatchId=` filter); null otherwise.
+  importBatchId         String?
+  /// Sprint 7: "Customer ID from old system" (`external_id`); unique per shop case-insensitively when set (raw SQL
+  /// index customers_external_id_key).
+  externalId            String?
   /// GENERATED ALWAYS by Postgres: lower(f_unaccent(firstName lastName businessName businessContactName email)).
   /// Only the search SQL reads it, so it is hidden from the Prisma client (it cannot be written).
   searchText            String?         @ignore
@@ -561,6 +674,7 @@ model Customer {
   // "Created (newest)" sort and the created-date filter of the customer list.
   @@index([shopId, createdAt(sort: Desc), id])
   // Partial indexes (raw SQL in the migration): customers_active_name_idx, customers_active_last_visit_idx.
+  // Sprint 7: customers_import_batch_idx (shopId, importBatchId) WHERE importBatchId IS NOT NULL, customers_external_id_key.
   @@map("customers")
 }
 
@@ -644,6 +758,8 @@ model Device {
   createdAt                  DateTime   @default(now())
   updatedAt                  DateTime   @updatedAt
   archivedAt                 DateTime?
+  /// Sprint 7 (§3.6): the import batch that created this device.
+  importBatchId              String?
 
   tickets Ticket[]
 
@@ -787,6 +903,15 @@ model Ticket {
   balanceDueMinor          Int?
   /// The active (non-void) invoice; composite FK → invoices, cleared on void.
   invoiceId                String?
+  // Sprint 7 (§3.2, §3.6): open-ticket import. Imported tickets are left out of check-in counts and turnaround.
+  importBatchId            String?
+  /// The old system's ticket number ("Previous system: #4512"); unique per shop case-insensitively (raw SQL index
+  /// tickets_external_ref_key) and searchable (tickets_external_ref_trgm_idx).
+  externalRef              String?
+  /// `checked_in_at` from the file (the ticket's real check-in; `createdAt` is the import time).
+  originalCheckedInAt      DateTime?
+  /// `deposit_paid` from the file, in minor units of `currency`: NOT a payment (G15), only the badge and checkout hint.
+  importedDepositMinor     Int?
 
   issues            TicketIssue[]
   checklistItems    TicketChecklistItem[]
@@ -893,18 +1018,20 @@ model TicketAccessory {
 /// Ticket notes (A20): internal by default; the author may edit for 10 minutes (`editedAt`); never deleted;
 /// visibility fixed after posting. Kept on customer erasure (A11).
 model TicketNote {
-  id           String         @id @default(cuid())
-  shopId       String
-  shop         Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  ticketId     String
-  ticket       Ticket         @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
-  authorUserId String
-  author       Membership     @relation(fields: [authorUserId, shopId], references: [userId, shopId], onDelete: Restrict)
-  visibility   NoteVisibility @default(INTERNAL)
-  body         String
-  editedAt     DateTime?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id            String         @id @default(cuid())
+  shopId        String
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  ticketId      String
+  ticket        Ticket         @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
+  authorUserId  String
+  author        Membership     @relation(fields: [authorUserId, shopId], references: [userId, shopId], onDelete: Restrict)
+  visibility    NoteVisibility @default(INTERNAL)
+  body          String
+  editedAt      DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  /// Sprint 7: notes written by an import (internal note, deposit note).
+  importBatchId String?
 
   events TicketEvent[]
 
@@ -1144,6 +1271,8 @@ model TicketItem {
   createdByUserId         String?
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
+  /// Sprint 7: the "Estimate from previous system" line of an imported ticket.
+  importBatchId           String?
 
   @@unique([shopId, id])
   @@index([shopId, ticketId, position])
@@ -2378,4 +2507,141 @@ model ShopSmsCredits {
   updatedAt DateTime @updatedAt
 
   @@map("shop_sms_credits")
+}
+
+// =====================================================================================================================
+// Sprint 7: beta operations (docs/stories/sprint7-beta-and-launch.md §4.4, §4.5, §6.5)
+// =====================================================================================================================
+
+/// PB6 (G31): per-shop feature flag override (CLI `flags:set`). No row = the declared default.
+model ShopFeatureFlag {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  flagKey   String
+  enabled   Boolean
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, flagKey])
+  @@map("shop_feature_flags")
+}
+
+/// CS1 (G22): a Contact support request. Emailed to the support inbox after commit; the daily job retries unsent rows.
+model SupportRequest {
+  id            String    @id @default(cuid())
+  shopId        String
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  userId        String
+  /// QUESTION | BROKEN | IMPORT_HELP | BILLING | IDEA (contracts SupportTopic).
+  topic         String
+  message       String
+  /// contracts SupportRequestContext.
+  context       Json
+  emailedAt     DateTime?
+  emailAttempts Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  @@index([shopId, createdAt])
+  @@index([userId, createdAt])
+  @@map("support_requests")
+}
+
+/// OB1.2 (G21): a Getting started item marked "Not needed" (one row per item key).
+model ShopOnboardingSkip {
+  id              String   @id @default(cuid())
+  shopId          String
+  shop            Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  itemKey         String
+  skippedByUserId String
+  createdAt       DateTime @default(now())
+
+  @@unique([shopId, itemKey])
+  @@map("shop_onboarding_skips")
+}
+
+// =====================================================================================================
+// Sprint 7: customer/device and open-ticket imports (docs/stories/sprint7-beta-and-launch.md §3, G13–G18).
+// Migration 20270101090000_sprint7_imports. Both tables are tenant tables (shopId + RLS, composite FKs in SQL only).
+// =====================================================================================================
+
+/// One import run (§3.6). CUSTOMERS | TICKETS. Never deleted by the app (no DELETE grant); undo marks it UNDONE.
+/// One active (QUEUED | RUNNING | UNDOING) batch per shop: partial unique index import_batches_one_active_key.
+model ImportBatch {
+  id                    String    @id @default(cuid())
+  shopId                String
+  /// CUSTOMERS | TICKETS (CHECK)
+  kind                  String
+  /// QUEUED | RUNNING | COMPLETED | COMPLETED_WITH_ERRORS | FAILED | UNDOING | UNDONE (CHECK)
+  status                String    @default("QUEUED")
+  /// Name of the uploaded file only (never its content).
+  fileName              String
+  /// The dry run this batch was committed from (one batch per preview).
+  previewId             String
+  idempotencyKey        String?
+  rowCount              Int
+  createdCount          Int       @default(0)
+  updatedCount          Int       @default(0)
+  skippedCount          Int       @default(0)
+  errorCount            Int       @default(0)
+  /// Customers: devices added (to new or existing customers). Tickets: customers created from rows.
+  devicesCreatedCount   Int       @default(0)
+  customersCreatedCount Int       @default(0)
+  mergedCount           Int       @default(0)
+  warningCount          Int       @default(0)
+  progressRows          Int       @default(0)
+  /// file column index → field (contracts `ImportMapping`), header names kept for "Columns used".
+  mapping               Json
+  /// SKIP | FILL_EMPTY (CHECK)
+  existingMode          String    @default("SKIP")
+  /// Tickets: status value → status id | "SKIP".
+  statusMapping         Json?
+  createdByUserId       String
+  startedAt             DateTime?
+  completedAt           DateTime?
+  undoneAt              DateTime?
+  undoneByUserId        String?
+  ticketNumberFrom      Int?
+  ticketNumberTo        Int?
+  /// Code of the last failure (no personal data), for support.
+  lastError             String?
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([shopId, id])
+  @@unique([shopId, previewId])
+  @@unique([shopId, idempotencyKey])
+  // History, newest first: WHERE "shopId" = $1 ORDER BY "createdAt" DESC, "id".
+  @@index([shopId, createdAt(sort: Desc), id])
+  @@map("import_batches")
+}
+
+/// One file row of a batch (§3.6). `payload` (the planned row) exists only until the row is applied, then it is
+/// cleared: no raw row data is kept after commit. Rows are purged 7 days after the batch finished (daily job).
+model ImportBatchRow {
+  id        String    @id @default(cuid())
+  shopId    String
+  batchId   String
+  /// Stable per batch ("L12" = file line 12): a retried chunk never applies a row twice.
+  rowKey    String
+  rowNumber Int
+  /// Processing order (file order).
+  position  Int
+  /// Planned outcome, then the applied one (contracts `CustomerImportOutcome` / `TicketImportOutcome`).
+  outcome   String
+  payload   Json?
+  /// { customerId?, deviceId?, ticketId?, customerCreated?, deviceCreated? }
+  entityIds Json?
+  /// Value-free messages: [{ field, level, code, text }].
+  messages  Json      @default("[]")
+  appliedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([shopId, id])
+  @@unique([batchId, rowKey])
+  // Next chunk: WHERE "batchId" = $1 AND "appliedAt" IS NULL ORDER BY "position".
+  @@index([shopId, batchId, position])
+  @@map("import_batch_rows")
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { suggestReorderQty } from './inventory-helpers';
 import { addCalendarDays, localDateInZone, weekdayOf, zonedTimeToUtc } from './due-dates';
 import type { CountryCode } from './markets';
 import type { TaxClass } from './tax-engine';
@@ -263,10 +264,13 @@ export function owedAgeBucket(days: number): OwedAgeBucket {
   return 'over_90';
 }
 
-/** IR2.1: `reorderQty` if set, else reorder point − on hand − on order, never below 0. */
-export function lowStockSuggestedOrder(p: { onHand: number; onOrder: number; reorderPoint: number; reorderQty: number | null }): number {
-  if (p.reorderQty !== null && p.reorderQty > 0) return p.reorderQty;
-  return Math.max(0, p.reorderPoint - p.onHand - p.onOrder);
+/**
+ * IR2.1 after Sprint 7 BF4 (G35): the Sprint 4 rule, `suggestReorderQty`; 0 when open POs already cover it.
+ * Mirrored in SQL by the Low stock report.
+ */
+export function lowStockSuggestedOrder(p: { onHand: number; onOrder: number; reorderPoint: number | null; reorderQty: number | null }): number {
+  const s = suggestReorderQty(p);
+  return s.covered ? 0 : s.quantity;
 }
 
 /** "This week vs last week" (§P1.1): change in basis points and the arrow; null change when last week was 0. */

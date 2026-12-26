@@ -11,7 +11,12 @@ import { Prisma } from '@prisma/client';
  */
 export const SHOP_MODEL = 'Shop';
 export const USER_MODEL = 'User';
-export const AUTH_MODELS = ['User', 'Session', 'Account', 'Verification'] as const;
+export const AUTH_MODELS = ['User', 'Session', 'Account', 'Verification', 'TwoFactor'] as const;
+/**
+ * Sprint 7: platform tables (no shop; support/CLI and the API's base client only). The scoped client refuses them like
+ * the auth tables. A new one must be listed here and in the S3 platform allow-list (apps/api/test/schema.test.ts).
+ */
+export const PLATFORM_MODELS: readonly string[] = ['PlatformAuditLog', 'PilotCode', 'EarlyAccessRequest', 'UserAnnouncementDismissal'];
 /** Sprint 3 B: the fixed WhatsApp template library (read-only reference data, seeded by migration). */
 export const GLOBAL_MODELS: readonly string[] = ['WhatsAppTemplateLibrary'];
 
@@ -34,7 +39,7 @@ export function classifyModels(models: readonly ModelShape[]): ModelClasses {
   for (const m of models) {
     if (m.name === SHOP_MODEL) kinds.set(m.name, 'shop');
     else if (m.fields.some((f) => f.name === 'shopId')) kinds.set(m.name, 'tenant');
-    else if ((AUTH_MODELS as readonly string[]).includes(m.name)) kinds.set(m.name, 'auth');
+    else if ((AUTH_MODELS as readonly string[]).includes(m.name) || PLATFORM_MODELS.includes(m.name)) kinds.set(m.name, 'auth');
     else if (GLOBAL_MODELS.includes(m.name)) kinds.set(m.name, 'global');
     else unclassified.push(m.name);
   }

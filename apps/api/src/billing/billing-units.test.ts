@@ -65,13 +65,17 @@ describe('loadBillingConfig (F23, B9.2)', () => {
       loadBillingConfig({
         NODE_ENV: 'production',
         BILLING_PROVIDER: 'stripe',
-        STRIPE_SECRET_KEY: 'sk_test_x',
+        STRIPE_SECRET_KEY: 'sk_live_x',
         STRIPE_WEBHOOK_SECRET: 'whsec_x',
       }),
     ).toMatchObject({
       provider: 'stripe',
-      stripe: { secretKey: 'sk_test_x', webhookSecret: 'whsec_x' },
+      stripe: { secretKey: 'sk_live_x', webhookSecret: 'whsec_x' },
     });
+    // Sprint 7 (PB8.3): production refuses a Stripe test-mode key.
+    expect(() =>
+      loadBillingConfig({ NODE_ENV: 'production', BILLING_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' }),
+    ).toThrow(/live Stripe key/);
     expect(() =>
       loadBillingConfig({
         NODE_ENV: 'production',
@@ -81,11 +85,12 @@ describe('loadBillingConfig (F23, B9.2)', () => {
         STRIPE_WEBHOOK_SECRET: 'whsec_x',
       }),
     ).toThrow(/test-mode key/);
+    // BF6: BILLING_ASSUME_PAID has no effect (the default provider stays), only a warning.
     expect(loadBillingConfig({ NODE_ENV: 'test', BILLING_ASSUME_PAID: '1' })).toMatchObject({
-      provider: 'none',
+      provider: 'fake',
     });
     expect(loadBillingConfig({ NODE_ENV: 'test', BILLING_ASSUME_PAID: '1' }).warnings[0]).toMatch(
-      /BILLING_PROVIDER=none/,
+      /has no effect/,
     );
   });
 });
@@ -104,7 +109,7 @@ describe('review fix 1: BILLING_ASSUME_PAID never overrides BILLING_PROVIDER', (
     const c = loadConfig(base);
     expect(c.billing.provider).toBe('stripe');
     expect(c.notify.billingProvider).toBe('stripe');
-    expect(c.billing.warnings.join(' ')).toMatch(/ignored/);
+    expect(c.billing.warnings.join(' ')).toMatch(/has no effect/);
     expect(loadNotifyConfig(base).billingProvider).toBe('stripe');
   });
   it('production refuses to start with BILLING_ASSUME_PAID set (API and worker)', () => {

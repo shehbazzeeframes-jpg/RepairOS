@@ -34,7 +34,10 @@
     "loadtest:down": "docker compose --profile loadtest --profile loadtest-run down -v --remove-orphans",
     "ops:audit": "node scripts/ops/audit-gate.mjs",
     "ops:licences": "node scripts/ops/licence-check.mjs",
-    "ops:crons": "node scripts/ops/vercel-crons.mjs --check"
+    "ops:crons": "node scripts/ops/vercel-crons.mjs --check",
+    "auth:reset-2fa": "pnpm --filter @repairos/api auth:reset-2fa",
+    "pilot:code": "pnpm --filter @repairos/api pilot:code",
+    "flags:set": "pnpm --filter @repairos/api flags:set"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

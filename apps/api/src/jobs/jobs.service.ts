@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { IDEMPOTENCY_WINDOW_MINUTES, UNMATCHED_INBOUND_RETENTION_DAYS, WEBHOOK_EVENT_RETENTION_DAYS } from '@repairos/contracts';
+import { IDEMPOTENCY_WINDOW_MINUTES, IMPORT_ROW_RETENTION_DAYS, UNMATCHED_INBOUND_RETENTION_DAYS, WEBHOOK_EVENT_RETENTION_DAYS } from '@repairos/contracts';
 import { dueStorageCleanup, finishStorageCleanup, purgeExpiredIdempotencyKeys, sweepUnusedPasscodes } from '@repairos/db';
 import { EMAIL_JOB_OPTIONS, type EmailProvider, type SendEmailJobData } from '@repairos/email';
 import { runLowStockDigests, runSchedulerTick, runStockIntegrityCheck, type SendMessageJob } from '@repairos/notifications';
@@ -8,13 +8,14 @@ import { runStorageCleanup } from '@repairos/storage';
 import { waitUntil } from '@vercel/functions';
 import { BillingJobsService } from '../billing/billing-jobs.service';
 import { RateLimitStore } from '../common/rate-limit-store';
+import { ImportRunner } from '../imports/import-runner';
 import { CONFIG, type AppConfig } from '../config';
 import { EMAIL_PROVIDER, EmailService } from '../email/email.service';
 import { FileStorageService } from '../files/storage.service';
 import { digestEnqueue, jobsLogger } from '../inventory-io/inventory-jobs';
 import { NotifyService } from '../notifications/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
-import type { JobTransport } from './transport';
+import type { ImportJob, JobTransport } from './transport';
 import { JOB_TRANSPORT } from './transport.provider';
 
 /** Never schedule a tick sooner than this after the previous one (the old worker ticked every 15 s). */
@@ -40,7 +41,13 @@ export class JobsService implements OnModuleDestroy {
     @Inject(FileStorageService) private readonly storage: FileStorageService,
     @Inject(BillingJobsService) private readonly billingJobs: BillingJobsService,
     @Inject(RateLimitStore) private readonly limits: RateLimitStore,
+    @Inject(ImportRunner) private readonly imports: ImportRunner,
   ) {}
+
+  /** Sprint 7 (§3.3.2): one delivery of `repairos-import` (run / resume / undo of a batch). */
+  runImport(job: ImportJob) {
+    return this.imports.run(job);
+  }
 
   /**
    * One email. Throws so the queue retries; on the last attempt (EMAIL_JOB_OPTIONS.attempts) the invite becomes FAILED
@@ -163,6 +170,11 @@ export class JobsService implements OnModuleDestroy {
     await step('billing', async () => {
       const r = await this.billingJobs.runDaily(now);
       return r.trialReminders + r.trialEnded + r.readOnlyTransitions + r.synced;
+    });
+    // Sprint 7 (§3.6): import batch rows are working data, purged 7 days after their batch finished.
+    await step('importRowPurge', async () => {
+      const rows = await db.$queryRaw<{ n: number }[]>`SELECT app_purge_import_batch_rows(${IMPORT_ROW_RETENTION_DAYS}::int) AS "n"`;
+      return Number(rows[0]?.n ?? 0);
     });
     await step('notifyTick', async () => (await this.runNotifyTick(now)).dispatched);
     this.logger.log(`daily jobs: ${JSON.stringify(out)}`);

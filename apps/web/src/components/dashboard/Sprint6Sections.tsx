@@ -229,6 +229,12 @@ export function WaitingForPickupCard({ data }: { data: WaitingForPickup }) {
 }
 
 const ITEM_COPY: Record<GettingStartedItemKey, { label: string; href: string }> = {
+  // Sprint 7 items (screen spec §7.2): minimal copy so the contract change compiles; the web engineer owns the UI.
+  watch_tour: { label: 'Watch the 3-minute tour', href: '/help' },
+  import_customers: { label: 'Import your customers', href: '/settings/import' },
+  import_tickets: { label: 'Import open repairs', href: '/settings/import' },
+  print_test: { label: 'Print a test receipt and label', href: '/settings/printing' },
+  two_factor: { label: 'Turn on two-step verification', href: '/profile/security?enable=1' },
   shop_details: { label: 'Shop details and logo', href: '/settings/general' },
   tax_rates: { label: 'Tax rates checked', href: '/settings/tax' },
   price_list: { label: 'Price list', href: '/settings/price-list' },
@@ -260,6 +266,16 @@ export function gettingStartedDescription(
       return 'Count the float and start taking payments.';
     case 'first_ticket':
       return 'It takes under a minute.';
+    case 'watch_tour':
+      return 'See the counter, tickets and checkout.';
+    case 'import_customers':
+      return 'Bring your customer list from your old system or a spreadsheet.';
+    case 'import_tickets':
+      return 'Add the repairs that are in your shop right now.';
+    case 'print_test':
+      return 'Check your printer before the first customer arrives.';
+    case 'two_factor':
+      return 'Protect your shop with a code from your phone.';
     case 'subscribe':
       return ctx.trialDaysLeft !== null && ctx.trialDaysLeft > 0
         ? `${ctx.trialDaysLeft} day${ctx.trialDaysLeft === 1 ? '' : 's'} left in your trial.`

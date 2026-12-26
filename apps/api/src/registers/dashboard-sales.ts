@@ -6,7 +6,7 @@ import { type DashboardSales, hasPermission } from '@repairos/contracts';
 import type { ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { localDateOf } from '../common/time';
-import { isStaleSession, people, personOf } from './session-read';
+import { FORMER_MEMBER, firstName, isStaleSession } from './session-read';
 
 export async function dashboardSales(
   tx: ScopedTx,
@@ -15,41 +15,48 @@ export async function dashboardSales(
   now = new Date(),
 ): Promise<DashboardSales | undefined> {
   if (!hasPermission(actor.role, 'pos.sell')) return undefined;
-  const registers = await tx.register.findMany({
-    where: { archivedAt: null },
-    select: { id: true, name: true },
-  });
-  registers.sort(
+  // BF3: registers, their open session and opener, the balance-due and ready-for-pickup counts in one statement.
+  const [row] = await tx.$queryRaw<
+    {
+      registers: { id: string; name: string; openedAt: string | null; openerName: string | null; hasOpener: boolean }[];
+      owedCount: number;
+      owedTotal: bigint | number;
+      paid: number;
+      toPay: number;
+    }[]
+  >`
+    WITH regs AS (
+      SELECT r."id", r."name", (rs."openedAt" AT TIME ZONE 'UTC') AS "openedAt", u."name" AS "openerName", (m."userId" IS NOT NULL) AS "hasOpener"
+        FROM "registers" r
+        LEFT JOIN "register_sessions" rs ON rs."shopId" = r."shopId" AND rs."registerId" = r."id" AND rs."status" = 'OPEN'
+        LEFT JOIN "memberships" m ON m."shopId" = r."shopId" AND m."userId" = rs."openedByUserId"
+        LEFT JOIN "users" u ON u."id" = m."userId"
+       WHERE r."shopId" = app_current_shop_id() AND r."archivedAt" IS NULL
+    )
+    SELECT (SELECT coalesce(json_agg(regs), '[]'::json) FROM regs) AS "registers",
+           i."count" AS "owedCount", i."total" AS "owedTotal", t."paid", t."toPay"
+      FROM (SELECT count(*)::int AS "count", coalesce(sum("balanceDueMinor"), 0)::bigint AS "total" FROM "invoices"
+             WHERE "shopId" = app_current_shop_id() AND "voidedAt" IS NULL AND "balanceDueMinor" > 0) i,
+           -- "4 paid · 2 to pay": ready tickets by payment state (REFUNDED counts as neither).
+           (SELECT count(*) FILTER (WHERE "paymentState" = 'PAID')::int AS "paid",
+                   count(*) FILTER (WHERE "paymentState" IN ('NONE', 'DEPOSIT', 'BALANCE_DUE'))::int AS "toPay"
+              FROM "tickets" WHERE "shopId" = app_current_shop_id() AND "statusCategory" = 'READY') t`;
+  const registers = [...(row?.registers ?? [])].sort(
     (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id),
   );
-  const open = await tx.registerSession.findMany({
-    where: { status: 'OPEN', registerId: { in: registers.map((r) => r.id) } },
-  });
-  const names = await people(
-    tx,
-    open.map((s) => s.openedByUserId),
-  );
-  const openBy = new Map(open.map((s) => [s.registerId, s]));
-
-  const [owed] = await tx.$queryRaw<{ count: number; total: bigint | number }[]>`
-    SELECT count(*)::int AS "count", coalesce(sum("balanceDueMinor"), 0)::bigint AS "total" FROM "invoices"
-     WHERE "shopId" = app_current_shop_id() AND "voidedAt" IS NULL AND "balanceDueMinor" > 0`;
-  // "4 paid · 2 to pay": ready tickets by payment state (REFUNDED counts as neither).
-  const [ready] = await tx.$queryRaw<{ paid: number; toPay: number }[]>`
-    SELECT count(*) FILTER (WHERE "paymentState" = 'PAID')::int AS "paid",
-           count(*) FILTER (WHERE "paymentState" IN ('NONE', 'DEPOSIT', 'BALANCE_DUE'))::int AS "toPay"
-      FROM "tickets" WHERE "shopId" = app_current_shop_id() AND "statusCategory" = 'READY'`;
+  const owed = { count: row?.owedCount ?? 0, total: row?.owedTotal ?? 0 };
+  const ready = { paid: row?.paid ?? 0, toPay: row?.toPay ?? 0 };
 
   const out: DashboardSales = {
     registers: registers.map((r) => {
-      const s = openBy.get(r.id);
+      const openedAt = r.openedAt ? new Date(r.openedAt) : null;
       return {
         id: r.id,
         name: r.name,
-        status: s ? 'OPEN' : 'CLOSED',
-        openedAt: s?.openedAt.toISOString() ?? null,
-        openedByName: s ? personOf(names, s.openedByUserId).first : null,
-        isStale: s ? isStaleSession(s, now) : false,
+        status: openedAt ? 'OPEN' : 'CLOSED',
+        openedAt: openedAt?.toISOString() ?? null,
+        openedByName: openedAt ? (r.hasOpener ? firstName(r.openerName) : FORMER_MEMBER) : null,
+        isStale: openedAt ? isStaleSession({ status: 'OPEN', openedAt }, now) : false,
       };
     }),
     balanceDue: { count: Number(owed?.count ?? 0), totalMinor: Number(owed?.total ?? 0) },

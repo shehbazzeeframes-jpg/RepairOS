@@ -17,6 +17,7 @@ import { TicketQueryService } from './tickets/ticket-query.service';
 import { TicketExtrasController, TicketsController } from './tickets/tickets.controller';
 import { TicketsService } from './tickets/tickets.service';
 import { AUTH, createAuth } from './auth/auth';
+import { SecurityEvents } from './auth/security-events';
 import { AuthGuard, PermissionGuard } from './auth/guards';
 import { CONFIG, type AppConfig } from './config';
 import { DevOutboxController } from './email/dev-outbox.controller';
@@ -26,6 +27,11 @@ import { jobTransportFactory } from './jobs/transport.provider';
 import { EmailService, emailProviderFactory } from './email/email.service';
 import { HealthController } from './health/health.controller';
 import { MeController } from './me/me.controller';
+import { AccountController } from './account/account.controller';
+import { AccountService } from './account/account.service';
+import { BetaController } from './beta/beta.controller';
+import { BetaService } from './beta/beta.service';
+import { FeatureFlagGuard, FeatureFlagsService } from './beta/feature-flags.service';
 import { MeService } from './me/me.service';
 import { PrismaService } from './prisma/prisma.service';
 import { ShopSettingsController } from './shop-settings/shop-settings.controller';
@@ -66,12 +72,16 @@ import { SALES_CONTROLLERS, SALES_PROVIDERS } from './sales/sales.module';
 import { SALES_PRINT_CONTROLLERS, SALES_PRINT_PROVIDERS } from './sales-print/sales-print.module';
 import { REPORTS_CONTROLLERS, REPORTS_PROVIDERS } from './reports/reports.module';
 import { BILLING_CONTROLLERS, billingProviders } from './billing/billing.module';
+import { IMPORTS_CONTROLLERS, IMPORTS_PROVIDERS } from './imports/imports.module';
 import type { StripeClient } from './billing/stripe.provider';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
 export const CONTROLLERS = [
   HealthController,
   MeController,
+  // Sprint 7: account security and beta operations.
+  AccountController,
+  BetaController,
   ShopsController,
   ShopSettingsController,
   StaffController,
@@ -116,6 +126,8 @@ export const CONTROLLERS = [
   ...REPORTS_CONTROLLERS,
   // Sprint 6: billing (Stripe / fake / none) and the Stripe webhook
   ...BILLING_CONTROLLERS,
+  // Sprint 7: customer and open-ticket imports
+  ...IMPORTS_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -148,6 +160,10 @@ export class AppModule {
           inject: [PrismaService, EmailService],
           useFactory: (p: PrismaService, email: EmailService) => createAuth(p.base, config, (message) => email.dispatch(message), logger),
         },
+        SecurityEvents,
+        FeatureFlagsService,
+        AccountService,
+        BetaService,
         MeService,
         ShopsService,
         ShopSettingsService,
@@ -195,10 +211,14 @@ export class AppModule {
         // Sprint 6: billing access state (F20).
         BillingAccessService,
         ...billingProviders({ stripeClient: overrides.billingStripeClient }),
+        // Sprint 7: imports (dry run, background runner, in-process BullMQ worker when QUEUE_TRANSPORT=bullmq)
+        ...IMPORTS_PROVIDERS,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it, ReadOnlyGuard needs the active shop.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },
         { provide: APP_GUARD, useClass: ReadOnlyGuard },
+        // Sprint 7 (PB6.3): @RequireFlag routes answer 404 while the flag is off.
+        { provide: APP_GUARD, useClass: FeatureFlagGuard },
       ],
       exports: [CONFIG, PrismaService, AUTH, BillingAccessService],
     };

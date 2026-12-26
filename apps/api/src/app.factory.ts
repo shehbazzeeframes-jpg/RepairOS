@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { toNodeHandler } from 'better-auth/node';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { IDEMPOTENCY_KEY_HEADER, PUBLIC_RESPONSE_HEADERS, SHOP_ID_HEADER } from '@repairos/contracts';
@@ -13,7 +12,12 @@ import { type DestinationStream, pino } from 'pino';
 import { pinoHttp } from 'pino-http';
 import { AppModule, type AppModuleOverrides } from './app.module';
 import { AUTH, type Auth } from './auth/auth';
-import { authRateLimits, invitePreviewRateLimit } from './auth/rate-limit';
+import { authFront, authHandler } from './auth/auth-front';
+import { invitePreviewRateLimit } from './auth/rate-limit';
+import { SecurityEvents } from './auth/security-events';
+import { InvitesService } from './staff/invites.service';
+import { PrismaService } from './prisma/prisma.service';
+import { originGuard } from './common/origin-guard';
 import { ApiErrorFilter, sendApiError, toApiError } from './common/api-error.filter';
 import { jsonBody } from './common/json-body';
 import { apiSecurityHeaders, PERMISSIONS_POLICY } from './common/security-headers';
@@ -66,7 +70,7 @@ export async function createApp(input: AppConfig, options: CreateAppOptions = {}
   // even when a caller or test overrides only `billing`).
   const config: AppConfig = { ...input, notify: { ...input.notify, billingProvider: input.billing.provider } };
   const logger = createLogger(config, options.logDestination);
-  for (const warning of config.billing.warnings) logger.warn(`[config] ${warning}`);
+  for (const warning of [...config.billing.warnings, ...(config.warnings ?? [])]) logger.warn(`[config] ${warning}`);
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.forRoot(config, logger, options.overrides),
     {
@@ -117,11 +121,23 @@ export async function createApp(input: AppConfig, options: CreateAppOptions = {}
   // Backlog B32: the Sprint 1 auth limiters count in the shared Redis store (every API instance sees the same counts).
   const limits = app.get(RateLimitStore);
   const storeFor = (name: string) => limits.expressStore(name);
-  app.use(authRateLimits(config.authRateLimitMax, config.appUrl, storeFor));
   app.use(invitePreviewRateLimit(config.invitePreviewRateLimit, storeFor));
 
-  const auth = app.get<Auth>(AUTH);
-  server.all('/api/auth/{*path}', toNodeHandler(auth));
+  // Sprint 7 (SEC-03/07, S1, PB1, AS1): the auth front, then Better Auth itself (see auth/auth-front.ts).
+  const invites = app.get(InvitesService);
+  const frontDeps = {
+    config,
+    auth: app.get<Auth>(AUTH),
+    prisma: app.get(PrismaService),
+    limits,
+    security: app.get(SecurityEvents),
+    pendingInviteEmail: (token: string) => invites.pendingEmail(token),
+  };
+  app.use(authFront(frontDeps));
+  server.all('/api/auth/{*path}', authHandler(frontDeps));
+
+  // SEC-04: state-changing requests must come from the web app (Origin / Sec-Fetch-Site) and carry JSON or multipart.
+  app.use(originGuard(config.appUrl));
 
   // Sprint 3 B: public pages/API answer with SEC1.5 headers (errors too); webhooks keep the raw body for signature
   // checks; the no-JS quote form and RFC 8058 one-click unsubscribe post urlencoded bodies.

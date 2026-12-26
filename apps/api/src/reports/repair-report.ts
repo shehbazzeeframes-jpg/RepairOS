@@ -70,7 +70,7 @@ export async function ticketsReport(
   const counts = await db.rows<CountAgg>(Prisma.sql`
     WITH ev AS (
       SELECT ${b(Prisma.sql`t."createdAt"`)} AS b, 'in' AS k, t."warrantyOfTicketId" IS NOT NULL AS w FROM "tickets" t
-       WHERE t."shopId" = ${shop.id} AND t."createdAt" >= ${utc(start)} AND t."createdAt" < ${utc(end)}${cur}${dev}
+       WHERE t."shopId" = ${shop.id} AND t."createdAt" >= ${utc(start)} AND t."createdAt" < ${utc(end)} AND t."importBatchId" IS NULL${cur}${dev}
       UNION ALL
       SELECT ${b(Prisma.sql`t."firstReadyAt"`)}, 'done', false FROM "tickets" t
        WHERE t."shopId" = ${shop.id} AND t."firstReadyAt" >= ${utc(start)} AND t."firstReadyAt" < ${utc(end)}${fin}${dev}
@@ -99,7 +99,7 @@ export async function ticketsReport(
         JOIN "devices" d ON d."shopId" = t."shopId" AND d."id" = t."deviceId"
         LEFT JOIN "ticket_statuses" s ON s."shopId" = t."shopId" AND s."id" = t."statusId"
        WHERE t."shopId" = ${shop.id} AND t."firstReadyAt" >= ${utc(start)} AND t."firstReadyAt" < ${utc(end)}${fin}${dev}
-         AND s."systemRole" IS DISTINCT FROM 'CANCELLED'
+         AND s."systemRole" IS DISTINCT FROM 'CANCELLED' AND t."importBatchId" IS NULL
     ), ranked AS (
       SELECT brand, rank() OVER (ORDER BY count(*) DESC, brand) AS rk FROM done GROUP BY brand
     )
@@ -207,8 +207,8 @@ export async function turnaroundFigures(db: ReportDb, shop: ReportShop, range: L
   const { start, endExclusive: end } = localRangeToUtc(range, shop.timezone);
   const [r] = await db.rows<{ completed: bigint; median: number | null; p90: number | null }>(Prisma.sql`
     SELECT count(*)::bigint AS "completed",
-           percentile_cont(0.5) WITHIN GROUP (ORDER BY ${hoursSql(Prisma.sql`t."createdAt"`, Prisma.sql`t."firstReadyAt"`)}) FILTER (WHERE s."systemRole" IS DISTINCT FROM 'CANCELLED') AS "median",
-           percentile_cont(0.9) WITHIN GROUP (ORDER BY ${hoursSql(Prisma.sql`t."createdAt"`, Prisma.sql`t."firstReadyAt"`)}) FILTER (WHERE s."systemRole" IS DISTINCT FROM 'CANCELLED') AS "p90"
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY ${hoursSql(Prisma.sql`t."createdAt"`, Prisma.sql`t."firstReadyAt"`)}) FILTER (WHERE s."systemRole" IS DISTINCT FROM 'CANCELLED' AND t."importBatchId" IS NULL) AS "median",
+           percentile_cont(0.9) WITHIN GROUP (ORDER BY ${hoursSql(Prisma.sql`t."createdAt"`, Prisma.sql`t."firstReadyAt"`)}) FILTER (WHERE s."systemRole" IS DISTINCT FROM 'CANCELLED' AND t."importBatchId" IS NULL) AS "p90"
       FROM "tickets" t LEFT JOIN "ticket_statuses" s ON s."shopId" = t."shopId" AND s."id" = t."statusId"
      WHERE t."shopId" = ${shop.id} AND t."firstReadyAt" >= ${utc(start)} AND t."firstReadyAt" < ${utc(end)}`);
   return { completed: num(r?.completed), medianHours: numOrNull(r?.median), p90Hours: numOrNull(r?.p90) };
@@ -245,7 +245,7 @@ export async function techniciansReport(
   const rows = await db.rows<TechAgg>(Prisma.sql`
     WITH x AS (
       SELECT t."firstReadyAssigneeUserId" AS uid, 1 AS done,
-             CASE WHEN s."systemRole" IS DISTINCT FROM 'CANCELLED' THEN ${hoursSql(Prisma.sql`t."createdAt"`, Prisma.sql`t."firstReadyAt"`)} END AS h,
+             CASE WHEN s."systemRole" IS DISTINCT FROM 'CANCELLED' AND t."importBatchId" IS NULL THEN ${hoursSql(Prisma.sql`t."createdAt"`, Prisma.sql`t."firstReadyAt"`)} END AS h,
              0::bigint AS rev, 0::bigint AS cost, 0 AS ret, 0::bigint AS wcost, 0 AS open, 0 AS overdue
         FROM "tickets" t LEFT JOIN "ticket_statuses" s ON s."shopId" = t."shopId" AND s."id" = t."statusId"
        WHERE t."shopId" = ${shop.id} AND t."firstReadyAt" >= ${utc(start)} AND t."firstReadyAt" < ${utc(end)}${u(Prisma.sql`t."firstReadyAssigneeUserId"`)}

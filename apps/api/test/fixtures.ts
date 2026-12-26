@@ -51,13 +51,17 @@ export async function addMember(
   return { agent, userId, email, name, membershipId: m.id };
 }
 
+/** Sprint 7 (AS4): every sign-up gets this email; the helpers below skip it unless `includeVerify`. */
+export const VERIFY_EMAIL_SUBJECT = 'Verify your email for RepairOS';
+const keep = (opts: { includeVerify?: boolean }) => (i: OutboxItem) => opts.includeVerify === true || i.subject !== VERIFY_EMAIL_SUBJECT;
+
 /** Newest outbox email to `to` (sync email delivery in tests writes straight to TEST_OUTBOX_DIR). */
-export async function lastEmailTo(to: string): Promise<OutboxItem | undefined> {
-  return (await listOutbox(TEST_OUTBOX_DIR, 1000)).find((i) => i.to === to);
+export async function lastEmailTo(to: string, opts: { includeVerify?: boolean } = {}): Promise<OutboxItem | undefined> {
+  return (await listOutbox(TEST_OUTBOX_DIR, 1000)).filter(keep(opts)).find((i) => i.to === to);
 }
 
-export async function emailsTo(to: string): Promise<OutboxItem[]> {
-  return (await listOutbox(TEST_OUTBOX_DIR, 1000)).filter((i) => i.to === to);
+export async function emailsTo(to: string, opts: { includeVerify?: boolean } = {}): Promise<OutboxItem[]> {
+  return (await listOutbox(TEST_OUTBOX_DIR, 1000)).filter(keep(opts)).filter((i) => i.to === to);
 }
 
 export const INVITE_LINK = /http:\/\/localhost:3000\/invite\/([A-Za-z0-9_-]{43})/;

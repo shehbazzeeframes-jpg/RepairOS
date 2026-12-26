@@ -123,9 +123,11 @@ describe('ratios and durations', () => {
     expect(owedAgeBucket(30)).toBe('0_30');
     expect(owedAgeBucket(31)).toBe('31_60');
     expect(owedAgeBucket(91)).toBe('over_90');
-    expect(lowStockSuggestedOrder({ onHand: 1, onOrder: 2, reorderPoint: 5, reorderQty: null })).toBe(2);
+    // Sprint 7 BF4: the Sprint 4 rule (lifts stock above the reorder point), 0 when covered.
+    expect(lowStockSuggestedOrder({ onHand: 1, onOrder: 2, reorderPoint: 5, reorderQty: null })).toBe(3);
     expect(lowStockSuggestedOrder({ onHand: 1, onOrder: 9, reorderPoint: 5, reorderQty: null })).toBe(0);
     expect(lowStockSuggestedOrder({ onHand: 1, onOrder: 0, reorderPoint: 5, reorderQty: 10 })).toBe(10);
+    expect(lowStockSuggestedOrder({ onHand: -3, onOrder: 0, reorderPoint: null, reorderQty: null })).toBe(3);
   });
 });
 

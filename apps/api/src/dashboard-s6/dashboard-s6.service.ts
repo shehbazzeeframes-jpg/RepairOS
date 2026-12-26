@@ -3,6 +3,7 @@ import { type DashboardSummary, hasPermission } from '@repairos/contracts';
 import { reportTx, type ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { BillingAccessService } from '../billing/billing-access.service';
+import { FeatureFlagsService } from '../beta/feature-flags.service';
 import { writeAudit } from '../common/audit';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ShopInfo } from '../repair/read';
@@ -25,6 +26,7 @@ export class DashboardS6Service {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(BillingAccessService) private readonly billing: BillingAccessService,
+    @Inject(FeatureFlagsService) private readonly flags: FeatureFlagsService,
   ) {}
 
   async blocks(tx: ScopedTx, actor: Actor, shop: ShopInfo, now: Date): Promise<DashboardS6Blocks> {
@@ -35,7 +37,8 @@ export class DashboardS6Service {
     if (hasPermission(actor.role, 'tickets.view')) out.waitingForPickup = await waitingForPickup(tx, shop, now);
     if (actor.role === 'OWNER') {
       const { access } = await this.billing.inTx(tx, actor.shopId, { now });
-      const gs = await gettingStartedState(tx, actor.shopId, actor.userId, now, access);
+      // The shop's flag overrides are read in the checklist's own statement (no extra flags query).
+      const gs = await gettingStartedState(tx, actor.shopId, actor.userId, now, access, (o) => this.flags.resolve(o));
       if (!gs.dismissed && !gs.allDone) out.gettingStarted = { dismissed: false, items: gs.items };
     }
     return out;

@@ -308,11 +308,12 @@ export interface StockIntegrityProblem {
 
 /**
  * SL2 integrity check: rows where Σ movements ≠ stock_levels.onHand (empty = healthy). `shopId` null checks every shop
- * (worker; `app_stock_integrity_check` is SECURITY DEFINER, so it needs no tenant context).
+ * through `app_stock_integrity_check_all()` (nightly job only: it refuses inside a tenant transaction, SEC-12); both
+ * functions are SECURITY DEFINER, so they need no tenant context.
  */
 export async function stockIntegrityCheck(tx: RawSqlTx, shopId: string | null): Promise<StockIntegrityProblem[]> {
   const rows = await tx.$queryRaw<{ shopId: string; productId: string; locationId: string; onHand: number; ledger: bigint }[]>(
-    Prisma.sql`SELECT * FROM app_stock_integrity_check(${shopId}::text)`,
+    shopId === null ? Prisma.sql`SELECT * FROM app_stock_integrity_check_all()` : Prisma.sql`SELECT * FROM app_stock_integrity_check(${shopId}::text)`,
   );
   return rows.map((r) => ({ ...r, onHand: Number(r.onHand), ledger: Number(r.ledger) }));
 }

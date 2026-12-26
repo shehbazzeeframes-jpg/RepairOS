@@ -118,4 +118,26 @@ describe('Sprint 7 S8: CSP on every page (SEC-05)', () => {
     expect(api.headers.get('content-security-policy-report-only')).toBeNull();
     expect(api.headers.get('x-middleware-request-x-repairos-internal')).toBeNull();
   });
+
+  it('U4 + U10: rewritten site pages carry the static CSP of the page they render; help keeps video frames; /site/* is 404', () => {
+    const help = proxy(new NextRequest('http://localhost/help/check-in-a-device'));
+    expect(help.headers.get('x-middleware-rewrite')).toContain('/site/out-us/help/check-in-a-device');
+    const helpPolicy = help.headers.get('content-security-policy-report-only') ?? '';
+    expect(helpPolicy).toContain('frame-src https://www.youtube-nocookie.com https://player.vimeo.com');
+    expect(help.headers.get('x-robots-tag')).toContain('noindex');
+    for (const path of ['/', '/pricing?region=uk', '/early-access', '/legal/terms', '/features']) {
+      const res = proxy(new NextRequest(`http://localhost${path}`));
+      expect(res.headers.get('x-middleware-rewrite'), path).toContain('/site/out-');
+      const policy = res.headers.get('content-security-policy-report-only') ?? '';
+      expect(policy, path).toContain("frame-ancestors 'none'");
+      expect(policy, path).toContain("frame-src 'none'");
+    }
+    const enforced = pageSecurity('/site/in-us/help/x', { CSP_MODE: 'enforce' });
+    expect(enforced.header).toBe('Content-Security-Policy');
+    expect(enforced.policy).toContain('player.vimeo.com');
+    expect(proxy(new NextRequest('http://localhost/site/out-us/pricing')).status).toBe(404);
+    const signedInHome = proxy(new NextRequest('http://localhost/', { headers: { cookie: 'repairos.session_token=x' } }));
+    expect(signedInHome.headers.get('x-middleware-rewrite')).toBeNull();
+    expect(signedInHome.headers.get('content-security-policy-report-only')).toMatch(/'nonce-/);
+  });
 });

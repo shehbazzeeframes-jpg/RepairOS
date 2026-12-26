@@ -203,6 +203,15 @@ export interface PageSecurity {
  * The CSP for one page response. `pathname` is the path that will be rendered (after any U4 rewrite).
  * `random` is injectable for tests (report sampling).
  */
+/**
+ * The public path a prebuilt site variant stands for (U4): `/site/in-us/help/x` → `/help/x`, `/site/out-uk` → `/`.
+ * Other paths are returned unchanged.
+ */
+export function sitePagePath(pathname: string): string {
+  const m = /^\/site\/(?:in|out)-(?:us|uk|pk)(\/.*)?$/.exec(pathname);
+  return m ? (m[1] ?? '/') : pathname;
+}
+
 export function pageSecurity(pathname: string, env: Env = process.env, random: () => number = Math.random): PageSecurity {
   const kind = pageKind(pathname);
   const dev = env.NODE_ENV === 'development';
@@ -215,7 +224,8 @@ export function pageSecurity(pathname: string, env: Env = process.env, random: (
     return { kind, header, policy: publicCsp(nonce, { dev }), nonce };
   }
   if (kind === 'static') {
-    return { kind, header, policy: staticCsp({ dev, reportUri, videos: pathname === '/help' || pathname.startsWith('/help/') }), nonce: null };
+    const page = sitePagePath(pathname);
+    return { kind, header, policy: staticCsp({ dev, reportUri, videos: page === '/help' || page.startsWith('/help/') }), nonce: null };
   }
   const nonce = newNonce();
   const connectSources = [...(sentry.ingest ? [sentry.ingest] : []), ...posthogConnectSources(env)];

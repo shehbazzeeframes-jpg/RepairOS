@@ -194,6 +194,12 @@ export const SPRINT5_ENFORCED_PERMISSIONS = [
  */
 export const SPRINT6_ENFORCED_PERMISSIONS = ['reports.view', 'reports.export', 'billing.manage'] as const satisfies readonly Permission[];
 
+/**
+ * Sprint 7 (story §0, G1): `data.import` (Owner, Manager) gates the customer + device and open-ticket imports, their
+ * templates, dry runs, commit, resume and undo. Product import stays on `inventory.manage`.
+ */
+export const SPRINT7_ENFORCED_PERMISSIONS = ['data.import'] as const satisfies readonly Permission[];
+
 const MANAGER: readonly Permission[] = PERMISSIONS.filter((p) => p !== 'billing.manage' && p !== 'shop.delete');
 
 const FRONT_DESK: readonly Permission[] = [

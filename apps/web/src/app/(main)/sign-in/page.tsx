@@ -6,12 +6,14 @@ import { FormLayout } from '@astryxdesign/core/FormLayout';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
+import { VStack } from '@astryxdesign/core/VStack';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { AuthLayout } from '@/components/AuthLayout';
+import { AuthHelpLinks } from '@/components/site/AuthHelpLinks';
 import { FormTextInput } from '@/components/form';
 import { FullPageLoader } from '@/components/FullPageLoader';
 import { authClient, authErrorMessage } from '@/lib/auth-client';
@@ -66,9 +68,12 @@ function SignIn() {
         invite.shopName ? `Sign in to join ${invite.shopName}.` : 'Welcome back to your shop.'
       }
       footer={
-        <Text color="secondary">
-          New to RepairOS? <Link href={signUpHref}>Create an account</Link>
-        </Text>
+        <VStack gap={3} hAlign="center">
+          <Text color="secondary">
+            New to RepairOS? <Link href={signUpHref}>Create an account</Link>
+          </Text>
+          <AuthHelpLinks />
+        </VStack>
       }
     >
       <form onSubmit={onSubmit} noValidate aria-label="Sign in">

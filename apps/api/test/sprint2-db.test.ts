@@ -417,8 +417,10 @@ describe('FIELD_ENCRYPTION_KEY startup check', () => {
     INTERNAL_SSR_SECRET: 'p'.repeat(40),
     // Sprint 6 (F23): production bills through Stripe (test-mode placeholders; nothing calls Stripe here).
     BILLING_PROVIDER: 'stripe',
-    STRIPE_SECRET_KEY: 'sk_test_placeholder',
+    STRIPE_SECRET_KEY: 'sk_live_placeholder',
     STRIPE_WEBHOOK_SECRET: 'whsec_placeholder',
+    // SEC-16: production needs an https APP_URL.
+    APP_URL: 'https://app.repairos.test',
   };
   const key = randomBytes(32).toString('base64');
 

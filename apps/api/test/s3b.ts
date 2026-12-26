@@ -85,7 +85,8 @@ export async function whatsappOutboxTo(to: string) {
   return (await listMessagingOutbox(TEST_OUTBOX_DIR, { limit: 5000, channel: 'whatsapp' })).filter((i) => i.to === to);
 }
 export async function emailOutboxTo(to: string) {
-  return (await listMessagingOutbox(TEST_OUTBOX_DIR, { limit: 5000, channel: 'email' })).filter((i) => i.to === to);
+  // Sprint 7: skip the sign-up verification email (AS4).
+  return (await listMessagingOutbox(TEST_OUTBOX_DIR, { limit: 5000, channel: 'email' })).filter((i) => i.to === to && !('subject' in i && i.subject === 'Verify your email for RepairOS'));
 }
 
 /** A form-encoded Twilio webhook body + its X-Twilio-Signature for our configured URL. */

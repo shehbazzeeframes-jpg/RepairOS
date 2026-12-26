@@ -346,6 +346,17 @@ export const TicketDetail = z.object({
   payment: TicketPaymentSummary.optional(),
   /** Sprint 5 (WA2, contract ask 8): this ticket's covered lines with status (Warranty card). */
   warranty: z.array(WarrantyLine).optional(),
+  /**
+   * Sprint 7 (§3.2, contract ask 14): imported open repairs. `externalRef` = the previous system's number ("Previous
+   * system #4512"); `originalCheckedInAt` = check-in in the old system (the timeline and reports use `createdAt`, the
+   * import time); `importedDeposit` = deposit taken before RepairOS (pinned note + "Paid before RepairOS");
+   * `intakeRecorded: false` = "Intake checklist and signature: not recorded (imported)". Optional so older fixtures parse.
+   */
+  externalRef: z.string().nullable().optional(),
+  importBatchId: z.string().nullable().optional(),
+  originalCheckedInAt: IsoDateTime.nullable().optional(),
+  importedDeposit: z.object({ amountMinor: z.number().int(), currency: z.string() }).nullable().optional(),
+  intakeRecorded: z.boolean().optional(),
 });
 export type TicketDetail = z.infer<typeof TicketDetail>;
 
@@ -448,6 +459,8 @@ export const TicketListQuery = z
     quote: z.enum(['declined', 'awaiting_approval']).optional(),
     /** Sprint 5 (§8.7): Payment filter. */
     payment: TicketPaymentFilter.optional(),
+    /** Sprint 7 (§3.6): tickets created by this import batch ("View imported repairs"); combine with `view=all`. */
+    importBatchId: IdParam.optional(),
     sort: TicketSort.default('default'),
     cursor: CursorQuery,
     limit: PageSizeQuery,
@@ -735,6 +748,8 @@ export const TIMELINE_EVENT_TYPES = [
   'public_link_revoked',
   // new in Sprint 5 (§10.7)
   'invoice_emailed',
+  // new in Sprint 7 (§3.2 IM4.10): "Imported from previous system (#4512)"; never notifies
+  'imported',
 ] as const;
 export const TimelineEventType = z.enum(TIMELINE_EVENT_TYPES);
 export type TimelineEventType = z.infer<typeof TimelineEventType>;
@@ -952,6 +967,12 @@ export const TicketTimelineItem = z.discriminatedUnion('type', [
   /** Sprint 5: deposits, checkout, later payments, refunds, voids, deposit refunds, unpaid collection. */
   z.object({ ...base, type: z.literal('payment_recorded'), data: PaymentRecordedData }),
   z.object({ ...base, type: z.literal('invoice_emailed'), data: InvoiceEmailedData }),
+  /** Sprint 7: the first event of an imported ticket (instead of `created`; no customer message). */
+  z.object({
+    ...base,
+    type: z.literal('imported'),
+    data: z.object({ externalRef: z.string(), originalCheckedInAt: IsoDateTime.nullable(), importBatchId: z.string() }),
+  }),
 ]);
 export type TicketTimelineItem = z.infer<typeof TicketTimelineItem>;
 
@@ -962,7 +983,7 @@ export type TimelineFilter = z.infer<typeof TimelineFilter>;
 export const TIMELINE_FILTER_TYPES: Record<TimelineFilter, readonly TimelineEventType[]> = {
   all: TIMELINE_EVENT_TYPES.filter((t) => t !== 'note_edited'),
   notes: ['note_added'],
-  status: ['created', 'status_changed', 'cancelled', 'reopened'],
+  status: ['created', 'imported', 'status_changed', 'cancelled', 'reopened'],
   /** Sprint 3 (§6.14). */
   messages: ['message_sent', 'message_received', 'approval_requested'],
 };

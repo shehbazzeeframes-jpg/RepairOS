@@ -667,6 +667,14 @@ Every Done state ends with `Text supporting` "You can undo this import until 2 J
 - Mapping is shown in a closed `Collapsible` "Columns used" (`Table`: File column → Imported as) for support conversations.
 - Unknown or another shop's id: `NotFoundView` "This import doesn't exist" + **All imports** (404, never 403).
 
+#### 8.10a Stuck imports (review S5)
+When `stuck` is true (queued or running with no progress for 10 minutes, or an undo that stopped), the detail shows a warning `Banner` (`StuckImportBanner`) **"This import has stopped"** with `lastError` when present, and the actions **Try again** (`canRetry`, `POST …/retry`) and **Cancel…** (`canCancel`, `POST …/cancel`). Both are write actions, so they are disabled in read-only shops; the page is Owner and Manager only.
+- **Cancel…** opens an `AlertDialog` that explains the outcome before confirming: a queued or running import becomes Failed, keeps what was imported and can be resumed; an undo that had not started goes back to Completed with nothing deleted; an undo that had started stops as Undone and keeps the rest (listed in `lastError`).
+- `IMPORT_NOT_STUCK` (409): toast with its message ("…after N minutes"), then the batch reloads.
+- The automatic sweeper (worker, hourly and daily) does the same recovery without anyone pressing anything; each action is in the audit log as `import.recovered`.
+- After the 7-day purge (`errorsPurged`), **Download errors** is hidden on the detail, the history row menu and the done view, and `errorsNote` is shown as `Text supporting`. A 410 `IMPORT_ERRORS_PURGED` from a stale page reloads the batch.
+- Paid before RepairOS: the API allows that method only up to the imported deposit still unused (`PAID_BEFORE_NOT_ALLOWED`, `{ maxMinor }`); the payment dialog shows "You can record at most $20.00 as paid before RepairOS for this ticket." (or the contract message when nothing is left).
+
 ### 8.11 Undo (`UndoImportDialog`) 📷 (§3.3.5, G17)
 Opening **Undo import…** calls `GET /api/imports/:batchId` (fresh `undo` block, contract ask 15).
 

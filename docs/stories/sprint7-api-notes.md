@@ -97,6 +97,7 @@ pnpm flags:set (--shop <id> | --all-pilots) --flag <key> (--on | --off | --clear
   1. Replace Better Auth's `getSession` in `AuthGuard` (session, user, then memberships: 3 statements on every request) with one statement that verifies the signed cookie itself.
   2. Load the queue items with their customer, device, issue and status badges in one query instead of Prisma includes (about 7 statements down to 1).
   I did not do either here: the first rewrites the session check (it needs a careful review) and the second the Sprint 2 list mapping. BA's `advanced.database.joins` was tried and does not reduce the count with the Prisma adapter.
+  **Update (PERF-01, later in Sprint 7): BF3 is met.** Both changes landed: the session fast path (`apps/api/src/auth/session-fast-path.ts`, `packages/db/src/session-auth.ts`) and loading list rows in one statement instead of eight. `GET /api/dashboard` for an Owner is now at most **20** statements (65–71 ms locally, was 143–177 ms), guarded by `test/perf-round-trips.test.ts`. The code review found the fast path sound.
 - **BF4 (G35).** The Low stock report and the dashboard tile now use the Sprint 4 rule (`isLowStock` + `suggestReorderQty`):
   - Negative products without a reorder point are included, in a last group `{ belowZero: true }`, with `reorderPoint: null`.
   - Rows already covered by open POs have `covered: true` and `suggestedOrder: 0`.
@@ -148,7 +149,7 @@ pnpm flags:set (--shop <id> | --all-pilots) --flag <key> (--on | --off | --clear
 - **e2e (QA owner):** `e2e/tests/auth.spec.ts:54` and `e2e/tests/invite-and-auth.spec.ts:54` still expect "Use at least 8 characters". The web copy reads `PASSWORD_MIN_LENGTH`, which is now 10, so both specs fail until they expect 10. I did not edit `e2e/`.
 
 - **Imports (done in the follow-up):** the ticket import routes now follow the `import.openTickets` flag of the caller's shop (`ImportsService.assertKind` through `FeatureFlagsService`). `IMPORT_OPEN_TICKETS` is only a development/test override ORed with the flag; production builds ignore it.
-- **BF3:** the ≤ 20 dashboard statements target (see §6). BF5 (hourly cron) was not in this task.
+- **BF3:** done in PERF-01 (at most 20 statements; see the update under §6). BF5 (hourly cron) was not in this task.
 - **Cross-tenant probe and permission matrix.** There is no generic probe over every id-taking route. Isolation is still covered by the per-sprint suites (`isolation*.test.ts`, `reports-isolation.test.ts`) plus `isolation-sprint7.test.ts`. The existing route-declaration test in `permissions.test.ts` covers every controller (new ones included): each route declares `@Public`, `@SignedIn`, `@ShopScoped` or `@RequirePermission`. A manifest-driven probe over every `:id` route remains open.
 - **Web (minimal touch outside my area):** `apps/web/src/components/dashboard/Sprint6Sections.tsx` got copy for the five new checklist items so the contract change compiles. The web engineer owns the real UI, including the Skip / How? controls. The web sign-up must also **sign in after sign-up** (SEC-06), send `pilotCode` / `inviteToken`, and show `PASSWORD_TOO_WEAK`.
 - **Docs owned by the tech lead:** `docs/ARCHITECTURE.md` (the BILLING_ASSUME_PAID section, auth front, origin check, FORCE RLS note) and the Sprint 6 §P1.5 / IR2.1 notes (BF3/BF4).

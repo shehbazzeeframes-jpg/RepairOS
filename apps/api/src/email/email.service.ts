@@ -52,6 +52,21 @@ export class EmailService {
     }
   }
 
+  /**
+   * Sends in-process now, in either mode, and reports whether the provider accepted it (never throws). For emails whose
+   * row records its own send state and has its own retry (support requests: `emailedAt`, the daily
+   * support-email retry), where "queued" would not be "sent".
+   */
+  async sendNow(message: EmailMessage, meta: { shopId?: string | null } = {}): Promise<boolean> {
+    try {
+      await this.provider.send(message, { shopId: meta.shopId ?? null });
+      return true;
+    } catch (err) {
+      this.logger.error(`Email send failed (${err instanceof Error ? err.message : String(err)})`);
+      return false;
+    }
+  }
+
   /** Only updates the invite if no newer send superseded this one. */
   async markInvite(track: InviteEmailTracking, status: 'SENT' | 'FAILED'): Promise<void> {
     try {

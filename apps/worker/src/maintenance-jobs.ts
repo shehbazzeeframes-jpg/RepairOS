@@ -13,6 +13,8 @@ export const MAINTENANCE_JOBS = {
   webhookEventPurge: 'webhook-event-purge',
   /** Sprint 7 (§3.6): import batch rows 7 days after their batch finished (`app_purge_import_batch_rows`). */
   importRowPurge: 'import-row-purge',
+  /** Sprint 7 (CS1): support-inbox emails that were not sent, bounded attempts (`retrySupportEmails`). */
+  supportEmailRetry: 'support-email-retry',
 } as const;
 export type MaintenanceJobName = (typeof MAINTENANCE_JOBS)[keyof typeof MAINTENANCE_JOBS];
 
@@ -25,6 +27,7 @@ export const MAINTENANCE_SCHEDULES: readonly { id: string; name: MaintenanceJobN
   { id: 'daily-idempotency-key-purge', name: MAINTENANCE_JOBS.idempotencyKeyPurge, pattern: '43 3 * * *' },
   { id: 'daily-webhook-event-purge', name: MAINTENANCE_JOBS.webhookEventPurge, pattern: '51 3 * * *' },
   { id: 'daily-import-row-purge', name: MAINTENANCE_JOBS.importRowPurge, pattern: '57 3 * * *' },
+  { id: 'daily-support-email-retry', name: MAINTENANCE_JOBS.supportEmailRetry, pattern: '7 4 * * *' },
 ];
 
 export async function scheduleMaintenance(queue: Pick<Queue, 'upsertJobScheduler'>): Promise<void> {
@@ -42,10 +45,15 @@ export interface MaintenanceDeps {
   purgeMessaging?: () => Promise<number>;
   /** Sprint 7: `app_purge_import_batch_rows(7)`; optional so older callers keep working. */
   purgeImportRows?: () => Promise<number>;
+  /** Sprint 7: `retrySupportEmails(...)`, resolves to the number sent; optional (unset without SUPPORT_EMAIL). */
+  retrySupportEmails?: () => Promise<number>;
   logger: Pick<Logger, 'info'>;
 }
 
-/** Runs one maintenance job; returns the number of rows changed. Unknown names throw (BullMQ marks the job failed). */
+/**
+ * Runs one maintenance job; returns the number of rows changed (`deleted`; for the support-email retry, the emails
+ * sent). Unknown names throw (BullMQ marks the job failed).
+ */
 export async function processMaintenanceJob(job: Pick<Job, 'id' | 'name'>, deps: MaintenanceDeps): Promise<{ deleted: number }> {
   let deleted: number;
   switch (job.name) {
@@ -60,6 +68,9 @@ export async function processMaintenanceJob(job: Pick<Job, 'id' | 'name'>, deps:
       break;
     case MAINTENANCE_JOBS.importRowPurge:
       deleted = deps.purgeImportRows ? await deps.purgeImportRows() : 0;
+      break;
+    case MAINTENANCE_JOBS.supportEmailRetry:
+      deleted = deps.retrySupportEmails ? await deps.retrySupportEmails() : 0;
       break;
     default:
       throw new Error(`No processor for maintenance job "${job.name}"`);

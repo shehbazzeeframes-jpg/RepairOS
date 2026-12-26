@@ -8,6 +8,8 @@ export interface WorkerConfig {
   /** RLS-bound app role, used to record invite email delivery. Optional only in development and test. */
   appDatabaseUrl: string | null;
   email: EmailConfig;
+  /** Sprint 7 (CS1) SUPPORT_EMAIL, the support inbox (same as the API's). Unset: the support-email retry does nothing. */
+  supportEmail: string | null;
 }
 
 /**
@@ -30,5 +32,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     redisUrl: env.REDIS_URL ?? 'redis://localhost:6379',
     appDatabaseUrl,
     email,
+    supportEmail: env.SUPPORT_EMAIL?.trim() || null,
   };
 }

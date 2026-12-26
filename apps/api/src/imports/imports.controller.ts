@@ -19,7 +19,10 @@ const MAPPING_FIELD_BYTES = 32 * 1024;
 /**
  * Sprint 7 §3.7: customer + device and open-ticket imports. Every route needs `data.import` (Owner, Manager). Writes
  * are refused in read-only shops by the global ReadOnlyGuard (402 SHOP_READ_ONLY); history stays readable. Ticket
- * routes are a 404 while IMPORT_OPEN_TICKETS (the `import.openTickets` flag stand-in) is off.
+ * routes (template, preview, and the preview and batch routes of a TICKETS import) are a 404 while the
+ * `import.openTickets` feature flag is off for the caller's shop; ImportsService.assertKind checks it (env
+ * IMPORT_OPEN_TICKETS=1 is a development/test override, FLAGS_FORCE_OFF wins). Not `@RequireFlag`: the preview and
+ * batch routes only know their kind after a lookup.
  */
 @Controller('imports')
 export class ImportsController {
@@ -61,7 +64,7 @@ export class ImportsController {
   @HttpCode(200)
   @UseInterceptors(UploadInterceptor(IMPORT_MAX_BYTES, { limitUser: false, fieldSize: MAPPING_FIELD_BYTES }))
   preview(@CurrentActor() actor: Actor, @Param('kind') kind: string, @Req() req: UploadRequest) {
-    this.imports.assertKind(kind);
+    // ImportsService.preview checks the kind and the flag first, before reading the file.
     return this.imports.preview(actor, kind, requireFile(req), req.body ?? {});
   }
 

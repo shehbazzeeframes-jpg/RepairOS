@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { IsoDateTime } from './common';
 import { CountryCode } from './markets';
-import { Role } from './roles';
+import { Role, ROLE_LABELS } from './roles';
 import { type HelpArticleFrontmatter, normalizePilotCode } from './site';
 
 /**
@@ -102,6 +102,32 @@ export const SupportRequestStoredContext = z.object({
   lastErrorRequestId: z.string().nullable(),
 });
 export type SupportRequestStoredContext = z.infer<typeof SupportRequestStoredContext>;
+
+/** The context rows of the support-inbox email (label, value), in order; the API and the retry job use the same rows. */
+export function supportRequestContextLines(c: SupportRequestStoredContext): [string, string][] {
+  return [
+    ['Shop', `${c.shopName} (${c.shopId})`],
+    ['Role', ROLE_LABELS[c.role]],
+    ['Market', c.market],
+    ['Billing', c.billingState],
+    ['Page', c.path],
+    ['App version', c.appVersion ?? '—'],
+    ['API version', c.apiVersion],
+    ['Browser', c.browser ?? '—'],
+    ['Last error request', c.lastErrorRequestId ?? '—'],
+  ];
+}
+
+/**
+ * Support-inbox email retry (daily job, apps/worker `support-email-retry` and the Vercel daily cron): a request whose
+ * email was not sent (`emailedAt` null) is retried while it has had fewer than SUPPORT_EMAIL_MAX_ATTEMPTS attempts
+ * (the first send in the request counts), is older than SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES (never races the request
+ * that is still sending it) and younger than SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS (an inbox configured late is not flooded
+ * with stale requests).
+ */
+export const SUPPORT_EMAIL_MAX_ATTEMPTS = 5;
+export const SUPPORT_EMAIL_RETRY_MIN_AGE_MINUTES = 15;
+export const SUPPORT_EMAIL_RETRY_MAX_AGE_DAYS = 14;
 
 /** Strips query and fragment from a page path ("/tickets/abc?x=1#y" → "/tickets/abc"). */
 export function supportSafePath(path: string): string {

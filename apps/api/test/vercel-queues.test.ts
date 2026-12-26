@@ -132,6 +132,7 @@ describe('Vercel Queues transport (serverless notifications)', () => {
         storageCleanup: expect.any(Number),
         lowStockDigest: expect.any(Number),
         stockIntegrityCheck: expect.any(Number),
+        supportEmailRetry: expect.any(Number),
         notifyTick: expect.any(Number),
       },
     });

@@ -14,8 +14,8 @@ export function isCronAuthorized(header: string | undefined, secret: string | nu
 /**
  * Vercel Cron routes (apps/api/vercel.json `crons`). Vercel calls them with GET and `Authorization: Bearer
  * <CRON_SECRET>`; anything else is a 401. Without CRON_SECRET (development) they are a 404.
- *   GET /api/cron/daily  → the daily jobs (passcode sweep, idempotency/webhook purges, storage clean-up) + a
- *                          catch-up notification tick
+ *   GET /api/cron/daily  → the daily jobs (passcode sweep, idempotency/webhook purges, storage clean-up, billing,
+ *                          import-row purge, support-email retry) + a catch-up notification tick
  *   GET /api/cron/notify → one notification tick (for a Pro plan's frequent safety-net cron; harmless to repeat)
  *   GET /api/cron/hourly → Sprint 7 BF5 (Vercel Pro only): the low-stock digest at 08:00 shop time (`hourly` mode: shops
  *                          whose local hour is 8 and that haven't had today's digest), then a notification tick.

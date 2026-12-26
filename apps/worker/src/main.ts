@@ -1,6 +1,7 @@
 /**
  * RepairOS worker: processes the `default` queue (ping), the `email` queue (invites, password resets), the
- * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, scheduled here), the
+ * `maintenance` queue (daily passcode sweep, expired idempotency-key purge, webhook-event purge, import-row purge and
+ * support-email retry, scheduled here), the
  * Sprint 3 A `storage-maintenance` queue (daily object-storage clean-up) and the Sprint 3 B `message-scheduler`
  * (outbox consumer + due messages, every 15 s) and `messages` (sending) queues, and the Sprint 4 `inventory` queue
  * (hourly low-stock digest, daily stock integrity check).
@@ -13,6 +14,7 @@ import {
   finishStorageCleanup,
   type PrismaClient,
   purgeExpiredIdempotencyKeys,
+  retrySupportEmails,
   sweepUnusedPasscodes,
   tenantDb,
 } from '@repairos/db';
@@ -29,6 +31,7 @@ import { processJob, QUEUE_DEFAULT, redisConnection } from './jobs';
 import { INVENTORY_QUEUE, processInventoryJob, scheduleInventoryJobs } from './inventory-jobs';
 import { MAINTENANCE_QUEUE, processMaintenanceJob, scheduleMaintenance } from './maintenance-jobs';
 import { processSchedulerTick, processSendMessage, scheduleNotificationTicks } from './notification-jobs';
+import { supportEmailRetryDeps } from './support-jobs';
 import { loadMessagingConfig } from '@repairos/messaging';
 import {
   createProviderRegistry,
@@ -85,6 +88,8 @@ async function main() {
   let schedulerQueue: Queue | null = null;
   if (prisma) {
     const db = prisma;
+    const supportRetry = config.supportEmail ? supportEmailRetryDeps(config.supportEmail, provider, logger) : null;
+    if (!supportRetry) logger.warn('SUPPORT_EMAIL is not set: unsent support emails are not retried');
     maintenanceQueue = new Queue(MAINTENANCE_QUEUE, { connection });
     await scheduleMaintenance(maintenanceQueue);
     workers.push(
@@ -102,6 +107,7 @@ async function main() {
               const rows = await db.$queryRaw<{ n: number }[]>`SELECT app_purge_import_batch_rows(${IMPORT_ROW_RETENTION_DAYS}::int) AS "n"`;
               return Number(rows[0]?.n ?? 0);
             },
+            ...(supportRetry ? { retrySupportEmails: async () => (await retrySupportEmails(db, supportRetry)).sent } : {}),
             logger,
           });
           // Sprint 7 PB5.1: heartbeat for GET /api/health (`cron: ok|stale`), same key as the Vercel daily cron.

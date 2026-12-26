@@ -38,7 +38,7 @@ import {
   runStockIntegrityCheck,
   type SendMessageJob,
 } from '@repairos/notifications';
-import { WEBHOOK_EVENT_RETENTION_DAYS, UNMATCHED_INBOUND_RETENTION_DAYS } from '@repairos/contracts';
+import { IMPORT_ROW_RETENTION_DAYS, WEBHOOK_EVENT_RETENTION_DAYS, UNMATCHED_INBOUND_RETENTION_DAYS } from '@repairos/contracts';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info', name: 'worker' });
 
@@ -92,6 +92,10 @@ async function main() {
             purgeIdempotencyKeys: () => purgeExpiredIdempotencyKeys(db, IDEMPOTENCY_WINDOW_MINUTES),
             purgeMessaging: async () => {
               const rows = await db.$queryRaw<{ n: number }[]>`SELECT app_purge_messaging(${WEBHOOK_EVENT_RETENTION_DAYS}::int, ${UNMATCHED_INBOUND_RETENTION_DAYS}::int) AS "n"`;
+              return Number(rows[0]?.n ?? 0);
+            },
+            purgeImportRows: async () => {
+              const rows = await db.$queryRaw<{ n: number }[]>`SELECT app_purge_import_batch_rows(${IMPORT_ROW_RETENTION_DAYS}::int) AS "n"`;
               return Number(rows[0]?.n ?? 0);
             },
             logger,

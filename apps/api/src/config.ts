@@ -119,9 +119,24 @@ export interface AppConfig {
   queueTransport: 'bullmq' | 'vercel' | 'inline';
   /** CRON_SECRET: Vercel Cron sends `Authorization: Bearer <it>`; required outside development/test with QUEUE_TRANSPORT=vercel. */
   cronSecret: string | null;
+  /**
+   * Sprint 7 §3.2: open-ticket import gate (IMPORT_OPEN_TICKETS=1|0; default on outside production). Stands in for the
+   * `import.openTickets` feature flag until the flags module is merged; off → the ticket import routes answer 404.
+   */
+  importOpenTickets: boolean;
+  /** Sprint 7 §3.3: run the BullMQ `import` worker inside the API process (QUEUE_TRANSPORT=bullmq; IMPORT_WORKER=0 turns it off). */
+  importWorker: boolean;
 }
 
 export const CONFIG = Symbol('CONFIG');
+
+/** `1`/`true`/`on` → true, `0`/`false`/`off` → false, anything else → `fallback`. */
+export function parseFlag(raw: string | undefined, fallback: boolean): boolean {
+  const v = raw?.trim().toLowerCase();
+  if (v === '1' || v === 'true' || v === 'on') return true;
+  if (v === '0' || v === 'false' || v === 'off') return false;
+  return fallback;
+}
 
 export { isDevNodeEnv };
 
@@ -256,6 +271,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webhookRateLimitPerMinute: positiveInt(env.WEBHOOK_RATE_LIMIT_MAX, 600),
     queueTransport,
     cronSecret: loadCronSecret(env.CRON_SECRET, nodeEnv, queueTransport),
+    importOpenTickets: parseFlag(env.IMPORT_OPEN_TICKETS, nodeEnv !== 'production'),
+    importWorker: queueTransport === 'bullmq' && parseFlag(env.IMPORT_WORKER, nodeEnv !== 'test'),
   };
   // Review fix 1: one source of truth for the billing provider (the notification engine reads notify.billingProvider).
   config.notify.billingProvider = config.billing.provider;

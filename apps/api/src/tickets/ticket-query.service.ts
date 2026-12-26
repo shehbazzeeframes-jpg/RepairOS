@@ -10,6 +10,7 @@ import {
   LIST_TOTAL_CAP,
   localDateInZone,
   localDayRange,
+  normaliseExternalRef,
   normalizePhone,
   parseTicketNumberQuery,
   type StatusRef,
@@ -137,6 +138,8 @@ export class TicketQueryService {
     if (q.payment === 'none') where.push(Prisma.sql`t."invoiceId" IS NULL`);
     else if (q.payment) where.push(Prisma.sql`t."paymentState" = ${q.payment.toUpperCase()}`);
     if (q.deviceId) where.push(Prisma.sql`t."deviceId" = ${q.deviceId}`);
+    // Sprint 7 (§3.6): "View imported repairs".
+    if (q.importBatchId) where.push(Prisma.sql`t."importBatchId" = ${q.importBatchId}`);
     // Sprint 3: "Quote declined" badge filter / "Awaiting approval" (a PENDING, unexpired revision).
     if (q.quote === 'declined') where.push(Prisma.sql`t."quoteDeclinedAt" IS NOT NULL`);
     if (q.quote === 'awaiting_approval') {
@@ -148,6 +151,7 @@ export class TicketQueryService {
           q: q.q,
           ticketNumber: parseTicketNumberQuery(q.q, shop.prefix),
           phoneE164: normalizePhone(q.q, shop.country),
+          externalRef: normaliseExternalRef(q.q) || null,
         })}) h ON h."id" = t."id"`
       : Prisma.empty;
     const filter = Prisma.join(where, ' AND ');
@@ -558,6 +562,7 @@ export async function mapTimeline(
       case 'attachment_deleted':
       case 'signature_captured':
       case 'printed':
+      case 'imported':
       case 'item_added':
       case 'item_changed':
       case 'item_removed':

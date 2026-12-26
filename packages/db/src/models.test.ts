@@ -46,7 +46,10 @@ describe('model classification', () => {
     // classified, RLS on, the app role only SELECTs; writes go through SECURITY DEFINER functions.
     const SPRINT6 = ['BillingWebhookEvent', 'ShopBilling', 'ShopSmsCredits', 'SmsCreditGrant'];
     expect(SPRINT6.every((m) => TENANT_MODELS.includes(m))).toBe(true);
-    const listed = [...SPRINT3A, ...SPRINT4, ...SPRINT5, ...SPRINT6];
+    // Sprint 7 §3.6: import batches and their rows (RLS + isolation tests in apps/api/test/imports.test.ts).
+    const SPRINT7 = ['ImportBatch', 'ImportBatchRow'];
+    expect(SPRINT7.every((m) => TENANT_MODELS.includes(m))).toBe(true);
+    const listed = [...SPRINT3A, ...SPRINT4, ...SPRINT5, ...SPRINT6, ...SPRINT7];
     expect([...TENANT_MODELS].filter((m) => !listed.includes(m)).sort()).toEqual([
       'AuditLog',
       'BusinessHours',

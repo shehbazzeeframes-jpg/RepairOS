@@ -18,6 +18,10 @@
     "api/queues/notify.js": {
       "maxDuration": 120,
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "repairos-notify" }]
+    },
+    "api/queues/import.js": {
+      "maxDuration": 300,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "repairos-import" }]
     }
   },
   "crons": [{ "path": "/api/cron/daily", "schedule": "17 3 * * *" }]

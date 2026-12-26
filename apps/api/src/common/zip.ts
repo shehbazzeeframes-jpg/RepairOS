@@ -1,16 +1,28 @@
 import { crc32, deflateRawSync } from 'node:zlib';
 
+/** Sink of a streamed archive: resolves when the chunk may be followed by the next one (backpressure). */
+export type ZipSink = (chunk: Buffer) => Promise<void>;
+
 /**
- * Minimal ZIP writer (PKWARE APPNOTE 6.3, no ZIP64): JSON entries are deflated, images are stored (already
- * compressed). Enough for the customer export (a few MB at most: ≤ 20 photos per ticket). Names are ASCII paths built
- * by the API, never user input. `toBuffer()` returns the archive; entries are written in the order added.
+ * Minimal streaming ZIP writer (PKWARE APPNOTE 6.3, no ZIP64): JSON entries are deflated, images are stored (already
+ * compressed). Each entry is written to the sink as soon as it is added, so only ONE entry body is in memory at a time
+ * plus the small central directory (review SEC-09: the customer export used to build the whole archive in memory).
+ * Names are ASCII paths built by the API, never user input. No ZIP64: callers cap the archive well under 4 GiB.
  */
-export class ZipWriter {
-  private readonly parts: Buffer[] = [];
+export class ZipStream {
   private readonly central: Buffer[] = [];
   private offset = 0;
+  private finished = false;
 
-  constructor(private readonly when = new Date()) {}
+  constructor(
+    private readonly sink: ZipSink,
+    private readonly when = new Date(),
+  ) {}
+
+  /** Bytes written so far. */
+  get bytesWritten(): number {
+    return this.offset;
+  }
 
   private dosTime(): { time: number; date: number } {
     const d = this.when;
@@ -20,7 +32,8 @@ export class ZipWriter {
     };
   }
 
-  add(name: string, data: Buffer, opts: { compress?: boolean } = {}): void {
+  async add(name: string, data: Buffer, opts: { compress?: boolean } = {}): Promise<void> {
+    if (this.finished) throw new Error('Zip already finished');
     if (!/^[\x20-\x7e]+$/.test(name) || name.startsWith('/') || name.includes('..')) throw new Error(`Unsafe zip entry name: ${name}`);
     const nameBuf = Buffer.from(name, 'ascii');
     const crc = crc32(data);
@@ -53,12 +66,16 @@ export class ZipWriter {
     cd.writeUInt32LE(data.length, 24);
     cd.writeUInt16LE(nameBuf.length, 28);
     cd.writeUInt32LE(this.offset, 42);
-    this.parts.push(local, nameBuf, body);
     this.central.push(cd, nameBuf);
+    await this.sink(Buffer.concat([local, nameBuf]));
+    await this.sink(body);
     this.offset += local.length + nameBuf.length + body.length;
   }
 
-  toBuffer(): Buffer {
+  /** Writes the central directory and the end record. */
+  async finish(): Promise<void> {
+    if (this.finished) return;
+    this.finished = true;
     const cd = Buffer.concat(this.central);
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
@@ -67,7 +84,31 @@ export class ZipWriter {
     end.writeUInt16LE(count, 10);
     end.writeUInt32LE(cd.length, 12);
     end.writeUInt32LE(this.offset, 16);
-    return Buffer.concat([...this.parts, cd, end]);
+    await this.sink(Buffer.concat([cd, end]));
+    this.offset += cd.length + end.length;
+  }
+}
+
+/** In-memory ZIP (small archives and tests): a `ZipStream` into an array. */
+export class ZipWriter {
+  private readonly chunks: Buffer[] = [];
+  private readonly zip: ZipStream;
+  private pending: Promise<void> = Promise.resolve();
+
+  constructor(when = new Date()) {
+    this.zip = new ZipStream(async (c) => {
+      this.chunks.push(c);
+    }, when);
+  }
+
+  add(name: string, data: Buffer, opts: { compress?: boolean } = {}): void {
+    this.pending = this.pending.then(() => this.zip.add(name, data, opts));
+  }
+
+  async toBuffer(): Promise<Buffer> {
+    await this.pending;
+    await this.zip.finish();
+    return Buffer.concat(this.chunks);
   }
 }
 

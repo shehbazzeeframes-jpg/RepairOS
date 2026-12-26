@@ -138,12 +138,18 @@ export const CONSENT_SOURCE_LABELS: Record<ConsentSource, string> = {
   IN_STORE_VERBAL: 'In store – verbal',
   IN_STORE_SIGNED: 'In store – signed form',
   ONLINE_FORM: 'Website/online form',
-  IMPORT: 'Imported',
+  IMPORT: 'Imported from previous system',
   CUSTOMER_REQUEST: 'Customer request',
   INBOUND_KEYWORD: 'Replied with a keyword (STOP/START)',
   EMAIL_UNSUBSCRIBE: 'Unsubscribe link in an email',
   EMAIL_COMPLAINT: 'Marked an email as spam',
 };
+
+/**
+ * Sprint 7 (G18): imported consent is stored with source `IMPORT` (the screens' "IMPORTED"), labelled
+ * "Imported from previous system"; the customer page shows "Consent imported from previous system on …".
+ */
+export const IMPORTED_CONSENT_SOURCE: ConsentSource = 'IMPORT';
 
 /** CU4.4 helper text (a warning, never a block). */
 export const TCPA_VERBAL_SMS_WARNING =
@@ -540,6 +546,9 @@ export const CustomerDetail = CustomerListItem.extend({
   version: RecordVersion,
   createdBy: z.object({ userId: z.string(), name: z.string() }).nullable(),
   updatedAt: IsoDateTime,
+  /** Sprint 7 (contract ask 14): the previous system's customer id, and the import batch that created the customer. */
+  externalId: z.string().nullable().optional(),
+  importBatchId: z.string().nullable().optional(),
 });
 export type CustomerDetail = z.infer<typeof CustomerDetail>;
 
@@ -573,6 +582,8 @@ export const CustomerListQuery = z
     createdFrom: LocalDate.optional(),
     createdTo: LocalDate.optional(),
     archived: QueryBoolean,
+    /** Sprint 7 (§3.6): customers created by this import batch ("View imported customers"). */
+    importBatchId: IdParam.optional(),
     sort: CustomerSort.default('name'),
     cursor: CursorQuery,
     limit: PageSizeQuery,

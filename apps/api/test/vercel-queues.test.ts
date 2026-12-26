@@ -109,6 +109,9 @@ describe('Vercel Queues transport (serverless notifications)', () => {
     expect(sent[0]).toEqual({ topic: 'repairos-messages', payload: { shopId: 's', messageId: 'm' }, options: { retentionSeconds: 86400 } });
     expect(sent[1]).toEqual({ topic: 'repairos-notify', payload: { reason: 'rearm' }, options: { delaySeconds: 62, idempotencyKey: 'notify-tick-1', retentionSeconds: 86400 } });
     expect((sent[2]!.options as { retentionSeconds: number }).retentionSeconds).toBe(3 * 24 * 3600 + 3600);
+    // Sprint 7 §3: import runs / undos go to their own topic (api/queues/import.js, 300 s per delivery).
+    await v.sendImport({ shopId: 's', batchId: 'b', op: 'run' }, { idempotencyKey: 'import-b-1' });
+    expect(sent[3]).toEqual({ topic: 'repairos-import', payload: { shopId: 's', batchId: 'b', op: 'run' }, options: { idempotencyKey: 'import-b-1', retentionSeconds: 86400 } });
   });
 
   it('cron routes need Authorization: Bearer CRON_SECRET; the daily run does every job and a catch-up tick', async () => {

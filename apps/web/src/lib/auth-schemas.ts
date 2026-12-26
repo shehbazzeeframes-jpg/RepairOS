@@ -1,4 +1,4 @@
-import { NEW_PASSWORD_MIN_LENGTH, NewPasswordSchema } from '@repairos/contracts';
+import { NewPasswordSchema, PASSWORD_MIN_LENGTH } from '@repairos/contracts';
 import { z } from 'zod';
 
 /**
@@ -17,7 +17,7 @@ export const SignInForm = z.object({
 });
 export type SignInForm = z.infer<typeof SignInForm>;
 
-export const PASSWORD_MIN = NEW_PASSWORD_MIN_LENGTH;
+export const PASSWORD_MIN = PASSWORD_MIN_LENGTH;
 
 export const SignUpForm = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(80, 'Use 80 characters or fewer'),

@@ -57,6 +57,22 @@ for (const viewport of [
   });
 }
 
+test('an older session confirms the password before signing out others', async ({ page }) => {
+  const api = await mockSprint7(page, { world: { sessionFresh: false } });
+  await page.goto('/profile/security');
+  await page.getByRole('button', { name: 'Sign out of all other sessions' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out others' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Confirm your password' });
+  await confirm.getByRole('textbox', { name: 'Your password' }).fill('wrong one');
+  await confirm.getByRole('button', { name: 'Confirm' }).click();
+  await expect(confirm.getByText("That password isn't right.")).toBeVisible();
+  await confirm.getByRole('textbox', { name: 'Your password' }).fill('correct horse');
+  await confirm.getByRole('button', { name: 'Confirm' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(page.getByText('This is your only active session.')).toBeVisible();
+  expect(api.calls('POST', '/api/me/sessions/revoke-others').map((c) => c.body)).toEqual([{}, { password: 'wrong one' }, { password: 'correct horse' }]);
+});
+
 test('change password keeps this session and signs out the others', async ({ page }) => {
   const api = await mockSprint7(page);
   await page.goto('/profile/security');

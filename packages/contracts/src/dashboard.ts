@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { IsoDateTime } from './common';
 import { DashboardSales } from './sales';
 import { TicketCounts, TicketListItem } from './tickets';
-import { GETTING_STARTED_ITEMS_S7 } from './onboarding';
 
 /**
  * Dashboard (Sprint 2 story §6 DB1) and the technician queue (§5.7 TQ1).
@@ -80,29 +79,56 @@ export type WaitingForPickupItem = z.infer<typeof WaitingForPickupItem>;
 export const WaitingForPickup = z.object({ items: z.array(WaitingForPickupItem).max(5), total: Count });
 export type WaitingForPickup = z.infer<typeof WaitingForPickup>;
 
-/** Getting started checklist (F36): every item derived from data; only the dismissal is stored (per shop). */
-export const GETTING_STARTED_ITEMS = ['shop_details', 'tax_rates', 'price_list', 'invite_team', 'products', 'open_register', 'first_ticket', 'subscribe'] as const;
+/**
+ * Getting started checklist (F36): every item derived from data; only the dismissal and per-item skips are stored
+ * (per shop). Sprint 7 (OB1.5) order: tour, shop details, tax, price list, import customers, import open repairs
+ * (flag `import.openTickets`), products, invite team, print test, open register, first check-in, 2-step verification
+ * (flag `security.2faPrompt`; done when the viewing owner has 2FA on), subscribe.
+ */
+export const GETTING_STARTED_ITEMS = [
+  'watch_tour',
+  'shop_details',
+  'tax_rates',
+  'price_list',
+  'import_customers',
+  'import_tickets',
+  'products',
+  'invite_team',
+  'print_test',
+  'open_register',
+  'first_ticket',
+  'two_factor',
+  'subscribe',
+] as const;
 export const GettingStartedItemKey = z.enum(GETTING_STARTED_ITEMS);
 export type GettingStartedItemKey = z.infer<typeof GettingStartedItemKey>;
-/** Sprint 7 (contract ask 13): the checklist also carries `GETTING_STARTED_ITEMS_S7` keys once the API sends them. */
-export const AnyGettingStartedItemKey = z.union([GettingStartedItemKey, z.enum(GETTING_STARTED_ITEMS_S7)]);
-export type AnyGettingStartedItemKey = z.infer<typeof AnyGettingStartedItemKey>;
 /** Price list is done from this many active services. */
 export const GETTING_STARTED_MIN_SERVICES = 5;
 export const GettingStarted = z.object({
   dismissed: z.boolean(),
   items: z.array(
     z.object({
-      key: AnyGettingStartedItemKey,
+      key: GettingStartedItemKey,
       done: z.boolean(),
       /** Price list: `{ value: 2, max: 5 }`. */
       progress: z.object({ value: Count, max: Count }).optional(),
-      /** Sprint 7 (OB1.2, contract ask 13): skipped by an owner ("Not needed"); counts as done for progress. */
+      /** Sprint 7 (OB1.2): skipped ("Not needed"); counts as done for progress. */
       skipped: z.boolean().optional(),
     }),
   ),
 });
 export type GettingStarted = z.infer<typeof GettingStarted>;
+
+/** Sprint 7 (U26): every item except Shop details and Subscribe can be skipped. */
+export const SKIPPABLE_ITEMS: readonly GettingStartedItemKey[] = GETTING_STARTED_ITEMS.filter((k) => k !== 'shop_details' && k !== 'subscribe');
+
+/**
+ * POST /api/onboarding/skips `{ itemKey }` · `billing.manage` (the Owner's checklist, like dismiss) → 204 (idempotent);
+ * DELETE /api/onboarding/skips/:itemKey → 204. 400 ITEM_NOT_SKIPPABLE for shop_details / subscribe.
+ * POST /api/onboarding/tour-opened → 204: marks `watch_tour` done for the shop.
+ */
+export const OnboardingSkipInput = z.object({ itemKey: GettingStartedItemKey }).strict();
+export type OnboardingSkipInput = z.infer<typeof OnboardingSkipInput>;
 
 /**
  * POST /api/dashboard/getting-started/dismiss · Owner → 204; DELETE (undo) → 204. Stored on

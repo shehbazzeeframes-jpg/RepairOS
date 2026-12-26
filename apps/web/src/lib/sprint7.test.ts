@@ -43,13 +43,17 @@ describe('account security helpers', () => {
     const base = {
       user: { id: 'u', name: 'O', email: 'o@x.test', twoFactorEnabled: false },
       flags: { 'security.2faPrompt': true },
-      membership: { isOwner: true, welcomeSeenAt: null },
+      activeShop: { id: 's1' },
+      memberships: [{ shopId: 's1', isOwner: true, welcomeSeenAt: null }],
       permissions: [],
     } as unknown as MeResponse;
     const now = Date.parse('2026-12-26T12:00:00Z');
     expect(showTwoFactorPrompt(base, now)).toBe(true);
     expect(showTwoFactorPrompt({ ...base, flags: {} }, now)).toBe(false);
-    expect(showTwoFactorPrompt({ ...base, membership: { isOwner: false, welcomeSeenAt: null } }, now)).toBe(false);
+    expect(showTwoFactorPrompt({ ...base, memberships: [{ ...base.memberships[0]!, isOwner: false }] }, now)).toBe(false);
+    // The API's computed value wins, but never with the flag off.
+    expect(showTwoFactorPrompt({ ...base, user: { ...base.user, showTwoFactorPrompt: false } }, now)).toBe(false);
+    expect(showTwoFactorPrompt({ ...base, flags: {}, user: { ...base.user, showTwoFactorPrompt: true } }, now)).toBe(false);
     expect(showTwoFactorPrompt({ ...base, user: { ...base.user, twoFactorPromptDismissedAt: '2026-12-20T12:00:00Z' } }, now)).toBe(false);
     expect(showTwoFactorPrompt({ ...base, user: { ...base.user, twoFactorPromptDismissedAt: '2026-12-01T12:00:00Z' } }, now)).toBe(true);
   });

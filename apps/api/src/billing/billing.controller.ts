@@ -35,6 +35,7 @@ import {
   CurrentActor,
   Public,
   RequirePermission,
+  RequireVerifiedEmail,
   ShopScoped,
 } from '../auth/auth-context';
 import { ZodBody, ZodQuery } from '../common/zod';
@@ -68,6 +69,7 @@ export class BillingController {
 
   @RequirePermission('billing.manage')
   @AllowedWhenReadOnly('billing')
+  @RequireVerifiedEmail()
   @Post('checkout')
   @HttpCode(200)
   checkout(
@@ -108,6 +110,7 @@ export class BillingController {
 
   @RequirePermission('billing.manage')
   @AllowedWhenReadOnly('billing')
+  @RequireVerifiedEmail()
   @Post('plan')
   @HttpCode(200)
   changePlan(
@@ -149,6 +152,7 @@ export class BillingController {
 
   @RequirePermission('billing.manage')
   @AllowedWhenReadOnly('billing')
+  @RequireVerifiedEmail()
   @Post('sms-bundles/checkout')
   @HttpCode(200)
   bundleCheckout(

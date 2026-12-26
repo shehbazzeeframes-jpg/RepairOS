@@ -13,15 +13,16 @@ import {
   BackupCodesResponse,
   RevokeOtherSessionsResponse,
   SessionListResponse,
-  TWO_FACTOR_PROMPT_SNOOZE_DAYS,
+  TWO_FACTOR_PROMPT_REPEAT_DAYS,
   TwoFactorEnableResponse,
   type MeResponse,
-  type SessionDto,
+  type SessionListItem,
 } from '@repairos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { ZodType, ZodTypeDef } from 'zod';
 import { z } from 'zod';
 import { ApiRequestError, apiFetch, isApiRequestError, responseMeta } from './api';
+import { isOwner } from './flags';
 
 export const sessionsQueryKey = ['user', 'sessions'] as const;
 
@@ -129,10 +130,12 @@ export const regenerateBackupCodes = (password: string) => authCall(ACCOUNT_SECU
 export const changePassword = (currentPassword: string, newPassword: string) =>
   authCall(ACCOUNT_SECURITY_PATHS.changePassword, { currentPassword, newPassword, revokeOtherSessions: true }, Anything);
 export const sendVerificationEmail = (email: string) => authCall(ACCOUNT_SECURITY_PATHS.sendVerificationEmail, { email, callbackURL: '/?verified=1' }, Anything);
-export const confirmPassword = (password: string) => authCall(ACCOUNT_SECURITY_PATHS.confirmPassword, { password }, Anything);
 export const dismissTwoFactorPrompt = () => apiFetch(ACCOUNT_SECURITY_PATHS.twoFactorPromptDismiss, Anything, { method: 'POST' });
-export const revokeSession = (id: string) => apiFetch(ACCOUNT_SECURITY_PATHS.session.replace(':id', encodeURIComponent(id)), Anything, { method: 'DELETE' });
-export const revokeOtherSessions = () => apiFetch(ACCOUNT_SECURITY_PATHS.revokeOtherSessions, RevokeOtherSessionsResponse, { method: 'POST' });
+/** `password` only after 403 SESSION_NOT_FRESH (sessions older than an hour, sprint7-api-notes §2). */
+export const revokeSession = (id: string, password?: string) =>
+  apiFetch(ACCOUNT_SECURITY_PATHS.session.replace(':id', encodeURIComponent(id)), Anything, { method: 'DELETE', json: password === undefined ? {} : { password } });
+export const revokeOtherSessions = (password?: string) =>
+  apiFetch(ACCOUNT_SECURITY_PATHS.revokeOtherSessions, RevokeOtherSessionsResponse, { method: 'POST', json: password === undefined ? {} : { password } });
 
 export function useSessions() {
   return useQuery({ queryKey: sessionsQueryKey, queryFn: () => apiFetch(ACCOUNT_SECURITY_PATHS.sessions, SessionListResponse), staleTime: 30_000 });
@@ -141,25 +144,30 @@ export function useSessions() {
 // ---------- display ----------
 
 /** "Chrome on Windows" / "Unknown browser". */
-export function sessionName(s: Pick<SessionDto, 'browser' | 'os'>): string {
+export function sessionName(s: Pick<SessionListItem, 'browser' | 'os'>): string {
   if (!s.browser) return 'Unknown browser';
   return s.os ? `${s.browser} on ${s.os}` : s.browser;
 }
 
 /** This device first, then newest activity first. */
-export function sortSessions(items: readonly SessionDto[]): SessionDto[] {
+export function sortSessions(items: readonly SessionListItem[]): SessionListItem[] {
   return [...items].sort((a, b) => (a.isCurrent !== b.isCurrent ? (a.isCurrent ? -1 : 1) : Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt)));
 }
 
 export const lowBackupCodes = (left: number | null | undefined) => typeof left === 'number' && left <= BACKUP_CODES_LOW;
 
-/** §9.7: owner, 2FA off, flag on, not dismissed in the last 14 days. */
-export function showTwoFactorPrompt(me: Pick<MeResponse, 'user' | 'flags' | 'membership' | 'permissions'>, now = Date.now()): boolean {
-  const owner = me.membership ? me.membership.isOwner : me.permissions.includes('billing.manage');
-  if (!owner || me.flags?.['security.2faPrompt'] !== true) return false;
+/**
+ * §9.7: owner, 2FA off, flag `security.2faPrompt` on, not dismissed in the last 14 days. The API computes
+ * `user.showTwoFactorPrompt`; the flag is checked here too so the prompt never shows with it off. Older responses
+ * without the field fall back to the same rule on the client.
+ */
+export function showTwoFactorPrompt(me: Pick<MeResponse, 'user' | 'flags' | 'memberships' | 'activeShop' | 'permissions'>, now = Date.now()): boolean {
+  if (me.flags?.['security.2faPrompt'] !== true) return false;
+  if (me.user.showTwoFactorPrompt !== undefined) return me.user.showTwoFactorPrompt;
+  if (!isOwner(me)) return false;
   if (me.user.twoFactorEnabled !== false) return false;
   const at = me.user.twoFactorPromptDismissedAt;
-  return !at || now - Date.parse(at) >= TWO_FACTOR_PROMPT_SNOOZE_DAYS * 86_400_000;
+  return !at || now - Date.parse(at) >= TWO_FACTOR_PROMPT_REPEAT_DAYS * 86_400_000;
 }
 
 /** AS4 / G5: absent = verified (older API builds, invited users). */

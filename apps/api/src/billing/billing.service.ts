@@ -185,9 +185,13 @@ export class BillingService {
 
   /** GET /api/billing (`billing.manage`). */
   async details(actor: Actor, now = new Date()): Promise<BillingDetails> {
-    return this.db(actor).tx(async (tx) =>
-      this.detailsFrom(await this.state(tx, actor.shopId, now), now),
-    );
+    return this.db(actor).tx(async (tx) => {
+      const details = this.detailsFrom(await this.state(tx, actor.shopId, now), now);
+      // Sprint 7 (PB1, ask 4): the shop's pilot code, as its last 4 characters (only a hash of the code is stored).
+      const pilot = await tx.$queryRaw<{ hint: string }[]>`
+        SELECT pc."hint" FROM "shops" s JOIN "pilot_codes" pc ON pc."id" = s."pilotCodeId" WHERE s."id" = ${actor.shopId}`;
+      return pilot[0] ? { ...details, pilotCode: `…${pilot[0].hint}` } : details;
+    });
   }
 
   private regionOf(row: Row, country: string): PriceRegion {
@@ -235,15 +239,12 @@ export class BillingService {
     const bundleAvailable = !!PLAN_DISPLAY_PRICES[region].smsBundle;
     // G10 / screens §9.2: a complimentary shop is offered Subscribe only in the 14 days before `complimentaryUntil`
     // (COMPLIMENTARY_ENDING) or once it has ended; with no end date there is nothing to pay (BUG-S6-04).
-    const complimentaryBlocksSubscribe =
-      row.status === 'COMPLIMENTARY' &&
-      access.effectiveStatus === 'COMPLIMENTARY' &&
-      access.banner.owner?.kind !== 'COMPLIMENTARY_ENDING';
+    const blocksSubscribe = complimentaryBlocksSubscribe(row, access);
     // TRIALING with a subscription ends at the trial end when cancelled (BUG-S6-02).
     const cancelEnd =
       row.currentPeriodEnd ?? (row.status === 'TRIALING' ? row.trialEndsAt : null);
     const actions = {
-      subscribe: enabled && !live && !complimentaryBlocksSubscribe,
+      subscribe: enabled && !live && !blocksSubscribe,
       managePortal: enabled && !!row.stripeCustomerId,
       switchToAnnual: enabled && canChange && interval === 'month',
       changeSeats: enabled && canChange,
@@ -359,9 +360,12 @@ export class BillingService {
     const pre = await this.db(actor).tx(async (tx) => {
       const { row, country } = await lockBillingRow(tx, actor.shopId);
       const shop = await tx.shop.findFirstOrThrow({ select: { name: true } });
-      return { row, country, shopName: shop.name };
+      // BUG-S6-04 (server side): a complimentary shop with no end date or more than 14 days left has nothing to pay.
+      const notNeeded = row.status === 'COMPLIMENTARY' && complimentaryBlocksSubscribe(row, (await this.state(tx, actor.shopId, now)).access);
+      return { row, country, shopName: shop.name, notNeeded };
     });
     const { row, country, shopName } = pre;
+    if (pre.notNeeded) throw apiError('SUBSCRIPTION_NOT_NEEDED');
     if (
       hasLiveSubscription({
         hasSubscription: !!row.stripeSubscriptionId,
@@ -1054,4 +1058,15 @@ export class BillingService {
     });
     this.logger.log(`billing test control ${note.action} shop=${actor.shopId}`);
   }
+}
+
+/**
+ * G10 / screens §9.2 / BUG-S6-04: a COMPLIMENTARY shop is offered Subscribe only in the 14 days before
+ * `complimentaryUntil` (COMPLIMENTARY_ENDING) or once it has ended; with no end date there is nothing to pay.
+ */
+export function complimentaryBlocksSubscribe(
+  row: { status: string },
+  access: { effectiveStatus: string; banner: { owner?: { kind: string } | null } },
+): boolean {
+  return row.status === 'COMPLIMENTARY' && access.effectiveStatus === 'COMPLIMENTARY' && access.banner.owner?.kind !== 'COMPLIMENTARY_ENDING';
 }

@@ -17,6 +17,12 @@ export interface ActiveShopContext {
 export interface AuthContext {
   user: AuthUser;
   sessionId: string;
+  /** Sprint 7 (AS4): verified email; Subscribe and Invite need it (`@RequireVerifiedEmail()`). Absent = false. */
+  emailVerified?: boolean;
+  /** Sprint 7 (AS1). */
+  twoFactorEnabled?: boolean;
+  /** Sprint 7 (AS2.2): when this session signed in (fresh-session rule). */
+  sessionCreatedAt?: Date;
   /** null when the session has no active shop, or the user is no longer an ACTIVE member of it. */
   activeShop: ActiveShopContext | null;
   /**
@@ -34,6 +40,14 @@ export const SIGNED_IN = 'repairos:signedIn';
 export const PERMISSION = 'repairos:permission';
 export const SHOP_FALLBACK = 'repairos:shopFallback';
 export const SHOP_SCOPED = 'repairos:shopScoped';
+export const VERIFIED_EMAIL = 'repairos:verifiedEmail';
+
+/**
+ * Sprint 7 (AS4, G5, SEC-17): the caller's email must be verified, else 403 EMAIL_NOT_VERIFIED (checked after the
+ * permission check, so a role without the permission still gets 403 FORBIDDEN). Used on Subscribe, plan change, SMS
+ * bundle checkout and invite create / resend / copy link.
+ */
+export const RequireVerifiedEmail = () => SetMetadata(VERIFIED_EMAIL, true);
 
 /** Opt a route out of the global session requirement. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);

@@ -225,6 +225,38 @@ export const SPRINT6_AUDIT_ACTIONS = [
 ] as const;
 
 /**
+ * Sprint 7 (account security, beta ops). Tenant audit:
+ * - `flags.changed` (Shop) `{ flag, enabled, note }`: support CLI `flags:set` (actor system).
+ * Account events are per user, not per shop: they go to the platform audit (`PLATFORM_AUDIT_ACTIONS`).
+ */
+export const SPRINT7_ACCOUNT_AUDIT_ACTIONS = ['flags.changed'] as const;
+
+/**
+ * Sprint 7 platform audit (`platform_audit_logs`, no shop; support only, never shown in a shop's audit log). Data never
+ * holds codes, passwords or tokens:
+ * - `auth.2fa_enabled` / `auth.2fa_disabled` / `auth.backup_codes_regenerated` `{}`;
+ * - `auth.2fa_failed` `{ method: 'totp' | 'backup_code' }`; `auth.2fa_reset` `{ note }` (support CLI);
+ * - `auth.session_revoked` `{ sessionId }`; `auth.sessions_revoked_all` `{ count }`;
+ * - `auth.password_changed` `{ via: 'change' | 'reset', revokedSessions }`;
+ * - `pilot_code.created` / `pilot_code.revoked` `{ codeId, note }`; `pilot_code.redeemed` `{ codeId, shopId? }`.
+ */
+export const PLATFORM_AUDIT_ACTIONS = [
+  'auth.2fa_enabled',
+  'auth.2fa_disabled',
+  'auth.2fa_failed',
+  'auth.2fa_reset',
+  'auth.backup_codes_regenerated',
+  'auth.session_revoked',
+  'auth.sessions_revoked_all',
+  'auth.password_changed',
+  'pilot_code.created',
+  'pilot_code.revoked',
+  'pilot_code.redeemed',
+] as const;
+export const PlatformAuditAction = z.enum(PLATFORM_AUDIT_ACTIONS);
+export type PlatformAuditAction = z.infer<typeof PlatformAuditAction>;
+
+/**
  * Sprint 7 §3 imports (entity Shop as `products.imported`, the batch id in `after`; counts and ids only, never personal
  * data, G18):
  * - `customers.imported` after `{ batchId, rowCount, created, devices, filled, skipped, merged, errors }`;
@@ -243,6 +275,7 @@ export const AUDIT_ACTIONS = [
   ...SPRINT4_SYSTEM_AUDIT_ACTIONS,
   ...SPRINT5_AUDIT_ACTIONS,
   ...SPRINT6_AUDIT_ACTIONS,
+  ...SPRINT7_ACCOUNT_AUDIT_ACTIONS,
   ...SPRINT7_AUDIT_ACTIONS,
 ] as const;
 
@@ -437,6 +470,7 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'shop.tax_reviewed': { label: 'Confirmed tax rates', group: 'tax', entityType: 'Shop' },
   'shop.getting_started_dismissed': { label: 'Hid Getting started', group: 'shop_settings', entityType: 'Shop' },
   'shop.getting_started_restored': { label: 'Showed Getting started again', group: 'shop_settings', entityType: 'Shop' },
+  'flags.changed': { label: 'Changed a beta feature', group: 'shop_settings', entityType: 'Shop' },
 };
 
 export function auditActionsInGroup(group: AuditActionGroup): AuditAction[] {

@@ -2,15 +2,12 @@
 
 /* Sprint 7 onboarding (spec sprint7 §7): welcome dialog, Getting started items, skips and "How?" articles. */
 
-import { GETTING_STARTED_ORDER, ONBOARDING_PATHS, SKIPPABLE_ITEMS, type AnyGettingStartedItemKey, type GettingStarted } from '@repairos/contracts';
+import { GETTING_STARTED_ORDER, ONBOARDING_PATHS, SKIPPABLE_ITEMS, type GettingStartedItemKey, type GettingStarted } from '@repairos/contracts';
 import { z } from 'zod';
 import { apiFetch } from './api';
 import { apiPath } from './sprint3-queries';
 
-/**
- * Help slugs for the launch articles (story HC1.6). Slugs are the kebab-case of the article titles; reconcile with
- * the help-center content (feat/s7-site) at merge.
- */
+/** Help slugs of the launch articles (apps/web/content/help). */
 export const HELP_SLUGS = {
   gettingStarted: 'getting-started-in-15-minutes',
   tax: 'set-up-tax',
@@ -27,7 +24,7 @@ export const HELP_SLUGS = {
   importSources: 'import-customers-and-devices',
 } as const;
 
-export const ITEM_COPY: Record<AnyGettingStartedItemKey, { label: string; href: string; help: string }> = {
+export const ITEM_COPY: Record<GettingStartedItemKey, { label: string; href: string; help: string }> = {
   watch_tour: { label: 'Watch the 3-minute tour', href: '/', help: HELP_SLUGS.gettingStarted },
   shop_details: { label: 'Shop details and logo', href: '/settings/general', help: HELP_SLUGS.gettingStarted },
   tax_rates: { label: 'Tax rates checked', href: '/settings/tax', help: HELP_SLUGS.tax },
@@ -43,7 +40,7 @@ export const ITEM_COPY: Record<AnyGettingStartedItemKey, { label: string; href: 
   subscribe: { label: 'Subscribe', href: '/settings/billing', help: HELP_SLUGS.billing },
 };
 
-export const isSkippable = (key: string) => SKIPPABLE_ITEMS.includes(key);
+export const isSkippable = (key: string) => (SKIPPABLE_ITEMS as readonly string[]).includes(key);
 
 export type GettingStartedItem = GettingStarted['items'][number];
 

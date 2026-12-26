@@ -13,7 +13,15 @@ export function useFlag(key: FeatureFlagKey): boolean {
   return flagOn(me, key);
 }
 
-/** `me.membership.isOwner`, falling back to `billing.manage` for API builds that don't send `membership` yet. */
-export function isOwner(me: Pick<MeResponse, 'membership' | 'permissions'>): boolean {
-  return me.membership ? me.membership.isOwner : me.permissions.includes('billing.manage');
+type MembershipSource = Pick<MeResponse, 'memberships' | 'activeShop'>;
+
+/** The active shop's membership (`memberships[]` carries `isOwner` and `welcomeSeenAt`, contract asks 1 and 12). */
+export function activeMembership(me: MembershipSource): MeResponse['memberships'][number] | null {
+  return me.activeShop ? (me.memberships.find((m) => m.shopId === me.activeShop!.id) ?? null) : null;
+}
+
+/** `isOwner` of the active membership, falling back to `billing.manage` for responses without it. */
+export function isOwner(me: MembershipSource & Pick<MeResponse, 'permissions'>): boolean {
+  const m = activeMembership(me);
+  return typeof m?.isOwner === 'boolean' ? m.isOwner : me.permissions.includes('billing.manage');
 }

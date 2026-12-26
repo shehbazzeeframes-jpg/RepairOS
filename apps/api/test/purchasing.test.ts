@@ -10,7 +10,7 @@
  *  - low stock, summary, create-from-low-stock, print data; cross-shop 404s.
  */
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import type { LowStockResponse, PurchaseOrderDetail, ReceivePurchaseOrderResponse, Supplier } from '@repairos/contracts';
+import { InventoryProductListResponse, type LowStockResponse, type PurchaseOrderDetail, type ReceivePurchaseOrderResponse, type Supplier } from '@repairos/contracts';
 import { PrismaClient, stockIntegrityCheck } from '@repairos/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditOf, ownerWithShop, type OwnerWithShop } from './fixtures';
@@ -543,6 +543,32 @@ describe('low stock, summary and create-from-low-stock (LS1, LS2, LS4)', () => {
     const po = await newPo(shop.agent, alpha.id, [{ productId: covered.id, qtyOrdered: 4 }]);
     await ordered(shop.agent, po);
     ids.coverPo = po.id;
+  });
+
+  it('BF4 (G35): one low-stock rule: list filter = summary = low-stock list (digest) = report = dashboard tile', async () => {
+    const listLow = InventoryProductListResponse.parse((await shop.agent.get('/api/products?stock=low&limit=100').expect(200)).body).items.map((i) => i.id).sort();
+    const summary = (await shop.agent.get('/api/inventory/summary').expect(200)).body;
+    const lowList = (await shop.agent.get('/api/inventory/low-stock').expect(200)).body as LowStockResponse;
+    const lowListIds = lowList.groups.flatMap((g) => g.items.map((i) => i.productId)).sort();
+    const report = (await shop.agent.get('/api/reports/low-stock').expect(200)).body;
+    const reportIds = (report.groups as { rows: { productId: string }[] }[]).flatMap((g) => g.rows.map((r) => r.productId)).sort();
+    const tile = (await shop.agent.get('/api/dashboard').expect(200)).body.business.lowStock as number;
+    const want = [ids.low!, ids.neg!, ids.out!, ids.covered!].sort();
+    expect(listLow).toEqual(want);
+    expect(summary.byStatus.low).toBe(want.length);
+    expect(lowListIds).toEqual(want);
+    expect(reportIds).toEqual(want);
+    expect(report.totals.products).toBe(want.length);
+    expect(tile).toBe(want.length);
+    // The negative product without a reorder point is in the report's "Below zero" group (last); covered → 0.
+    const last = report.groups[report.groups.length - 1];
+    expect(last).toMatchObject({ belowZero: true, rows: [expect.objectContaining({ productId: ids.neg, reorderPoint: null, suggestedOrder: 1 })] });
+    const covered = (report.groups as { rows: { productId: string; covered?: boolean; suggestedOrder: number }[] }[]).flatMap((g) => g.rows).find((r) => r.productId === ids.covered);
+    expect(covered).toMatchObject({ covered: true, suggestedOrder: 0 });
+    // Same suggestions as the Sprint 4 list (suggestReorderQty).
+    const listItem = lowList.groups.flatMap((g) => g.items).find((i) => i.productId === ids.low)!;
+    const reportRow = (report.groups as { rows: { productId: string; suggestedOrder: number }[] }[]).flatMap((g) => g.rows).find((r) => r.productId === ids.low)!;
+    expect(reportRow.suggestedOrder).toBe(listItem.suggestedQty);
   });
 
   it('summary: Low incl. negative, out = exactly 0, value only with view_cost', async () => {

@@ -26,14 +26,13 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { VisuallyHidden } from '@astryxdesign/core/VisuallyHidden';
 import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { ComputerDesktopIcon, DevicePhoneMobileIcon, DeviceTabletIcon, ExclamationTriangleIcon, QuestionMarkCircleIcon } from '@heroicons/react/24/outline';
-import { BACKUP_CODE_COUNT, PASSWORD_RULES_DESCRIPTION, type SessionDto } from '@repairos/contracts';
+import { BACKUP_CODE_COUNT, PASSWORD_RULES_DESCRIPTION, type SessionListItem } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { PageIntro, RowsSkeleton, LoadError } from '@/components/PageStates';
 import {
   changePassword,
-  confirmPassword,
   failureCode,
   lowBackupCodes,
   revokeOtherSessions,
@@ -81,7 +80,7 @@ function SectionCard({ id, title, children, end }: { id: string; title: string; 
 }
 
 function TwoFactorSection() {
-  const { me, shop } = useSession();
+  const { me } = useSession();
   const online = useOnline();
   const params = useSearchParams();
   const router = useRouter();
@@ -104,11 +103,6 @@ function TwoFactorSection() {
             <StatusDot variant="success" label="On" />
             <Text weight="semibold">On</Text>
           </HStack>
-          {me.user.twoFactorEnabledAt ? (
-            <Text type="supporting" color="secondary">
-              Turned on <Timestamp value={me.user.twoFactorEnabledAt} format="date" timezoneID={shop.timezone} type="supporting" />.
-            </Text>
-          ) : null}
           {lowBackupCodes(left) ? (
             <Banner
               status="warning"
@@ -247,11 +241,11 @@ function PasswordSection() {
 
 const DEVICE_ICON = { desktop: ComputerDesktopIcon, tablet: DeviceTabletIcon, phone: DevicePhoneMobileIcon, unknown: QuestionMarkCircleIcon } as const;
 
-/** §9.8 fresh-session rule: confirm the password, then retry the action. */
-function ConfirmPasswordDialog({ onConfirmed, onClose }: { onConfirmed: () => void; onClose: () => void }) {
+/** §9.8 fresh-session rule (403 SESSION_NOT_FRESH): the same action again, with the password in its body. */
+function ConfirmPasswordDialog({ submit, onClose }: { submit: (password: string) => Promise<unknown>; onClose: () => void }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const run = useMutation({ mutationFn: () => confirmPassword(password), onSuccess: onConfirmed, onError: (e) => setError(securityErrorCopy(e, 'password')) });
+  const run = useMutation({ mutationFn: () => submit(password), onError: (e) => setError(securityErrorCopy(e, 'password')) });
   const close = (open: boolean) => !open && onClose();
   return (
     <Dialog isOpen onOpenChange={close} purpose="form" width={420}>
@@ -289,7 +283,7 @@ function ConfirmPasswordDialog({ onConfirmed, onClose }: { onConfirmed: () => vo
   );
 }
 
-type PendingAction = { kind: 'one'; session: SessionDto } | { kind: 'others'; count: number };
+type PendingAction = ({ kind: 'one'; session: SessionListItem } | { kind: 'others'; count: number }) & { password?: string };
 
 function SessionsSection() {
   const { shop } = useSession();
@@ -304,13 +298,13 @@ function SessionsSection() {
   const [needsFresh, setNeedsFresh] = useState<PendingAction | null>(null);
 
   const run = useMutation({
-    mutationFn: (a: PendingAction) => (a.kind === 'one' ? revokeSession(a.session.id) : revokeOtherSessions()),
+    mutationFn: (a: PendingAction) => (a.kind === 'one' ? revokeSession(a.session.id, a.password) : revokeOtherSessions(a.password)),
     onMutate: async (a) => {
       // Sign out one: optimistic, the row disappears (§9.8).
       if (a.kind !== 'one') return {};
       await qc.cancelQueries({ queryKey: sessionsQueryKey });
-      const prev = qc.getQueryData<{ items: SessionDto[]; total: number }>(sessionsQueryKey);
-      if (prev) qc.setQueryData(sessionsQueryKey, { items: prev.items.filter((s) => s.id !== a.session.id), total: Math.max(0, prev.total - 1) });
+      const prev = qc.getQueryData<{ items: SessionListItem[] }>(sessionsQueryKey);
+      if (prev) qc.setQueryData(sessionsQueryKey, { items: prev.items.filter((s) => s.id !== a.session.id) });
       return { prev };
     },
     onSuccess: (r, a) => {
@@ -324,7 +318,10 @@ function SessionsSection() {
     onError: (e, a, ctx) => {
       if (ctx && 'prev' in ctx && ctx.prev) qc.setQueryData(sessionsQueryKey, ctx.prev);
       setConfirmOthers(false);
-      if (failureCode(e) === 'SESSION_NOT_FRESH') setNeedsFresh(a);
+      const code = failureCode(e);
+      // With a password, the confirm dialog shows the error itself.
+      if (a.password !== undefined && (code === 'PASSWORD_INCORRECT' || code === 'SESSION_NOT_FRESH')) return;
+      if (code === 'SESSION_NOT_FRESH') setNeedsFresh(a);
       else showToast({ body: securityErrorCopy(e), type: 'error' });
     },
     onSettled: () => qc.invalidateQueries({ queryKey: sessionsQueryKey }),
@@ -333,10 +330,10 @@ function SessionsSection() {
   const items = sessions.data ? sortSessions(sessions.data.items) : [];
   const others = items.filter((s) => !s.isCurrent).length;
   const shown = showAll ? items : items.slice(0, SESSION_LIMIT);
-  const total = sessions.data?.total ?? 0;
+  const total = sessions.data?.items.length ?? 0;
   const offline = online ? undefined : "You're offline";
 
-  const columns: TableColumn<SessionDto>[] = [
+  const columns: TableColumn<SessionListItem>[] = [
     {
       key: 'device',
       header: 'Device',
@@ -361,7 +358,7 @@ function SessionsSection() {
     ...(isNarrow
       ? []
       : [
-          { key: 'created', header: 'Signed in', width: pixel(170), renderCell: (s: SessionDto) => <Timestamp value={s.createdAt} format="date_time" timezoneID={shop.timezone} /> },
+          { key: 'created', header: 'Signed in', width: pixel(170), renderCell: (s: SessionListItem) => <Timestamp value={s.createdAt} format="date_time" timezoneID={shop.timezone} /> },
         ]),
     { key: 'last', header: 'Last active', width: pixel(140), renderCell: (s) => <Timestamp value={s.lastActiveAt} format="relative" isLive /> },
     {
@@ -419,11 +416,7 @@ function SessionsSection() {
       {needsFresh ? (
         <ConfirmPasswordDialog
           onClose={() => setNeedsFresh(null)}
-          onConfirmed={() => {
-            const a = needsFresh;
-            setNeedsFresh(null);
-            run.mutate(a);
-          }}
+          submit={(password) => run.mutateAsync({ ...needsFresh, password }).then(() => setNeedsFresh(null))}
         />
       ) : null}
     </SectionCard>

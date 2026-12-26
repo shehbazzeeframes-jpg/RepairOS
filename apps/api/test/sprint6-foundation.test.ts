@@ -188,6 +188,9 @@ describe('read-only guard', () => {
           'testAction',
         ].map((k) => `BillingController.${k}:billing`),
         'CustomersController.erase:customer_privacy',
+        // Sprint 7: the first-sign-in welcome (membership only) and Contact support (CS1.4).
+        'AccountController.welcomeSeen:auth',
+        'BetaController.supportRequest:support',
         'InvoicePrintController.log:print_log',
         'NotificationSettingsController.preview:read',
         'PaymentPrintController.log:print_log',

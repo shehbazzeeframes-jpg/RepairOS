@@ -16,7 +16,7 @@ import { ShieldExclamationIcon } from '@heroicons/react/24/outline';
 import type { MeResponse } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { dismissTwoFactorPrompt, showTwoFactorPrompt } from '@/lib/account-security';
-import { flagOn, isOwner } from '@/lib/flags';
+import { activeMembership, flagOn, isOwner } from '@/lib/flags';
 import type { HelpVideo } from '@repairos/contracts';
 import { meQueryKey } from '@/lib/me';
 import { markTourOpened, markWelcomeSeen } from '@/lib/onboarding';
@@ -28,8 +28,10 @@ import { VideoSlot } from '../help/VideoSlot';
 export const TOUR_VIDEO: HelpVideo = { provider: 'none', title: 'A 3-minute tour of RepairOS', durationSec: 180 };
 
 /** Owner and `welcomeSeenAt` null (contract asks 1, 12). Never for managers, front desk or technicians. */
-export function shouldShowWelcome(me: Pick<MeResponse, 'membership' | 'permissions'>): boolean {
-  return !!me.membership && me.membership.isOwner && !me.membership.welcomeSeenAt;
+export function shouldShowWelcome(me: Pick<MeResponse, 'memberships' | 'activeShop'>): boolean {
+  const m = activeMembership(me);
+  // Only when the API sends both fields: `welcomeSeenAt: null` means never seen.
+  return m?.isOwner === true && m.welcomeSeenAt === null;
 }
 
 export function WelcomeDialog({ onClose, onStartSetup }: { onClose: () => void; onStartSetup: () => void }) {
@@ -39,13 +41,17 @@ export function WelcomeDialog({ onClose, onStartSetup }: { onClose: () => void; 
     mutationFn: markWelcomeSeen,
     onMutate: () => {
       const prev = qc.getQueryData<MeResponse | null>(meQueryKey);
-      if (prev?.membership) qc.setQueryData<MeResponse>(meQueryKey, { ...prev, membership: { ...prev.membership, welcomeSeenAt: new Date().toISOString() } });
+      const shopId = prev?.activeShop?.id;
+      if (prev && shopId) {
+        const at = new Date().toISOString();
+        qc.setQueryData<MeResponse>(meQueryKey, { ...prev, memberships: prev.memberships.map((m) => (m.shopId === shopId ? { ...m, welcomeSeenAt: m.welcomeSeenAt ?? at } : m)) });
+      }
     },
   });
   const tour = useMutation({ mutationFn: markTourOpened, onSettled: () => qc.invalidateQueries({ queryKey: qk.dashboard(shop.id) }) });
   // Every close sets welcomeSeenAt; it never reopens on its own.
   const close = (then?: () => void) => {
-    if (!me.membership?.welcomeSeenAt) seen.mutate();
+    if (!activeMembership(me)?.welcomeSeenAt) seen.mutate();
     onClose();
     then?.();
   };

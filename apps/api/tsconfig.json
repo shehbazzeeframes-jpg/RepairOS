@@ -5,7 +5,9 @@
     "experimentalDecorators": true,
     // esbuild (tsx, tsup, vitest) cannot emit decorator metadata, so DI uses explicit @Inject(...) everywhere.
     "emitDecoratorMetadata": false,
-    "noEmit": true
+    "noEmit": true,
+    // An app: nothing imports its declarations (Better Auth's 2FA plugin types reference zod v4 internals).
+    "declaration": false
   },
   "include": ["src", "test", "scripts", "vitest.config.ts", "tsup.config.ts"]
 }

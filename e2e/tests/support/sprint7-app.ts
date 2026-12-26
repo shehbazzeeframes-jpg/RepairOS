@@ -30,7 +30,9 @@ const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
 export interface Sprint7World {
   emailVerified: boolean;
   twoFactorEnabled: boolean;
-  backupCodesLeft: number | null;
+  backupCodesLeft: number;
+  /** false: the session is older than an hour, so revoking needs the password (SESSION_NOT_FRESH). */
+  sessionFresh: boolean;
   twoFactorPromptDismissedAt: string | null;
   lastSeenChangelogAt: string | null;
   welcomeSeenAt: string | null;
@@ -109,7 +111,6 @@ export const CHANGELOG: ChangelogEntry[] = ChangelogFile.parse({
 
 export function sessionsFixture(): SessionListResponse['items'] {
   return SessionListResponse.parse({
-    total: 3,
     items: [
       { id: 'ses_1', isCurrent: true, userAgent: 'x', browser: 'Chrome 131', os: 'macOS', deviceKind: 'desktop', ipAddress: '81.2.69.160', createdAt: iso(86_400_000 * 3), lastActiveAt: iso(1_000) },
       { id: 'ses_2', isCurrent: false, userAgent: 'x', browser: 'Safari 18', os: 'iPadOS', deviceKind: 'tablet', ipAddress: '81.2.69.161', createdAt: iso(86_400_000 * 10), lastActiveAt: iso(3_600_000) },
@@ -298,14 +299,15 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
   const world: Sprint7World = {
     emailVerified: true,
     twoFactorEnabled: false,
-    backupCodesLeft: null,
+    backupCodesLeft: 0,
+    sessionFresh: true,
     twoFactorPromptDismissedAt: null,
     lastSeenChangelogAt: '2026-12-21T00:00:00.000Z',
     welcomeSeenAt: '2026-12-01T00:00:00.000Z',
     isOwner: base.role === 'OWNER',
     flags: { 'import.openTickets': true, 'help.videos': true, 'security.2faPrompt': true, 'site.earlyAccess': false },
     dismissed: [],
-    runningImport: null,
+    runningImport: undefined,
     billing: 'active',
     sessions: sessionsFixture(),
     batches: [],
@@ -324,9 +326,15 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
           twoFactorEnabled: world.twoFactorEnabled,
           backupCodesLeft: world.backupCodesLeft,
           twoFactorPromptDismissedAt: world.twoFactorPromptDismissedAt,
+          // The API's `shouldPromptTwoFactor` (owner, 2FA off, flag on, not dismissed in the last 14 days).
+          showTwoFactorPrompt:
+            world.isOwner &&
+            !world.twoFactorEnabled &&
+            world.flags['security.2faPrompt'] === true &&
+            (!world.twoFactorPromptDismissedAt || Date.now() - Date.parse(world.twoFactorPromptDismissedAt) >= 14 * 86_400_000),
           lastSeenChangelogAt: world.lastSeenChangelogAt,
         },
-        membership: { isOwner: world.isOwner, welcomeSeenAt: world.welcomeSeenAt },
+        memberships: base.memberships.map((m) => (m.shopId === base.activeShop?.id ? { ...m, isOwner: world.isOwner, welcomeSeenAt: world.welcomeSeenAt } : m)),
         flags: world.flags,
         dismissedAnnouncementIds: world.dismissed,
         runningImport: world.runningImport,
@@ -349,6 +357,14 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
     });
   }
 
+  /** Revoke routes (ask 8): an old session needs `{ password }`; the wrong one is 400 PASSWORD_INCORRECT. */
+  const freshness = (r: Route) => {
+    if (world.sessionFresh) return null;
+    const body = (r.request().postDataJSON() ?? {}) as { password?: string };
+    if (body.password === undefined) return json(r, apiError(403, 'SESSION_NOT_FRESH', 'Enter your password to continue'), 403);
+    if (body.password !== 'correct horse') return json(r, apiError(400, 'PASSWORD_INCORRECT', 'Password incorrect'), 400);
+    return null;
+  };
   const batchById = (id: string) => world.batches.find((b) => b.id === id);
   const handlers: Record<string, (route: Route) => Promise<void> | void> = {
     'GET /api/me': (r) => (world.signedIn ? json(r, meNow()) : json(r, apiError(401, 'UNAUTHENTICATED', 'Sign in to continue'), 401)),
@@ -377,13 +393,13 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
     'POST /api/auth/two-factor/verify-backup-code': (r) => {
       const body = r.request().postDataJSON() as { code?: string };
       if (!BACKUP_CODES.includes(body.code ?? '')) return json(r, { code: 'INVALID_BACKUP_CODE', message: 'Invalid backup code' }, 401);
-      world.backupCodesLeft = Math.max(0, (world.backupCodesLeft ?? 10) - 1);
+      world.backupCodesLeft = Math.max(0, (world.backupCodesLeft || 10) - 1);
       world.signedIn = true;
       return json(r, { token: 'x', user: base.user });
     },
     'POST /api/auth/two-factor/disable': (r) => {
       world.twoFactorEnabled = false;
-      world.backupCodesLeft = null;
+      world.backupCodesLeft = 0;
       return json(r, { status: true });
     },
     'POST /api/auth/two-factor/generate-backup-codes': (r) => {
@@ -397,13 +413,17 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
       return json(r, { token: null });
     },
     'POST /api/auth/send-verification-email': (r) => json(r, { status: true }),
-    'GET /api/me/sessions': (r) => json(r, SessionListResponse.parse({ items: world.sessions, total: world.sessions.length })),
+    'GET /api/me/sessions': (r) => json(r, SessionListResponse.parse({ items: world.sessions })),
     'DELETE /api/me/sessions/:id': (r) => {
+      const stale = freshness(r);
+      if (stale) return stale;
       const id = new URL(r.request().url()).pathname.split('/').pop()!;
       world.sessions = world.sessions.filter((s) => s.id !== id);
       return r.fulfill({ status: 204 });
     },
     'POST /api/me/sessions/revoke-others': (r) => {
+      const stale = freshness(r);
+      if (stale) return stale;
       const n = world.sessions.filter((s) => !s.isCurrent).length;
       world.sessions = world.sessions.filter((s) => s.isCurrent);
       return json(r, { revoked: n });
@@ -492,7 +512,7 @@ export async function mockSprint7(page: Page, opts: Sprint7Options = {}): Promis
           errorCsvUrl: b.errorCount ? `/api/imports/${id}/errors.csv` : null,
           undo: { allowed: true, until, blockers: [], deletes: { customers: b.kind === 'tickets' ? b.customersCreatedCount : b.createdCount, devices: b.devicesCreatedCount, tickets: b.kind === 'tickets' ? b.createdCount : 0 } },
         });
-        if (world.runningImport?.batchId === id) world.runningImport = null;
+        if (world.runningImport?.batchId === id) world.runningImport = undefined;
       } else if (b.status === 'UNDOING' && n > world.pollsToFinish) {
         Object.assign(b, {
           status: 'UNDONE',

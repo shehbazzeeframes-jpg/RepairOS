@@ -274,6 +274,8 @@ function AccountStep({
       password: values.password,
       // Contract ask 4: the checked code travels with the Better Auth sign-up body.
       ...(checked && !invite.token ? { pilotCode: checked.code } : {}),
+      // A pending invite for the same email stands in for a pilot code (SIGNUP_MODE=code).
+      ...(invite.token ? { inviteToken: invite.token } : {}),
     };
     const { error } = await authClient.signUp.email(
       body as Parameters<typeof authClient.signUp.email>[0],
@@ -288,6 +290,14 @@ function AccountStep({
         return;
       }
       setApiError(authErrorMessage(error));
+      return;
+    }
+    // SEC-06: sign-up never signs in (the answer is the same for a new and an existing email), so sign in now.
+    const signIn = await authClient.signIn.email({ email: body.email, password: body.password });
+    if (signIn.error) {
+      setApiError(
+        "We couldn't sign you in. If you already have an account with this email, sign in or reset your password.",
+      );
       return;
     }
     queryClient.removeQueries({ queryKey: ['shop'] });

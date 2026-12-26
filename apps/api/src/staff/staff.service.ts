@@ -99,14 +99,18 @@ export class StaffService {
     const now = new Date();
     return this.db(actor).tx(async (tx) => {
       const [members, invites, clock, used] = await Promise.all([
-        tx.membership.findMany({ include: { user: { select: { id: true, name: true, email: true } } } }),
+        tx.membership.findMany({ include: { user: { select: { id: true, name: true, email: true, twoFactorEnabled: true } } } }),
         tx.invitation.findMany({ where: { status: 'PENDING' } }),
         clockInfo(tx),
         seatsUsed(tx, now),
       ]);
       const { limit } = await this.seatLimit(tx, actor, now);
       const items = [
-        ...members.map((m) => memberItem(m, actor.userId, clock)),
+        // Sprint 7 (ask 6): Owners see who has two-step verification on.
+        ...members.map((m) => ({
+          ...memberItem(m, actor.userId, clock),
+          ...(actor.role === 'OWNER' ? { twoFactorEnabled: m.user.twoFactorEnabled === true } : {}),
+        })),
         ...invites.map((i) => inviteItem(i, now)),
       ]
         .filter((i) => statuses.includes(i.status))

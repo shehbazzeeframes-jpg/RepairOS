@@ -40,7 +40,7 @@ import {
   formatTurnaround,
   type DashboardBusiness,
   type GettingStarted,
-  type AnyGettingStartedItemKey,
+  type GettingStartedItemKey,
   type DashboardSummary,
   type TicketPaymentState,
   type WaitingForPickup,
@@ -234,7 +234,7 @@ export function WaitingForPickupCard({ data }: { data: WaitingForPickup }) {
 }
 
 export function gettingStartedDescription(
-  key: AnyGettingStartedItemKey,
+  key: GettingStartedItemKey,
   ctx: { country: string; progress?: { value: number; max: number }; trialDaysLeft: number | null },
 ): string {
   switch (key) {
@@ -254,11 +254,6 @@ export function gettingStartedDescription(
       return 'Count the float and start taking payments.';
     case 'first_ticket':
       return 'It takes under a minute.';
-    case 'subscribe':
-      return ctx.trialDaysLeft !== null && ctx.trialDaysLeft > 0
-        ? `${ctx.trialDaysLeft} day${ctx.trialDaysLeft === 1 ? '' : 's'} left in your trial.`
-        : 'Your trial has ended.';
-    // Sprint 7 (spec sprint7 §7.2)
     case 'watch_tour':
       return 'See the counter, tickets and checkout.';
     case 'import_customers':
@@ -269,6 +264,10 @@ export function gettingStartedDescription(
       return 'Check your printer before the first customer arrives.';
     case 'two_factor':
       return 'Protect your shop with a code from your phone.';
+    case 'subscribe':
+      return ctx.trialDaysLeft !== null && ctx.trialDaysLeft > 0
+        ? `${ctx.trialDaysLeft} day${ctx.trialDaysLeft === 1 ? '' : 's'} left in your trial.`
+        : 'Your trial has ended.';
   }
 }
 
@@ -309,7 +308,7 @@ export function GettingStartedCard({ data, onWatchTour, headingRef }: { data: Ge
     onSuccess: (_d, { key, skipped }) => {
       if (skipped)
         showToast({
-          body: `Skipped ${ITEM_COPY[key as AnyGettingStartedItemKey]?.label ?? key}`,
+          body: `Skipped ${ITEM_COPY[key as GettingStartedItemKey]?.label ?? key}`,
           endContent: <Button label="Undo" size="sm" variant="ghost" onClick={() => skip.mutate({ key, skipped: false })} />,
         });
     },

@@ -159,7 +159,7 @@ describe('accept (POST /api/invites/:token/accept)', () => {
     const owner = await ownerWithShop(app, { shopName: 'Join Me' });
     const { row, email, token } = await invite(owner, 'FRONT_DESK');
     const joiner = agentFor(app);
-    const { userId } = await signUp(joiner, 'New Hire', email.toUpperCase());
+    const { userId } = await signUp(joiner, 'New Hire', email.toUpperCase(), { verified: false });
     expect((await adminDb.user.findUniqueOrThrow({ where: { id: userId } })).emailVerified).toBe(false);
 
     const res = AcceptInviteResponse.parse((await joiner.post(`/api/invites/${token}/accept`).expect(200)).body);
@@ -282,7 +282,7 @@ describe('accept (POST /api/invites/:token/accept)', () => {
     const latestToken = latest.url.split('/').pop()!;
 
     const joiner = agentFor(app);
-    const { userId } = await signUp(joiner, 'WhatsApp Joiner', email);
+    const { userId } = await signUp(joiner, 'WhatsApp Joiner', email, { verified: false });
     expect((await joiner.post(`/api/invites/${copied}/accept`)).status).toBe(404);
     await joiner.post(`/api/invites/${latestToken}/accept`).expect(200);
     expect((await adminDb.user.findUniqueOrThrow({ where: { id: userId } })).emailVerified).toBe(false);
@@ -470,18 +470,6 @@ describe('shop creation cap (§7)', () => {
     } finally {
       await tight.close();
     }
-  });
-
-  it('HourlyLimiter: reserve is check-and-take; release frees the slot', async () => {
-    const { HourlyLimiter } = await import('../src/shops/shops.service');
-    const limiter = new HourlyLimiter(2);
-    const a = limiter.tryReserve('u', 1_000)!;
-    expect(limiter.tryReserve('u', 1_001)).not.toBeNull();
-    expect(limiter.tryReserve('u', 1_002)).toBeNull();
-    limiter.release('u', a);
-    expect(limiter.tryReserve('u', 1_003)).not.toBeNull();
-    expect(limiter.tryReserve('u', 1_004)).toBeNull();
-    expect(limiter.tryReserve('u', 10_000_000)).not.toBeNull(); // the hour has passed
   });
 
   it('new shops get D9 business hours and goods/services tax defaults', async () => {

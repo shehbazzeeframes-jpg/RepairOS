@@ -49,7 +49,9 @@ export * from './report-helpers';
 export * from './report-csv';
 export * from './reports';
 export * from './billing';
-// Sprint 7: account security, onboarding/announcements (web-first shapes), imports, public site/help/support
+// Sprint 7: account security, beta operations (API), web-side account/onboarding helpers, imports, public site/help/support
+export * from './account';
+export * from './beta';
 export * from './account-security';
 export * from './imports';
 export * from './onboarding';

@@ -3,30 +3,14 @@ import { z } from 'zod';
 /*
  * Sprint 7 onboarding, in-app help, support, What's new / announcements, feature flags and usage data (story §4, §6.2,
  * §6.3–6.5; screen spec sprint7 §5–§7, §10, §11.1, contract asks 1, 11–13, 19–20). Written by the web build ahead of
- * the accounts / beta-ops API branch; the API's names win at merge.
+ * the accounts / beta-ops API branch. Flags, membership fields and usage data now come from beta.ts / shops.ts.
  */
 
 const IsoDateTime = z.string().datetime({ offset: true });
 
-// ---------- feature flags (PB6) ----------
-
-export const FEATURE_FLAG_KEYS = ['import.openTickets', 'help.videos', 'security.2faPrompt', 'site.earlyAccess'] as const;
-export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
-/** `me.flags`: resolved on the server. A missing key reads as off. */
-export const MeFlags = z.record(z.string(), z.boolean());
-export type MeFlags = z.infer<typeof MeFlags>;
-
-// ---------- me additions ----------
-
-/** `me.membership`: the active shop's membership (contract asks 1, 12). Ownership never comes from the role name. */
-export const MeActiveMembership = z.object({ isOwner: z.boolean(), welcomeSeenAt: IsoDateTime.nullable() });
-export type MeActiveMembership = z.infer<typeof MeActiveMembership>;
-
 // ---------- getting started (OB1, contract ask 13) ----------
 
-/** Keys the Sprint 7 checklist adds to `GETTING_STARTED_ITEMS`. */
-export const GETTING_STARTED_ITEMS_S7 = ['watch_tour', 'import_customers', 'import_tickets', 'print_test', 'two_factor'] as const;
-/** U24 display order (the API may send items in any order). */
+/** U24 display order (the API sends GETTING_STARTED_ITEMS order; kept for sorting older responses). */
 export const GETTING_STARTED_ORDER = [
   'watch_tour',
   'shop_details',
@@ -42,8 +26,6 @@ export const GETTING_STARTED_ORDER = [
   'two_factor',
   'subscribe',
 ] as const;
-/** U26: Subscribe and Shop details can't be skipped. */
-export const SKIPPABLE_ITEMS: readonly string[] = GETTING_STARTED_ORDER.filter((k) => k !== 'subscribe' && k !== 'shop_details');
 
 export const ONBOARDING_PATHS = {
   /** POST `{ itemKey }` → 204; DELETE → 204 (undo). Owner, shop write (read-only → 402). */
@@ -55,8 +37,6 @@ export const ONBOARDING_PATHS = {
   welcomeSeen: '/api/me/welcome-seen',
 } as const;
 
-export const OnboardingSkipInput = z.object({ itemKey: z.string().min(1) });
-export type OnboardingSkipInput = z.infer<typeof OnboardingSkipInput>;
 
 
 // ---------- changelog and announcements (PB2, contract ask 11) ----------
@@ -87,8 +67,3 @@ export const ANNOUNCEMENT_PATHS = {
   /** POST → 204. */
   dismiss: '/api/me/announcements/:id/dismiss',
 } as const;
-
-// ---------- shop settings (PB4.4, contract ask 19) ----------
-
-/** Added to the General settings profile and its PATCH input. Default on during the pilot (P8). */
-export const ShopUsageAnalyticsShape = { usageAnalytics: z.boolean().optional() } as const;

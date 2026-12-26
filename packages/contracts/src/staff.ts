@@ -47,7 +47,7 @@ export const StaffListItem = z.object({
   inviteEmailStatus: InviteEmailStatus.nullable(),
   /** Invites only: set once the link was copied (D10). */
   inviteLinkCopiedAt: IsoDateTime.nullable(),
-  /** Sprint 7 (contract ask 6): members only, and only in an owner's list; the "2-step" column renders when present. */
+  /** Sprint 7 (AS1, ask 6): members only, and only when the caller is an Owner ("2-step on" badge). */
   twoFactorEnabled: z.boolean().optional(),
 });
 export type StaffListItem = z.infer<typeof StaffListItem>;

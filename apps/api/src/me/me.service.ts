@@ -1,5 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ACTIVE_IMPORT_STATUSES, bannerFor, hasPermission, type ImportBatchStatus, importKindParamOf, type MeResponse, permissionsFor } from '@repairos/contracts';
+import { AccountService } from '../account/account.service';
+import { backupCodesLeft } from '../auth/auth-front';
+import { FeatureFlagsService } from '../beta/feature-flags.service';
+import { ACTIVE_IMPORT_STATUSES, bannerFor, hasPermission, type ImportBatchStatus, importKindParamOf, type MeResponse, permissionsFor, shouldPromptTwoFactor } from '@repairos/contracts';
 import type { AuthContext } from '../auth/auth-context';
 import { forbidden } from '../common/errors';
 import { BillingAccessService } from '../billing/billing-access.service';
@@ -14,6 +17,8 @@ export class MeService {
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(BillingAccessService) private readonly billing: BillingAccessService,
     @Inject(ShopsService) private readonly shops: ShopsService,
+    @Inject(FeatureFlagsService) private readonly flags: FeatureFlagsService,
+    @Inject(AccountService) private readonly account: AccountService,
   ) {}
 
   async getMe(auth: AuthContext): Promise<MeResponse> {
@@ -50,6 +55,30 @@ export class MeService {
       };
     }
 
+    // Sprint 7 (screen spec §17 ask 1): security fields, flags, announcement dismissals.
+    const now = new Date();
+    const flags = activeShop ? await this.flags.forShop(activeShop.id, userId) : this.flags.global();
+    const userRow = await this.prisma.base.user.findUnique({
+      where: { id: userId },
+      select: { emailVerified: true, twoFactorEnabled: true, twoFactorPromptDismissedAt: true, lastSeenChangelogAt: true },
+    });
+    const twoFactorEnabled = userRow?.twoFactorEnabled === true;
+    const isOwner = role === 'OWNER';
+    const user: MeResponse['user'] = {
+      ...auth.user,
+      emailVerified: userRow?.emailVerified === true,
+      twoFactorEnabled,
+      backupCodesLeft: twoFactorEnabled ? await backupCodesLeft(this.prisma, this.config.authSecret, userId) : 0,
+      twoFactorPromptDismissedAt: userRow?.twoFactorPromptDismissedAt?.toISOString() ?? null,
+      showTwoFactorPrompt: shouldPromptTwoFactor({
+        isOwner,
+        twoFactorEnabled,
+        flagOn: flags['security.2faPrompt'],
+        dismissedAt: userRow?.twoFactorPromptDismissedAt ?? null,
+        now,
+      }),
+      lastSeenChangelogAt: userRow?.lastSeenChangelogAt?.toISOString() ?? null,
+    };
     // Sprint 7 (contract ask 17): the shop's running import, for users who can import.
     let runningImport: MeResponse['runningImport'];
     if (activeShop && role && hasPermission(role, 'data.import')) {
@@ -63,7 +92,7 @@ export class MeService {
     }
 
     return {
-      user: auth.user,
+      user,
       memberships: memberships.map((m) => ({
         shopId: m.shopId,
         shopName: m.shop.name,
@@ -71,15 +100,19 @@ export class MeService {
         status: m.status,
         membershipId: m.id,
         lowStockDigest: m.lowStockDigest,
+        isOwner: m.role === 'OWNER',
+        welcomeSeenAt: m.welcomeSeenAt?.toISOString() ?? null,
       })),
       activeShop,
       role,
       permissions: permissionsFor(role),
       accessRemoved: await this.accessRemoved(auth, activeShop !== null),
-      deployment: { staging: this.config.staging, billingProvider: this.config.billing.provider },
+      deployment: { staging: this.config.staging, billingProvider: this.config.billing.provider, signupMode: this.config.signupMode },
       ...(billing ? { billing } : {}),
       // Sprint 6 (B8, F28): whether "Create a new shop" will succeed, and why not.
       shopCreation: await this.shops.creationState(userId).then(({ owned: _owned, ...c }) => c),
+      flags,
+      dismissedAnnouncementIds: await this.account.dismissedAnnouncementIds(userId, now),
       ...(runningImport ? { runningImport } : {}),
     };
   }

@@ -7,7 +7,7 @@ import {
   StaffListQuery,
   type StaffListResponse,
 } from '@repairos/contracts';
-import { type Actor, CurrentActor, RequirePermission } from '../auth/auth-context';
+import { type Actor, CurrentActor, RequirePermission, RequireVerifiedEmail } from '../auth/auth-context';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { StaffService } from './staff.service';
 import { AllowedWhenReadOnly } from '../billing/read-only.guard';
@@ -24,6 +24,7 @@ export class StaffController {
   }
 
   @RequirePermission('staff.manage')
+  @RequireVerifiedEmail()
   @Post('invites')
   @HttpCode(201)
   invite(@CurrentActor() actor: Actor, @ZodBody(CreateInviteInput) input: CreateInviteInput): Promise<StaffListItem> {
@@ -31,6 +32,7 @@ export class StaffController {
   }
 
   @RequirePermission('staff.manage')
+  @RequireVerifiedEmail()
   @Post('invites/:id/resend')
   @HttpCode(200)
   resend(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<StaffListItem> {
@@ -45,6 +47,7 @@ export class StaffController {
   }
 
   @RequirePermission('staff.manage')
+  @RequireVerifiedEmail()
   @Post('invites/:id/link')
   @HttpCode(200)
   link(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<InviteLinkResponse> {

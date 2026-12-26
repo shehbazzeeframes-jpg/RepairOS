@@ -51,14 +51,14 @@ test.describe('sign-up form', () => {
 
     await expect(form.getByText('Enter your name')).toBeVisible();
     await expect(form.getByText('Enter your email address')).toBeVisible();
-    await expect(form.getByText('Use at least 10 characters.')).toBeVisible();
+    await expect(form.getByText('Use at least 10 characters')).toBeVisible();
 
     await page.getByLabel('Your name').fill('Alex Morgan');
     await page.getByLabel('Work email').fill('alex@');
     await page.getByLabel('Password').fill('short');
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(form.getByText('Enter a valid email address')).toBeVisible();
-    await expect(form.getByText('Use at least 10 characters.')).toBeVisible();
+    await expect(form.getByText('Use at least 10 characters')).toBeVisible();
     await expect(form.getByText('Enter your name')).toHaveCount(0);
 
     expect(api.calls.filter((c) => c.path.startsWith('/api/auth/'))).toHaveLength(0);
@@ -88,12 +88,11 @@ test.describe('sign-up form', () => {
     const api = await mockApi(page, {
       me: null,
       handlers: {
+        // SEC-06: sign-up answers `{ user }` and never signs in; the page signs in next.
         'POST /api/auth/sign-up/email': async (route) => {
-          api.me = ME_NO_SHOP;
           await route.fulfill({
             status: 200,
             json: {
-              token: 'tok',
               user: {
                 ...USER,
                 emailVerified: false,
@@ -102,6 +101,10 @@ test.describe('sign-up form', () => {
               },
             },
           });
+        },
+        'POST /api/auth/sign-in/email': async (route) => {
+          api.me = ME_NO_SHOP;
+          await route.fulfill({ status: 200, json: { redirect: false, user: USER } });
         },
       },
     });
@@ -118,6 +121,28 @@ test.describe('sign-up form', () => {
       email: USER.email,
       password: 'correct-horse-battery',
     });
+    expect(api.calls.find((c) => c.path === '/api/auth/sign-in/email')?.body).toMatchObject({
+      email: USER.email,
+      password: 'correct-horse-battery',
+    });
+  });
+
+  test('a sign-up that cannot sign in (existing email, other password) explains what to do', async ({ page }) => {
+    await mockApi(page, {
+      me: null,
+      handlers: {
+        'POST /api/auth/sign-up/email': (route) => route.fulfill({ status: 200, json: { user: USER } }),
+        'POST /api/auth/sign-in/email': (route) =>
+          route.fulfill({ status: 401, json: { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' } }),
+      },
+    });
+    await page.goto('/sign-up');
+    await page.getByLabel('Your name').fill('Alex Morgan');
+    await page.getByLabel('Work email').fill(USER.email);
+    await page.getByLabel('Password').fill('correct-horse-battery');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByText(/If you already have an account with this email, sign in or reset your password/)).toBeVisible();
+    await expect(page).toHaveURL(/\/sign-up/);
   });
 });
 

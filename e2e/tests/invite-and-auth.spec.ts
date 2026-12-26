@@ -51,7 +51,7 @@ test.describe('forgot / reset password', () => {
     await page.goto('/reset-password?token=reset123');
     await page.getByLabel('New password', { exact: true }).fill('short');
     await page.getByRole('button', { name: 'Save new password' }).click();
-    await expect(page.getByRole('form').getByText('Use at least 10 characters.')).toBeVisible();
+    await expect(page.getByRole('form').getByText('Use at least 10 characters')).toBeVisible();
     await page.getByLabel('New password', { exact: true }).fill('correct-horse-battery');
     await page.getByLabel('Confirm new password').fill('correct-horse-batter');
     await page.getByRole('button', { name: 'Save new password' }).click();
@@ -97,8 +97,12 @@ test.describe('invite', () => {
       handlers: {
         [`GET /api/invites/${TOKEN}`]: preview(INVITE_VALID),
         'POST /api/auth/sign-up/email': async (route) => {
+          await route.fulfill({ json: { user: { ...JO, emailVerified: false } } });
+        },
+        // SEC-06: the page signs in after sign-up.
+        'POST /api/auth/sign-in/email': async (route) => {
           api.me = JO_NO_SHOP;
-          await route.fulfill({ json: { token: 't', user: { ...JO, emailVerified: false } } });
+          await route.fulfill({ json: { redirect: false, user: JO } });
         },
         [`POST /api/invites/${TOKEN}/accept`]: async (route) => {
           api.me = meAs('FRONT_DESK', { user: JO });
@@ -134,6 +138,7 @@ test.describe('invite', () => {
     await expect(toast(page, 'Welcome to Fix It Phones')).toBeVisible();
     expect(api.calls.find((c) => c.path === '/api/auth/sign-up/email')?.body).toMatchObject({
       email: 'jo@example.com',
+      inviteToken: TOKEN,
     });
   });
 

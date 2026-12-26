@@ -15,6 +15,7 @@ import {
   SHOP_FALLBACK,
   SHOP_SCOPED,
   SIGNED_IN,
+  VERIFIED_EMAIL,
 } from './auth-context';
 
 export const ACCESS_REMOVED_MESSAGE = 'You no longer have access to this shop';
@@ -97,6 +98,9 @@ export class AuthGuard implements CanActivate {
     const auth: AuthContext = {
       user: { id: user.id, name: user.name, email: user.email },
       sessionId: session.id,
+      emailVerified: user.emailVerified === true,
+      twoFactorEnabled: (user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true,
+      sessionCreatedAt: new Date(session.createdAt),
       activeShop: resolved.activeShop,
       accessRemovedShopId: resolved.accessRemovedShopId,
     };
@@ -133,9 +137,11 @@ export class PermissionGuard implements CanActivate {
     const permission = this.reflector.getAllAndOverride<Permission | undefined>(PERMISSION, targets);
     const shopScoped = !!permission || !!this.reflector.getAllAndOverride<boolean>(SHOP_SCOPED, targets);
     const signedIn = this.reflector.getAllAndOverride<boolean>(SIGNED_IN, targets);
+    const needsVerified = !!this.reflector.getAllAndOverride<boolean>(VERIFIED_EMAIL, targets);
     if (!shopScoped) {
-      if (signedIn) return true;
-      throw forbidden('This route has no access rule');
+      if (!signedIn) throw forbidden('This route has no access rule');
+      if (needsVerified) this.assertVerified(ctx.switchToHttp().getRequest<AuthedRequest>().auth);
+      return true;
     }
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
     const auth = req.auth;
@@ -145,6 +151,11 @@ export class PermissionGuard implements CanActivate {
     }
     ctx.switchToHttp().getResponse<Response>().setHeader(SHOP_ID_HEADER, auth.activeShop.shopId);
     if (permission && !hasPermission(auth.activeShop.role, permission)) throw forbidden(API_ERROR_MESSAGES.FORBIDDEN);
+    if (needsVerified) this.assertVerified(auth);
     return true;
+  }
+
+  private assertVerified(auth: AuthContext | undefined): void {
+    if (auth?.emailVerified !== true) throw apiError('EMAIL_NOT_VERIFIED');
   }
 }

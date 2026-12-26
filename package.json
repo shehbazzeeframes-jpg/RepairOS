@@ -25,7 +25,10 @@
     "billing:sms-credits": "pnpm --filter @repairos/api billing:sms-credits",
     "billing:sync": "pnpm --filter @repairos/api billing:sync",
     "billing:clear-fake": "pnpm --filter @repairos/api billing:clear-fake",
-    "billing:stripe-setup": "pnpm --filter @repairos/api billing:stripe-setup"
+    "billing:stripe-setup": "pnpm --filter @repairos/api billing:stripe-setup",
+    "auth:reset-2fa": "pnpm --filter @repairos/api auth:reset-2fa",
+    "pilot:code": "pnpm --filter @repairos/api pilot:code",
+    "flags:set": "pnpm --filter @repairos/api flags:set"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

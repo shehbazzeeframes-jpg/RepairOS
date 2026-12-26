@@ -25,7 +25,10 @@ export default defineConfig({
   outputDir: 'test-results/real',
   use: {
     baseURL,
-    trace: 'retain-on-failure',
+    // Sprint 7 BF2: trace artifacts intermittently failed with ENOENT (PERM-02, BQA-03b in Sprint 6: the trace's
+    // temporary files of a context the test had already closed). Traces are off by default; REAL_TRACE=1 turns
+    // retain-on-failure back on for a debugging run. Screenshots on failure stay.
+    trace: process.env.REAL_TRACE === '1' ? 'retain-on-failure' : 'off',
     screenshot: 'only-on-failure',
     ...devices['Desktop Chrome'],
     viewport: { width: 1440, height: 900 },

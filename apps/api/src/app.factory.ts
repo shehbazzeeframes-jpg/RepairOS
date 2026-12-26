@@ -7,6 +7,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import helmet from 'helmet';
 import { IDEMPOTENCY_KEY_HEADER, PUBLIC_RESPONSE_HEADERS, SHOP_ID_HEADER } from '@repairos/contracts';
 import { observability } from '@repairos/observability/node';
+import { createAlertThrottle } from '@repairos/observability';
 import { Logger } from 'nestjs-pino';
 import { type DestinationStream, pino } from 'pino';
 import { pinoHttp } from 'pino-http';
@@ -33,15 +34,20 @@ export interface CreateAppOptions {
 
 export function createLogger(config: AppConfig, destination?: DestinationStream) {
   const pretty = !destination && config.nodeEnv === 'development' && process.stdout.isTTY;
+  const alerts = createAlertThrottle();
   const options = {
     level: config.logLevel,
     redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
     // Story §6.3 PB3.4: `ALERT …` lines (rate-limit fail-open, billing webhook unknown shop, report timeout, support
-    // email failed, slow query…) are also sent to Sentry as messages (scrubbed; a no-op without SENTRY_DSN).
+    // email failed, slow query…) are also sent to Sentry as messages (scrubbed; a no-op without SENTRY_DSN), each kind
+    // at most once a minute per process (load test: an overloaded API logs thousands of identical alerts).
     hooks: {
       logMethod(this: unknown, args: unknown[], method: (...a: unknown[]) => void, level: number) {
         const msg = args.find((a): a is string => typeof a === 'string');
-        if (msg?.startsWith('ALERT ')) observability().captureMessage(msg, level >= 50 ? 'error' : 'warning');
+        if (msg?.startsWith('ALERT ')) {
+          const admitted = alerts.admit(msg);
+          if (admitted) observability().captureMessage(admitted, level >= 50 ? 'error' : 'warning');
+        }
         method.apply(this, args);
       },
     },

@@ -1,6 +1,6 @@
 import { createTransport } from '@sentry/node';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cronHealth, cspReportUri, loadSentryConfig, parseDsn, scrubEvent, scrubText, scrubUrl } from './index';
+import { createAlertThrottle, cronHealth, cspReportUri, loadSentryConfig, parseDsn, scrubEvent, scrubText, scrubUrl } from './index';
 import { initNodeSentry, observability, resetNodeSentryForTests } from './node';
 
 const PHONE = '+1 (212) 555-0142';
@@ -116,5 +116,23 @@ describe('Node SDK with a mock transport (PB3.2 scrub test)', () => {
     expect(all).toContain('req-9');
     expect(all).toContain('"release":"sha1"');
     for (const pii of [EMAIL, E164, '5826']) expect(all).not.toContain(pii);
+  });
+});
+
+describe('alert throttle (load test: one Sentry event per alert kind per minute)', () => {
+  it('admits a kind once per window and reports the suppressed count afterwards', () => {
+    const t = createAlertThrottle(60_000);
+    expect(t.admit('ALERT slow-query ms=812 sql=BEGIN', 0)).toBe('ALERT slow-query ms=812 sql=BEGIN');
+    expect(t.admit('ALERT slow-query ms=905 sql=BEGIN', 1_000)).toBeNull();
+    expect(t.admit('ALERT slow-query ms=950 sql=BEGIN', 2_000)).toBeNull();
+    expect(t.admit('ALERT rate-limit fail-open', 3_000)).toBe('ALERT rate-limit fail-open');
+    expect(t.admit('ALERT slow-query ms=700 sql=BEGIN', 61_000)).toBe('ALERT slow-query ms=700 sql=BEGIN (+2 similar in the last window)');
+  });
+
+  it('keeps memory bounded', () => {
+    const t = createAlertThrottle(60_000, 3);
+    for (const k of ['a', 'b', 'c', 'd']) t.admit(`ALERT ${k}`, 0);
+    expect(t.admit('ALERT a', 1)).toBe('ALERT a'); // evicted, so admitted again
+    expect(t.admit('ALERT d', 1)).toBeNull();
   });
 });

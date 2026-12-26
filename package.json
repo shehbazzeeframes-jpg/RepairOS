@@ -25,7 +25,16 @@
     "billing:sms-credits": "pnpm --filter @repairos/api billing:sms-credits",
     "billing:sync": "pnpm --filter @repairos/api billing:sync",
     "billing:clear-fake": "pnpm --filter @repairos/api billing:clear-fake",
-    "billing:stripe-setup": "pnpm --filter @repairos/api billing:stripe-setup"
+    "billing:stripe-setup": "pnpm --filter @repairos/api billing:stripe-setup",
+    "loadtest:build": "pnpm build && loadtest/build-web.sh",
+    "loadtest:up": "docker compose --profile loadtest up -d --wait lt-postgres lt-redis lt-pgbouncer && loadtest/migrate.sh && docker compose --profile loadtest up -d lt-api1 lt-api2 lt-worker lt-web lt-lb",
+    "loadtest:migrate": "loadtest/migrate.sh",
+    "loadtest:seed": "node loadtest/seed.mjs",
+    "loadtest:run": "loadtest/run.sh",
+    "loadtest:down": "docker compose --profile loadtest --profile loadtest-run down -v --remove-orphans",
+    "ops:audit": "node scripts/ops/audit-gate.mjs",
+    "ops:licences": "node scripts/ops/licence-check.mjs",
+    "ops:crons": "node scripts/ops/vercel-crons.mjs --check"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

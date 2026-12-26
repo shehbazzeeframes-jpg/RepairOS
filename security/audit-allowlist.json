@@ -1,0 +1,23 @@
+{
+  "$comment": "Read by scripts/ops/audit-gate.mjs (story §1.6, SEC-10). Every entry: GitHub advisory id, reason, owner, added, expires (at most 30 days after added). Expired entries fail CI. Remove an entry when the fix lands.",
+  "entries": [
+    {
+      "id": "GHSA-ggr8-5vv4-36mx",
+      "package": "deepmerge-ts <8.0.0",
+      "path": "better-auth > prisma > @prisma/config > deepmerge-ts",
+      "reason": "Fix needs deepmerge-ts 8 (major) under @prisma/config, which pins ^7; forcing it can break Prisma's config loader. Used only when the Prisma CLI loads prisma.config at build/migrate time, never on request data. Revisit when Prisma ships a release on deepmerge-ts 8.",
+      "owner": "devops",
+      "added": "2026-12-26",
+      "expires": "2027-01-25"
+    },
+    {
+      "id": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod <4.6.6",
+      "path": "packages/contracts (zod 3.25.x, direct) and @vercel/queue > @vercel/oidc > @vercel/cli-config > zod",
+      "reason": "Patched only in zod 4.6.6; the whole contracts package is zod 3 and moving to zod 4 is a planned migration, not an override. Tech lead to schedule the zod 4 migration or accept the risk again before expiry.",
+      "owner": "tech-lead",
+      "added": "2026-12-26",
+      "expires": "2027-01-25"
+    }
+  ]
+}

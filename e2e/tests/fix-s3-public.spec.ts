@@ -25,7 +25,11 @@ test('H1: the server render sends the browser IP with the shared secret, never c
   // Rendered on the server (no JavaScript), from the stand-in API's answer.
   await expect(page.getByRole('heading', { level: 1, name: 'Your Apple iPhone 13 repair' })).toBeVisible();
   const [req] = await ssrRequests(token);
-  expect(req?.headers['x-repairos-client-ip']).toBe('203.0.113.7');
+  // SEC-13 (Sprint 7 security review): the left-most X-Forwarded-For entry is whatever the client typed, so the
+  // server render now takes the hop the trusted proxy appended (right-most by default, TRUST_PROXY hops on other
+  // hosts, Vercel's own header on Vercel). Here the browser forged the whole header, so the right-most entry is sent.
+  expect(req?.headers['x-repairos-client-ip']).toBe('10.0.0.1');
+  expect(req?.headers['x-repairos-client-ip']).not.toBe('203.0.113.7');
   expect(req?.headers['x-repairos-internal']).toBe(SSR_SECRET);
   await context.close();
 });

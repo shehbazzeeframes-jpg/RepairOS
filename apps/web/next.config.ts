@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
   transpilePackages: ['@repairos/contracts'],
   // Sprint 7 §6.3: the Node Sentry SDK (OpenTelemetry inside) runs unbundled on the server.
-  serverExternalPackages: ['@sentry/node', '@repairos/observability'],
+  serverExternalPackages: ['@sentry/node'],
   // Several root layouts ((main), s/[token], u/[token]): unmatched URLs use app/global-not-found.tsx.
   experimental: { globalNotFound: true },
   // Sprint 7 S8 / SEC-05: security headers on every response (the CSP itself is per request, from proxy.ts). Later

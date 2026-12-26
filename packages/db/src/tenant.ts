@@ -40,7 +40,7 @@ function setConfigSql(shopId: string, userId: string | null | undefined): Prisma
  * and its `tx()` gives atomic multi-statement transactions. Do not call `$transaction` on a client
  * extended with `forShop` directly: operations inside it are not atomic.
  */
-export function forShop(shopId: string, opts: { userId?: string | null } = {}) {
+export function forShop(shopId: string, opts: { userId?: string | null; onStandalone?: StandaloneOpListener } = {}) {
   if (!shopId) throw new Error('forShop: shopId is required');
   return Prisma.defineExtension((client) =>
     client.$extends({
@@ -51,6 +51,8 @@ export function forShop(shopId: string, opts: { userId?: string | null } = {}) {
             const scoped = scopeArgs(model, operation, args, shopId);
             // Inside tenantDb().tx for this shop: the transaction already ran set_config.
             if (tenantTxStore.getStore()?.shopId === shopId) return query(scoped);
+            // PERF-01: outside tx() this costs its own BEGIN / set_config / query / COMMIT and a pool checkout.
+            opts.onStandalone?.({ shopId, model, operation });
             const [, result] = await client.$transaction([
               client.$executeRaw(setConfigSql(shopId, opts.userId)),
               query(scoped),
@@ -63,8 +65,16 @@ export function forShop(shopId: string, opts: { userId?: string | null } = {}) {
   );
 }
 
-function extendedClient(base: PrismaClient, ctx: TenantContext) {
-  return base.$extends(forShop(ctx.shopId, { userId: ctx.userId }));
+/** A scoped operation that ran outside `tenantDb().tx()` (in its own batch transaction). */
+export interface StandaloneOp {
+  shopId: string;
+  model: string;
+  operation: string;
+}
+export type StandaloneOpListener = (op: StandaloneOp) => void;
+
+function extendedClient(base: PrismaClient, ctx: TenantContext, onStandalone?: StandaloneOpListener) {
+  return base.$extends(forShop(ctx.shopId, { userId: ctx.userId, onStandalone }));
 }
 type ExtendedClient = ReturnType<typeof extendedClient>;
 type TxFn = Parameters<ExtendedClient['$transaction']>[0];
@@ -106,6 +116,12 @@ export interface TenantDbOptions {
    * `TxRetryError`: at most `maxRetries` (default 2) more attempts, with jitter. `false` turns it off.
    */
   retry?: TxRetryOptions | false;
+  /**
+   * PERF-01: called for every `db.client` operation that runs outside `tx()`, i.e. in its own batch transaction
+   * (BEGIN / set_config / query / COMMIT and a pool checkout of its own). The API counts them so tests can require
+   * zero on the hot paths.
+   */
+  onStandalone?: StandaloneOpListener;
 }
 
 /**
@@ -132,7 +148,7 @@ export async function afterCommit(fn: () => unknown): Promise<void> {
  */
 export function tenantDb(base: PrismaClient, ctx: TenantContext, opts: TenantDbOptions = {}) {
   if (!ctx.shopId) throw new Error('tenantDb: shopId is required');
-  const raw = extendedClient(base, ctx);
+  const raw = extendedClient(base, ctx, opts.onStandalone);
 
   const client = new Proxy(raw, {
     get(target, prop) {

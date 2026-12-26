@@ -108,16 +108,20 @@ const isoOrNull = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 // ---------- Users ----------
 
-/** userId → UserRef (name + whether still an ACTIVE member of this shop). Unknown ids → "Former member". */
+/**
+ * userId → UserRef (name + whether still an ACTIVE member of this shop). Unknown ids → "Former member".
+ * PERF-01: one statement (the Prisma `include` of the user was a second one). The memberships are limited to the
+ * transaction's shop explicitly: under RLS `memberships_self_read` would also show the viewer's rows in other shops.
+ */
 export async function userRefs(tx: ScopedTx, ids: Iterable<string | null | undefined>): Promise<Map<string, UserRef>> {
   const unique = [...new Set([...ids].filter((x): x is string => !!x))];
   const out = new Map<string, UserRef>();
   if (unique.length === 0) return out;
-  const members = await tx.membership.findMany({
-    where: { userId: { in: unique } },
-    select: { userId: true, status: true, user: { select: { name: true } } },
-  });
-  for (const m of members) out.set(m.userId, { userId: m.userId, name: m.user.name, active: m.status === 'ACTIVE' });
+  const members = await tx.$queryRaw<{ userId: string; status: string; name: string }[]>`
+    SELECT m."userId", m."status"::text AS "status", u."name"
+      FROM "memberships" m JOIN "users" u ON u."id" = m."userId"
+     WHERE m."shopId" = app_current_shop_id() AND m."userId" = ANY(${unique}::text[])`;
+  for (const m of members) out.set(m.userId, { userId: m.userId, name: m.name, active: m.status === 'ACTIVE' });
   for (const id of unique) if (!out.has(id)) out.set(id, { userId: id, name: 'Former member', active: false });
   return out;
 }
@@ -350,37 +354,33 @@ export const REOPEN_WINDOW_MS = REOPEN_WINDOW_DAYS * 86_400_000;
 export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now = new Date(), viewer?: LineViewer): Promise<TicketDetail> {
   const t = await tx.ticket.findFirst({ where: { id } });
   if (!t) throw notFound();
-  const [statuses, customer, phones, deviceRow, issues, checklist, accessories, warrantyOf, warrantyTickets, previousTicketCount] =
-    await Promise.all([
-      statusMap(tx),
-      tx.customer.findFirst({ where: { id: t.customerId } }),
-      tx.customerPhone.findMany({ where: { customerId: t.customerId }, orderBy: PHONE_ORDER }),
-      tx.device.findFirst({ where: { id: t.deviceId }, select: DEVICE_SELECT }),
-      tx.ticketIssue.findMany({ where: { ticketId: id }, orderBy: [{ position: 'asc' }, { id: 'asc' }] }),
-      tx.ticketChecklistItem.findMany({ where: { ticketId: id } }),
-      tx.ticketAccessory.findMany({ where: { ticketId: id }, orderBy: { createdAt: 'asc' } }),
-      t.warrantyOfTicketId ? tx.ticket.findFirst({ where: { id: t.warrantyOfTicketId }, select: { id: true, number: true, closedAt: true, statusId: true } }) : null,
-      tx.ticket.findMany({ where: { warrantyOfTicketId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, number: true } }),
-      tx.ticket.count({ where: { deviceId: t.deviceId, id: { not: id }, createdAt: { lt: t.createdAt } } }),
-    ]);
-  if (!customer || !deviceRow) throw notFound();
-  // Sprint 3 A: quote panel, photo count, signatures card.
-  const [items, photoCount, signatureRows] = await Promise.all([
+  // PERF-01: every read below depends only on the ticket row, so they are issued together (the transaction's
+  // connection runs them back to back) and the small per-ticket lists come from one statement (`detailExtras`).
+  const [statuses, customer, phones, deviceRow, extras, warrantyOf, items, signatureRows, users, payment, warranty] = await Promise.all([
+    statusMap(tx),
+    tx.customer.findFirst({ where: { id: t.customerId } }),
+    tx.customerPhone.findMany({ where: { customerId: t.customerId }, orderBy: PHONE_ORDER }),
+    tx.device.findFirst({ where: { id: t.deviceId }, select: DEVICE_SELECT }),
+    detailExtras(tx, t),
+    t.warrantyOfTicketId ? tx.ticket.findFirst({ where: { id: t.warrantyOfTicketId }, select: { id: true, number: true, closedAt: true, statusId: true } }) : null,
+    // Sprint 3 A: quote panel, signatures card.
     ticketItems(tx, id),
-    tx.attachment.count({ where: { ticketId: id, kind: 'PHOTO', deletedAt: null } }),
     tx.attachment.findMany({ where: { ticketId: id, kind: 'SIGNATURE', deletedAt: null }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+    userRefs(tx, [t.assigneeUserId, t.createdByUserId]),
+    // Sprint 5: the Payment card (tender details need pos.sell) and the Warranty card.
+    ticketPaymentSummary(tx, t, viewer?.canSell ?? false),
+    ticketWarrantyLines(tx, t, shop, now),
   ]);
-  const quote = await quoteSummary(tx, t, items, now, viewer);
-  const sigTerms = new Map(
-    (
-      await tx.termsVersion.findMany({
-        where: { id: { in: signatureRows.map((s) => s.termsVersionId).filter((x): x is string => !!x) } },
-        select: { id: true, number: true },
-      })
-    ).map((v) => [v.id, v.number]),
-  );
-  const [device] = await deviceDtos(tx, [deviceRow], shop.prefix);
-  const users = await userRefs(tx, [t.assigneeUserId, t.createdByUserId]);
+  if (!customer || !deviceRow) throw notFound();
+  const { issues, checklist, accessories, warrantyTickets, previousTicketCount, photoCount, messaging } = extras;
+  const termsIds = signatureRows.map((s) => s.termsVersionId).filter((x): x is string => !!x);
+  const [quote, terms, [device], coveredLines] = await Promise.all([
+    quoteSummary(tx, t, items, now, viewer),
+    termsIds.length ? tx.termsVersion.findMany({ where: { id: { in: termsIds } }, select: { id: true, number: true } }) : [],
+    deviceDtos(tx, [deviceRow], shop.prefix),
+    warrantyOf ? ticketWarrantyLines(tx, warrantyOf, shop, now) : null,
+  ]);
+  const sigTerms = new Map(terms.map((v) => [v.id, v.number]));
   const erased = customer.erasedAt !== null;
   const results = Object.fromEntries(checklist.map((c) => [c.itemKey, c.result])) as Partial<Record<ChecklistItemKey, ChecklistResult>>;
   const accessoryOrder = (code: string) => ['SIM_CARD', 'SIM_TRAY', 'MEMORY_CARD', 'CASE', 'CHARGER', 'CABLE', 'STYLUS', 'BOX', 'OTHER'].indexOf(code);
@@ -411,16 +411,14 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
     description: t.description,
     checklist: completeChecklist(deviceRow.type as DeviceType, results) as Record<ChecklistItemKey, ChecklistResult>,
     conditionNotes: t.conditionNotes,
-    accessories: accessories.map((a) => a.code as AccessoryCode).sort((a, b) => accessoryOrder(a) - accessoryOrder(b)),
+    accessories: accessories.map((a) => a as AccessoryCode).sort((a, b) => accessoryOrder(a) - accessoryOrder(b)),
     accessoriesOther: t.accessoriesOther,
     estimate: t.estimateMinor === null ? null : { amountMinor: t.estimateMinor, currency: t.currency },
     estimateIncludesTax: shop.pricesIncludeTax,
     dueAt: iso(t.dueAt),
     dueHasTime: t.dueHasTime,
     isOverdue: isOverdue({ statusCategory: t.statusCategory as StatusCategory, dueAt: t.dueAt }, now),
-    warrantyOf: warrantyOf
-      ? { ...ticketLink(shop.prefix, warrantyOf), coveredLines: await ticketWarrantyLines(tx, warrantyOf, shop, now) }
-      : null,
+    warrantyOf: warrantyOf ? { ...ticketLink(shop.prefix, warrantyOf), coveredLines: coveredLines ?? [] } : null,
     warrantyTickets: warrantyTickets.map((w) => ticketLink(shop.prefix, w)),
     closedAt: isoOrNull(t.closedAt),
     cancelReason: closed ? ((t.cancelReason as CancelReason | null) ?? null) : null,
@@ -443,10 +441,10 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
     })),
     signatureModes: shop.signatureModes,
     // Sprint 3 B: messaging flags and the public link
-    ...(await ticketMessagingFlags(tx, id)),
+    ...messaging,
     // Sprint 5: the Payment card (tender details need pos.sell) and the Warranty card.
-    payment: await ticketPaymentSummary(tx, t, viewer?.canSell ?? false),
-    warranty: await ticketWarrantyLines(tx, t, shop, now),
+    payment,
+    warranty,
     // Sprint 7 (contract ask 14): imported open repairs.
     externalRef: t.externalRef,
     importBatchId: t.importBatchId,
@@ -456,58 +454,151 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
   };
 }
 
-/** Sprint 3 B: "Customer updates" switch, "New reply" / "Message failed" badges, Copy/Reset status link. */
-export async function ticketMessagingFlags(tx: ScopedTx, ticketId: string) {
-  const [state, link] = await Promise.all([
-    tx.ticketNotificationState.findFirst({ where: { ticketId } }),
-    tx.publicTicketLink.findFirst({ where: { ticketId, purpose: 'STATUS', revokedAt: null }, select: { id: true } }),
-  ]);
+interface DetailExtrasRow {
+  issues: { code: string | null; label: string }[];
+  checklist: { itemKey: string; result: string }[];
+  accessories: string[];
+  warrantyTickets: { id: string; number: number }[];
+  previousTicketCount: number;
+  photoCount: number;
+  muted: boolean | null;
+  hasUnreadReply: boolean | null;
+  lastMessageFailed: boolean | null;
+  hasPublicLink: boolean;
+}
+
+/**
+ * PERF-01: the ticket's issues, checklist, accessories, warranty tickets, earlier tickets of the device, photo count and
+ * messaging flags ("Customer updates" switch, "New reply" / "Message failed" badges, Copy/Reset status link) in one statement (was eight). Same filters and orders as the Prisma reads.
+ */
+async function detailExtras(tx: ScopedTx, t: { id: string; deviceId: string; createdAt: Date }) {
+  const [r] = await tx.$queryRaw<DetailExtrasRow[]>`
+    SELECT
+      (SELECT coalesce(json_agg(json_build_object('code', i."code", 'label', i."label") ORDER BY i."position", i."id"), '[]'::json)
+         FROM "ticket_issues" i WHERE i."shopId" = t."shopId" AND i."ticketId" = t."id") AS "issues",
+      (SELECT coalesce(json_agg(json_build_object('itemKey', c."itemKey", 'result', c."result")), '[]'::json)
+         FROM "ticket_checklist_items" c WHERE c."shopId" = t."shopId" AND c."ticketId" = t."id") AS "checklist",
+      ARRAY(SELECT a."code" FROM "ticket_accessories" a
+             WHERE a."shopId" = t."shopId" AND a."ticketId" = t."id" ORDER BY a."createdAt") AS "accessories",
+      (SELECT coalesce(json_agg(json_build_object('id', w."id", 'number', w."number") ORDER BY w."createdAt" DESC, w."id" DESC), '[]'::json)
+         FROM "tickets" w WHERE w."shopId" = t."shopId" AND w."warrantyOfTicketId" = t."id") AS "warrantyTickets",
+      (SELECT count(*)::int FROM "tickets" p
+        WHERE p."shopId" = t."shopId" AND p."deviceId" = t."deviceId" AND p."id" <> t."id" AND p."createdAt" < t."createdAt") AS "previousTicketCount",
+      (SELECT count(*)::int FROM "attachments" ph
+        WHERE ph."shopId" = t."shopId" AND ph."ticketId" = t."id" AND ph."kind" = 'PHOTO' AND ph."deletedAt" IS NULL) AS "photoCount",
+      ns."muted", ns."hasUnreadReply", ns."lastMessageFailed",
+      EXISTS (SELECT 1 FROM "public_ticket_links" l
+               WHERE l."shopId" = t."shopId" AND l."ticketId" = t."id" AND l."purpose" = 'STATUS' AND l."revokedAt" IS NULL) AS "hasPublicLink"
+      FROM "tickets" t
+      LEFT JOIN "ticket_notification_states" ns ON ns."shopId" = t."shopId" AND ns."ticketId" = t."id"
+     WHERE t."shopId" = app_current_shop_id() AND t."id" = ${t.id}`;
+  if (!r) throw notFound();
   return {
-    notificationsMuted: state?.muted ?? false,
-    hasUnreadReply: state?.hasUnreadReply ?? false,
-    lastMessageFailed: state?.lastMessageFailed ?? false,
-    hasPublicLink: link !== null,
+    issues: r.issues,
+    checklist: r.checklist,
+    accessories: r.accessories,
+    warrantyTickets: r.warrantyTickets,
+    previousTicketCount: r.previousTicketCount,
+    photoCount: r.photoCount,
+    messaging: {
+      notificationsMuted: r.muted ?? false,
+      hasUnreadReply: r.hasUnreadReply ?? false,
+      lastMessageFailed: r.lastMessageFailed ?? false,
+      hasPublicLink: r.hasPublicLink,
+    },
   };
 }
 
 /** Ticket ids → list items, in the given order. */
+interface TicketListRow {
+  id: string;
+  number: number;
+  warrantyOfTicketId: string | null;
+  description: string | null;
+  priority: TicketListItem['priority'];
+  dueAt: Date;
+  dueHasTime: boolean;
+  statusCategory: string;
+  createdAt: Date;
+  updatedAt: Date;
+  closedAt: Date | null;
+  quoteTotalMinor: number | null;
+  currency: CurrencyCode;
+  quoteDeclinedAt: Date | null;
+  paymentState: string;
+  depositMinor: number;
+  balanceDueMinor: number | null;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  assigneeStatus: string | null;
+  customerId: string;
+  customerName: string;
+  customerErased: boolean;
+  primaryPhone: string | null;
+  deviceId: string;
+  deviceType: DeviceType;
+  brand: string;
+  model: string;
+  issues: string[];
+  statusId: string;
+  statusName: string;
+  statusColour: string;
+  statusSystemRole: StatusRef['systemRole'];
+  hasUnreadReply: boolean | null;
+  lastMessageFailed: boolean | null;
+}
+
+/**
+ * List rows (ticket list, dashboard queues) in the order of `ids`. PERF-01 / BF3: one statement (was 8: the tickets,
+ * statuses, customers, primary phones, devices, issues, assignees and notification states one query each). Same rules
+ * as before: the primary phone is hidden for an erased customer, an assignee without a membership row is "Former
+ * member", issues are ordered by position.
+ */
 export async function ticketListItems(tx: ScopedTx, ids: string[], shop: ShopInfo, now = new Date()): Promise<TicketListItem[]> {
   if (ids.length === 0) return [];
-  const tickets = await tx.ticket.findMany({ where: { id: { in: ids } } });
-  const customerIds = [...new Set(tickets.map((t) => t.customerId))];
-  const [statuses, customers, phones, devices, issues, users, states] = await Promise.all([
-    statusMap(tx),
-    tx.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, displayName: true, erasedAt: true } }),
-    primaryPhones(tx, customerIds),
-    tx.device.findMany({ where: { id: { in: [...new Set(tickets.map((t) => t.deviceId))] } }, select: { id: true, type: true, brand: true, model: true } }),
-    tx.ticketIssue.findMany({ where: { ticketId: { in: ids } }, orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { ticketId: true, label: true } }),
-    userRefs(tx, tickets.map((t) => t.assigneeUserId)),
-    tx.ticketNotificationState.findMany({ where: { ticketId: { in: ids } }, select: { ticketId: true, hasUnreadReply: true, lastMessageFailed: true } }),
-  ]);
-  const stateBy = new Map(states.map((s) => [s.ticketId, s]));
-  const byId = new Map(tickets.map((t) => [t.id, t]));
-  const customerBy = new Map(customers.map((c) => [c.id, c]));
-  const deviceBy = new Map(devices.map((d) => [d.id, d]));
-  const issuesBy = new Map<string, string[]>();
-  for (const i of issues) issuesBy.set(i.ticketId, [...(issuesBy.get(i.ticketId) ?? []), i.label]);
+  const rows = await tx.$queryRaw<TicketListRow[]>`
+    SELECT t."id", t."number", t."warrantyOfTicketId", t."description", t."priority"::text AS "priority", t."dueAt",
+           t."dueHasTime", t."statusCategory", t."createdAt", t."updatedAt", t."closedAt", t."quoteTotalMinor",
+           t."currency"::text AS "currency", t."quoteDeclinedAt", t."paymentState", t."depositMinor", t."balanceDueMinor",
+           t."assigneeUserId", u."name" AS "assigneeName", m."status"::text AS "assigneeStatus",
+           c."id" AS "customerId", c."displayName" AS "customerName", (c."erasedAt" IS NOT NULL) AS "customerErased",
+           (SELECT p."e164" FROM "customer_phones" p
+             WHERE p."shopId" = t."shopId" AND p."customerId" = c."id" AND p."isPrimary" LIMIT 1) AS "primaryPhone",
+           d."id" AS "deviceId", d."type"::text AS "deviceType", d."brand", d."model",
+           ARRAY(SELECT i."label" FROM "ticket_issues" i
+                  WHERE i."shopId" = t."shopId" AND i."ticketId" = t."id" ORDER BY i."position", i."id") AS "issues",
+           s."id" AS "statusId", s."name" AS "statusName", s."colour" AS "statusColour",
+           s."systemRole"::text AS "statusSystemRole",
+           ns."hasUnreadReply", ns."lastMessageFailed"
+      FROM "tickets" t
+      JOIN "customers" c ON c."shopId" = t."shopId" AND c."id" = t."customerId"
+      JOIN "devices" d ON d."shopId" = t."shopId" AND d."id" = t."deviceId"
+      JOIN "ticket_statuses" s ON s."shopId" = t."shopId" AND s."id" = t."statusId"
+      LEFT JOIN "memberships" m ON m."shopId" = t."shopId" AND m."userId" = t."assigneeUserId"
+      LEFT JOIN "users" u ON u."id" = m."userId"
+      LEFT JOIN "ticket_notification_states" ns ON ns."shopId" = t."shopId" AND ns."ticketId" = t."id"
+     WHERE t."shopId" = app_current_shop_id() AND t."id" = ANY(${ids}::text[])`;
+  const byId = new Map(rows.map((r) => [r.id, r]));
   return ids
     .map((id) => byId.get(id))
-    .filter((t): t is NonNullable<typeof t> => !!t)
+    .filter((t): t is TicketListRow => !!t)
     .map((t) => {
-      const c = customerBy.get(t.customerId)!;
-      const d = deviceBy.get(t.deviceId)!;
-      const erased = c.erasedAt !== null;
+      const erased = t.customerErased;
       return {
         id: t.id,
         number: t.number,
         numberLabel: formatTicketNumber(shop.prefix, t.number),
         isWarranty: t.warrantyOfTicketId !== null,
-        customer: { id: c.id, displayName: c.displayName, primaryPhone: erased ? null : (phones.get(c.id) ?? null), erased },
-        device: { id: d.id, type: d.type, brand: d.brand, model: d.model },
-        issues: issuesBy.get(t.id) ?? [],
+        customer: { id: t.customerId, displayName: t.customerName, primaryPhone: erased ? null : t.primaryPhone, erased },
+        device: { id: t.deviceId, type: t.deviceType, brand: t.brand, model: t.model },
+        issues: t.issues,
         description: t.description,
-        status: statusRefOf(statuses, t.statusId),
-        assignee: t.assigneeUserId ? (users.get(t.assigneeUserId) ?? null) : null,
+        status: { id: t.statusId, name: t.statusName, category: t.statusCategory as StatusCategory, colour: t.statusColour as StatusColour, systemRole: t.statusSystemRole },
+        assignee: t.assigneeUserId
+          ? t.assigneeStatus !== null
+            ? { userId: t.assigneeUserId, name: t.assigneeName ?? '', active: t.assigneeStatus === 'ACTIVE' }
+            : { userId: t.assigneeUserId, name: 'Former member', active: false }
+          : null,
         priority: t.priority,
         dueAt: iso(t.dueAt),
         dueHasTime: t.dueHasTime,
@@ -518,8 +609,8 @@ export async function ticketListItems(tx: ScopedTx, ids: string[], shop: ShopInf
         quoteTotal: t.quoteTotalMinor === null ? null : { amountMinor: t.quoteTotalMinor, currency: t.currency },
         quoteDeclined: t.quoteDeclinedAt !== null,
         // Sprint 3 B badges
-        hasUnreadReply: stateBy.get(t.id)?.hasUnreadReply ?? false,
-        lastMessageFailed: stateBy.get(t.id)?.lastMessageFailed ?? false,
+        hasUnreadReply: t.hasUnreadReply ?? false,
+        lastMessageFailed: t.lastMessageFailed ?? false,
         // Sprint 5 (§8.7): the list's payment chip.
         payment: { state: t.paymentState as TicketPaymentState, depositMinor: t.depositMinor, balanceDueMinor: t.balanceDueMinor },
       };

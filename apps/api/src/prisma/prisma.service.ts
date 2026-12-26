@@ -22,6 +22,9 @@ export interface MembershipRef {
   deactivatedAt: Date | null;
 }
 
+/** A transaction start as Prisma logs it (interactive and batch transactions). */
+const IS_BEGIN = /^\s*BEGIN\b/i;
+
 /** BEGIN / COMMIT / ROLLBACK / SAVEPOINT and the per-transaction RLS context (`set_config`) are not "work" statements. */
 const NOT_COUNTED = /^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|DEALLOCATE|SET\s|SELECT\s+set_config\()/i;
 
@@ -48,11 +51,27 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   statementCount = 0;
   /** Tests: when set, the normalised text of every counted statement is appended (to see what a budget is made of). */
   statementLog: string[] | null = null;
+  /**
+   * PERF-01: every statement sent to Postgres, transaction control and `set_config` included (each is one network round
+   * trip), and the transactions started (`BEGIN`: each holds one pool connection, through PgBouncer one server
+   * connection). Tests use them for per-route budgets, like `statementCount`.
+   */
+  roundTrips = 0;
+  transactions = 0;
+  /**
+   * PERF-01: scoped `db.client` operations that ran outside `tx()` (each one is its own BEGIN / set_config / query /
+   * COMMIT with its own pool checkout). The hot paths must have none (`apps/api/test/perf-round-trips.test.ts`).
+   */
+  standaloneOps = 0;
+  /** Tests: when set, `model.operation` of every standalone scoped operation is appended. */
+  standaloneLog: string[] | null = null;
 
   constructor(@Inject(CONFIG) config: AppConfig) {
     const slowMs = config.slowQueryMs;
     this.base = createPrismaClient(config.databaseUrl, {
       onQuery: (e) => {
+        this.roundTrips += 1;
+        if (IS_BEGIN.test(e.query)) this.transactions += 1;
         if (!NOT_COUNTED.test(e.query)) {
           this.statementCount += 1;
           this.statementLog?.push(normaliseSql(e.query).slice(0, 160));
@@ -76,7 +95,13 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    */
   /** `maxRetries`: fewer reruns for long transactions (the product CSV import: one retry, review S4-3). */
   forShop(ctx: TenantContext, opts: { maxRetries?: number } = {}): TenantDb {
-    return tenantDb(this.base, ctx, { retry: { maxRetries: opts.maxRetries, onRetry: (info) => this.logTxRetry(ctx, info) } });
+    return tenantDb(this.base, ctx, {
+      retry: { maxRetries: opts.maxRetries, onRetry: (info) => this.logTxRetry(ctx, info) },
+      onStandalone: (op) => {
+        this.standaloneOps += 1;
+        this.standaloneLog?.push(`${op.model}.${op.operation}`);
+      },
+    });
   }
 
   private logTxRetry(ctx: TenantContext, info: TxRetryInfo): void {

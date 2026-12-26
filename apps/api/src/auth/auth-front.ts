@@ -380,6 +380,11 @@ export function authHandler(deps: AuthFrontDeps) {
  */
 export async function backupCodesLeft(prisma: PrismaService, secret: string, userId: string): Promise<number> {
   const row = await prisma.base.twoFactor.findFirst({ where: { userId }, select: { backupCodes: true, verified: true } });
+  return backupCodesLeftOf(row, secret);
+}
+
+/** `backupCodesLeft` for a `two_factors` row the caller already read (GET /api/me reads it in its transaction). */
+export async function backupCodesLeftOf(row: { backupCodes: string; verified: boolean } | null | undefined, secret: string): Promise<number> {
   if (!row || row.verified === false) return 0;
   try {
     const list = JSON.parse(await symmetricDecrypt({ key: secret, data: row.backupCodes })) as unknown;

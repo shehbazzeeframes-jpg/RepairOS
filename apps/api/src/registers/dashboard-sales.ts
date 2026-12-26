@@ -3,7 +3,7 @@
  * Called by `TicketQueryService.dashboard` inside its transaction.
  */
 import { type DashboardSales, hasPermission } from '@repairos/contracts';
-import type { ScopedTx } from '@repairos/db';
+import { Prisma, type ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
 import { localDateOf } from '../common/time';
 import { FORMER_MEMBER, firstName, isStaleSession } from './session-read';
@@ -15,7 +15,20 @@ export async function dashboardSales(
   now = new Date(),
 ): Promise<DashboardSales | undefined> {
   if (!hasPermission(actor.role, 'pos.sell')) return undefined;
-  // BF3: registers, their open session and opener, the balance-due and ready-for-pickup counts in one statement.
+  const withSalesToday = hasPermission(actor.role, 'reports.view');
+  // G14: invoices issued today (non-void) − invoice refunds issued today, by the shop-local business date (E33).
+  const today = localDateOf(now, timezone);
+  const salesToday = withSalesToday
+    ? Prisma.sql`,
+           (SELECT count(*)::int FROM "invoices"
+             WHERE "shopId" = app_current_shop_id() AND "businessDate" = ${today}::date AND "voidedAt" IS NULL) AS "todayCount",
+           (SELECT coalesce(sum("totalMinor"), 0)::bigint FROM "invoices"
+             WHERE "shopId" = app_current_shop_id() AND "businessDate" = ${today}::date AND "voidedAt" IS NULL) AS "todayTotal",
+           (SELECT coalesce(sum("totalMinor"), 0)::bigint FROM "refunds"
+             WHERE "shopId" = app_current_shop_id() AND "businessDate" = ${today}::date AND "kind" = 'INVOICE') AS "todayRefunds"`
+    : Prisma.empty;
+  // BF3: registers, their open session and opener, the balance-due and ready-for-pickup counts and (PERF-01) today's
+  // sales and refunds in one statement.
   const [row] = await tx.$queryRaw<
     {
       registers: { id: string; name: string; openedAt: string | null; openerName: string | null; hasOpener: boolean }[];
@@ -23,6 +36,9 @@ export async function dashboardSales(
       owedTotal: bigint | number;
       paid: number;
       toPay: number;
+      todayCount?: number;
+      todayTotal?: bigint | number;
+      todayRefunds?: bigint | number;
     }[]
   >`
     WITH regs AS (
@@ -34,7 +50,7 @@ export async function dashboardSales(
        WHERE r."shopId" = app_current_shop_id() AND r."archivedAt" IS NULL
     )
     SELECT (SELECT coalesce(json_agg(regs), '[]'::json) FROM regs) AS "registers",
-           i."count" AS "owedCount", i."total" AS "owedTotal", t."paid", t."toPay"
+           i."count" AS "owedCount", i."total" AS "owedTotal", t."paid", t."toPay"${salesToday}
       FROM (SELECT count(*)::int AS "count", coalesce(sum("balanceDueMinor"), 0)::bigint AS "total" FROM "invoices"
              WHERE "shopId" = app_current_shop_id() AND "voidedAt" IS NULL AND "balanceDueMinor" > 0) i,
            -- "4 paid · 2 to pay": ready tickets by payment state (REFUNDED counts as neither).
@@ -62,19 +78,11 @@ export async function dashboardSales(
     balanceDue: { count: Number(owed?.count ?? 0), totalMinor: Number(owed?.total ?? 0) },
     ready: { paid: Number(ready?.paid ?? 0), toPay: Number(ready?.toPay ?? 0) },
   };
-  if (hasPermission(actor.role, 'reports.view')) {
-    // G14: invoices issued today (non-void) − invoice refunds issued today, by the shop-local business date (E33).
-    const today = localDateOf(now, timezone);
-    const [inv] = await tx.$queryRaw<{ count: number; total: bigint | number }[]>`
-      SELECT count(*)::int AS "count", coalesce(sum("totalMinor"), 0)::bigint AS "total" FROM "invoices"
-       WHERE "shopId" = app_current_shop_id() AND "businessDate" = ${today}::date AND "voidedAt" IS NULL`;
-    const [ref] = await tx.$queryRaw<{ total: bigint | number }[]>`
-      SELECT coalesce(sum("totalMinor"), 0)::bigint AS "total" FROM "refunds"
-       WHERE "shopId" = app_current_shop_id() AND "businessDate" = ${today}::date AND "kind" = 'INVOICE'`;
-    const refunds = Number(ref?.total ?? 0);
+  if (withSalesToday) {
+    const refunds = Number(row?.todayRefunds ?? 0);
     out.salesToday = {
-      netMinor: Number(inv?.total ?? 0) - refunds,
-      count: Number(inv?.count ?? 0),
+      netMinor: Number(row?.todayTotal ?? 0) - refunds,
+      count: Number(row?.todayCount ?? 0),
       refundsMinor: refunds,
     };
   }

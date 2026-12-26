@@ -591,13 +591,17 @@ describe('seat limit in the trial and the extra-shop rule (F28)', () => {
       blockingShop: { id: second.id },
     });
     // Review fix 11: /api/me reads the owned shops' billing in one query, not a transaction per owned shop.
+    // PERF-01: that one read is in /api/me's own transaction (`inTx`), not a transaction of its own (`forShop`).
     const access = app.get(BillingAccessService);
-    const spy = vi.spyOn(access, 'forShop');
+    const spy = vi.spyOn(access, 'inTx');
+    const own = vi.spyOn(access, 'forShop');
     try {
       await o.agent.get('/api/me').expect(200);
       expect(spy).toHaveBeenCalledTimes(1); // the active shop's banner only
+      expect(own).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
+      own.mockRestore();
     }
   });
 });

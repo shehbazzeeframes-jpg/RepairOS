@@ -127,6 +127,7 @@ Prisma cannot express these, so they live only in the migrations. Keep them if a
 | `customer_phones_one_primary_key` / `customer_phones_one_whatsapp_key` | one primary and at most one WhatsApp phone per customer |
 | `ticket_statuses_name_key` | status names unique per shop, case-insensitively |
 | `tickets_ready_first_ready_idx`, `products_active_name_idx` | Sprint 6 polish: Ready tickets oldest first, product list by name (see `PERF-S6.md`) |
+| `ticket_events_printed_idx` | PERF-01: "has this shop ever printed?" (dashboard Getting started) without scanning the shop's timeline (enum `=` cannot be an index condition under RLS) |
 | `customers_active_name_idx`, `customers_active_last_visit_idx`, `devices_imei_idx`, `devices_serial_idx`, `devices_*_trgm_idx`, `tickets_warranty_idx` | partial query indexes (see `PERF.md`) |
 
 `customers."searchText"` is a `GENERATED ALWAYS` column (Prisma: `@ignore`). `prisma migrate diff` reports it as
@@ -172,9 +173,33 @@ wrapped in its own batch transaction on its own connection). Use `db.tx` for tra
 - Nested writes (`shop.create({ data: { locations: { create: [...] } } })`) and `include`d relations are
   not rewritten by the extension; RLS still enforces them. Prefer flat, explicit writes.
 - `$queryRaw` / `$executeRaw` bypass the extension; inside `db.tx` RLS still applies.
-- A batch-wrapped single operation costs one extra round trip (`set_config`). Use `db.tx` for hot paths
-  with several queries.
+- A batch-wrapped single operation (a `db.client` call outside `db.tx`) is `BEGIN` / `set_config` / query / `COMMIT`:
+  four round trips and a pool checkout of its own (PERF-01 below). Request paths use `db.tx`.
 - Referential-integrity checks bypass RLS by design in Postgres (FKs to `shops` always validate).
+
+## PERF-01: one transaction per request (Sprint 7 load test)
+
+Under load (50 req/s, a small pool behind PgBouncer in transaction mode) every `db.client` call outside `db.tx` queued
+for a connection of its own, which gave P2024/P2028 "Unable to start a transaction in the given time" errors and
+sessions left idle in transaction. The fix keeps the tenant mechanism exactly as it is and changes how often it is
+paid for:
+
+- **`$allOperations` outside `tx()` stays a batch transaction** `[set_config, query]`. It is the only safe form: the
+  settings must be `SET LOCAL` (a session-level `SET` would stay on a pooled connection, and PgBouncer in transaction
+  mode hands the server connection to another client after each transaction), and `set_config(..., true)` only lasts
+  until the end of the transaction, so it cannot be sent in autocommit before the query. Prisma has no way to put the
+  two in one statement. So the out-of-`tx` path cannot get cheaper, and the hot paths simply do not use it.
+- **Hot paths run in one scoped `tx()`** (reads included); the queries inside are issued together (`Promise.all`) so
+  the connection is not left waiting on the event loop between them. Do not run two transactions of one request in
+  parallel (that doubles the connections a request holds) and never open a second transaction while one is open.
+- `tenantDb(..., { onStandalone })` reports every scoped call that ran outside `tx()`; the API counts them
+  (`PrismaService.standaloneOps`) and `apps/api/test/perf-round-trips.test.ts` requires zero on the hot paths, with
+  budgets for statements, round trips and transactions per route.
+- **`sessionWithMemberships(base, token)`** (`src/session-auth.ts`): the auth guard's session, user and memberships in
+  one batch transaction. The first statement reads the session and user and sets `app.user_id` to the session's own
+  user (`SET LOCAL`); the second reads `memberships` under RLS with that user (as `userTx`). No session row → no
+  `set_config` → the second statement sees nothing.
+- Index `ticket_events_printed_idx` (partial, `type = 'printed'`): the dashboard checklist's "ever printed?" check.
 
 ## Sprint 3 B: messaging/public
 

@@ -14,6 +14,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { AuthLayout } from '@/components/AuthLayout';
+import { AuthHelpLinks } from '@/components/site/AuthHelpLinks';
 import { FormTextInput } from '@/components/form';
 import { FullPageLoader } from '@/components/FullPageLoader';
 import { OneTimeCodeField } from '@/components/security/SecurityParts';
@@ -202,10 +203,11 @@ function SignIn() {
         invite.shopName ? `Sign in to join ${invite.shopName}.` : 'Welcome back to your shop.'
       }
       footer={
-        <VStack gap={2} hAlign="center">
+        <VStack gap={3} hAlign="center">
           <Text color="secondary">
             New to RepairOS? <Link href={signUpHref}>Create an account</Link>
           </Text>
+          <AuthHelpLinks />
         </VStack>
       }
     >

@@ -315,6 +315,8 @@ export async function customerDetail(tx: ScopedTx, id: string): Promise<Customer
     version: c.version,
     createdBy: nameRef(users.get(c.createdByUserId ?? '')),
     updatedAt: iso(c.updatedAt),
+    externalId: c.externalId,
+    importBatchId: c.importBatchId,
   };
 }
 
@@ -445,6 +447,12 @@ export async function ticketDetail(tx: ScopedTx, id: string, shop: ShopInfo, now
     // Sprint 5: the Payment card (tender details need pos.sell) and the Warranty card.
     payment: await ticketPaymentSummary(tx, t, viewer?.canSell ?? false),
     warranty: await ticketWarrantyLines(tx, t, shop, now),
+    // Sprint 7 (contract ask 14): imported open repairs.
+    externalRef: t.externalRef,
+    importBatchId: t.importBatchId,
+    originalCheckedInAt: isoOrNull(t.originalCheckedInAt),
+    importedDeposit: t.importedDepositMinor !== null ? { amountMinor: t.importedDepositMinor, currency: t.currency } : null,
+    intakeRecorded: t.importBatchId === null,
   };
 }
 

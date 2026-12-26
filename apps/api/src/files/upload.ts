@@ -30,9 +30,11 @@ const SHARP_TIMEOUT_SECONDS = Math.ceil(IMAGE_DECODE_TIMEOUT_MS / 1000);
 export interface UploadedFileBuffer {
   buffer: Buffer;
   size: number;
+  /** Sprint 7: the client's file name (imports keep it as `fileName`; never used as a path). */
+  originalName?: string;
 }
 
-export type UploadRequest = Request & { file?: { buffer: Buffer; size: number }; body: Record<string, unknown> };
+export type UploadRequest = Request & { file?: { buffer: Buffer; size: number; originalname?: string }; body: Record<string, unknown> };
 
 /**
  * Multipart parsing for ONE `file` field (+ small text fields), in memory, with a byte limit: over it → 413
@@ -43,7 +45,8 @@ export type UploadRequest = Request & { file?: { buffer: Buffer; size: number };
  * per-user in-flight limit are checked BEFORE multer reads the body (429), and the in-flight slot is held until the
  * response is sent.
  */
-export function UploadInterceptor(maxBytes: number, opts: { limitUser?: boolean } = {}): Type<NestInterceptor> {
+export function UploadInterceptor(maxBytes: number, opts: { limitUser?: boolean; fieldSize?: number } = {}): Type<NestInterceptor> {
+  const fieldSize = opts.fieldSize ?? 2000;
   const limitUser = opts.limitUser ?? true;
   @Injectable()
   class Interceptor implements NestInterceptor {
@@ -54,7 +57,7 @@ export function UploadInterceptor(maxBytes: number, opts: { limitUser?: boolean 
       const res = ctx.switchToHttp().getResponse<Response>();
       const userId = (req as AuthedRequest).auth?.user.id;
       const release = limitUser && userId ? await this.limiter.acquire(userId) : () => undefined;
-      const parse = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes, files: 1, fields: 12, fieldSize: 2000, parts: 16 } }).single(
+      const parse = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes, files: 1, fields: 12, fieldSize, parts: 16 } }).single(
         UPLOAD_FILE_FIELD,
       );
       try {
@@ -80,7 +83,7 @@ export function UploadInterceptor(maxBytes: number, opts: { limitUser?: boolean 
 export function requireFile(req: UploadRequest): UploadedFileBuffer {
   const f = req.file;
   if (!f || f.size === 0) throw validationFailed([{ path: [UPLOAD_FILE_FIELD], message: 'Choose a file' }]);
-  return { buffer: f.buffer, size: f.size };
+  return { buffer: f.buffer, size: f.size, ...(f.originalname ? { originalName: f.originalname } : {}) };
 }
 
 /** Text fields of the multipart body (strings only). */

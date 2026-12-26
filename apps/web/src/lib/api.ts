@@ -10,7 +10,10 @@ export class ApiRequestError extends Error {
   /** Seconds from a `Retry-After` header (429), when sent. */
   readonly retryAfterSeconds: number | null;
 
-  constructor(body: ApiError, meta: { requestId?: string | null; retryAfterSeconds?: number | null } = {}) {
+  constructor(
+    body: ApiError,
+    meta: { requestId?: string | null; retryAfterSeconds?: number | null } = {},
+  ) {
     super(body.message);
     this.name = 'ApiRequestError';
     this.status = body.statusCode;
@@ -57,7 +60,10 @@ export async function toApiError(res: Response): Promise<ApiError> {
 }
 
 /** `x-request-id` and `Retry-After` (seconds, or an HTTP date) of a response, for ApiRequestError. */
-export function responseMeta(res: Response, now = Date.now()): { requestId: string | null; retryAfterSeconds: number | null } {
+export function responseMeta(
+  res: Response,
+  now = Date.now(),
+): { requestId: string | null; retryAfterSeconds: number | null } {
   const requestId = res.headers.get('x-request-id');
   const raw = res.headers.get('retry-after');
   let retryAfterSeconds: number | null = null;
@@ -96,8 +102,12 @@ export function shopHeaderFor(path: string): Record<string, string> {
   return shopId ? { [SHOP_ID_HEADER]: shopId } : {};
 }
 
-/** User-level routes that never carry `X-Shop-Id` (session, auth, shop creation, invites, dev tools). */
-const NOT_SHOP_SCOPED = /^\/api\/(me(\/.*)?|auth\/.*|shops|invites\/.*|dev\/.*)$/;
+/**
+ * User-level routes that never carry `X-Shop-Id` (session, auth, shop creation, invites, dev tools, and the Sprint 7
+ * public routes: sign-up config, pilot codes, early access, onboarding defaults).
+ */
+const NOT_SHOP_SCOPED =
+  /^\/api\/(me(\/.*)?|auth\/.*|shops|invites\/.*|dev\/.*|public\/.*|pilot-codes\/.*|early-access|onboarding\/defaults)$/;
 
 export function isShopScopedPath(path: string): boolean {
   const pathname = path.split('?')[0] ?? '';

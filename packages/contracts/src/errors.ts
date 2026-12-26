@@ -173,6 +173,14 @@ export const ApiErrorCode = z.enum([
   'INVALID_DATE_RANGE',
   'REPORT_NOT_FOUND',
   'REPORT_TIMEOUT',
+  // Sprint 7
+  'CUSTOMER_EXPORT_TOO_LARGE',
+  // Sprint 7 §3.6 imports
+  'IMPORT_TOO_LARGE',
+  'IMPORT_IN_PROGRESS',
+  'IMPORT_UNDO_BLOCKED',
+  'IMPORT_UNDO_EXPIRED',
+  'IMPORT_RESUME_NOT_ALLOWED',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
@@ -326,6 +334,12 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   INVALID_DATE_RANGE: 400,
   REPORT_NOT_FOUND: 404,
   REPORT_TIMEOUT: 503,
+  CUSTOMER_EXPORT_TOO_LARGE: 413,
+  IMPORT_TOO_LARGE: 413,
+  IMPORT_IN_PROGRESS: 409,
+  IMPORT_UNDO_BLOCKED: 409,
+  IMPORT_UNDO_EXPIRED: 409,
+  IMPORT_RESUME_NOT_ALLOWED: 409,
 };
 
 /** Default user-facing messages (the API may substitute {placeholders} with real values). */
@@ -481,6 +495,12 @@ export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   INVALID_DATE_RANGE: "The end date is before the start date.",
   REPORT_NOT_FOUND: "This report doesn't exist.",
   REPORT_TIMEOUT: "This report took too long. Pick a shorter period.",
+  CUSTOMER_EXPORT_TOO_LARGE: "This customer's export is larger than {limitMb} MB. Contact support to get it.",
+  IMPORT_TOO_LARGE: 'This file has {rowCount} rows. Split it into files of up to {maxRows}.',
+  IMPORT_IN_PROGRESS: 'An import is running. You can start another one when it finishes.',
+  IMPORT_UNDO_BLOCKED: "This import can't be undone: some of what it created has been used since.",
+  IMPORT_UNDO_EXPIRED: 'Undo was available until {until}.',
+  IMPORT_RESUME_NOT_ALLOWED: "This import can't be resumed. Import the file again: rows already imported are skipped.",
 };
 
 /** Message for 409 TRANSITION_NOT_ALLOWED when trying to collect an open/waiting ticket (§5.4). */

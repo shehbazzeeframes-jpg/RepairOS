@@ -7,10 +7,11 @@ import { sprint4Screenshots } from './screenshots-sprint4';
 import { sprint5Screenshots } from './screenshots-sprint5';
 import { sprint6Screenshots } from './screenshots-sprint6';
 import { sprint7Screenshots } from './screenshots-sprint7';
+import { sprint7AppScreenshots } from './screenshots-sprint7-app';
 import { selectOption } from './support/select';
 import { ME_NO_SHOP, ME_WITH_SHOP, mockApi } from './support/mock-api';
 
-/** Run with `pnpm --filter @repairos/e2e screenshots`; writes docs/screens/sprint0/*.png, sprint1/*.png, sprint2/*.png, sprint3/*.png, sprint4/*.png, sprint5/*.png and sprint6/*.png. */
+/** Run with `pnpm --filter @repairos/e2e screenshots`; writes docs/screens/sprint0/*.png, sprint1/*.png, sprint2/*.png, sprint3/*.png, sprint4/*.png, sprint5/*.png, sprint6/*.png and sprint7/*.png. */
 const OUT_DIR = fileURLToPath(new URL('../../docs/screens/sprint0/', import.meta.url));
 
 const VIEWPORTS = [
@@ -66,3 +67,4 @@ sprint4Screenshots();
 sprint5Screenshots();
 sprint6Screenshots();
 sprint7Screenshots();
+sprint7AppScreenshots();

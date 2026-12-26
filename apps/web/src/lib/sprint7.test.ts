@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { ChangelogEntry, MeResponse } from '@repairos/contracts';
 import { ApiRequestError } from './api';
 import { emailVerified, groupKey, lockedUntil, normaliseTotp, securityErrorCopy, showTwoFactorPrompt, sortSessions, totpSecret } from './account-security';
-import { parseFrontmatter } from './content-files';
-import { activeAnnouncements, entriesForRole, helpHref, isUnseen, marketMarkdown } from './help';
+import { activeAnnouncements, articlesForRoute, entriesForRole, helpHref, isUnseen } from './help';
 import { isSettled, isSkippable, orderItems } from './onboarding';
 import { safeNextPath, signedOutTarget } from './redirects';
 import { shortcutAreasFor } from './shortcuts';
-import { describeBrowser, routeTemplate } from './support';
+import { browserLabel, routeTemplate } from './support';
 import { duplicateTargets, mappingProblem, uploadProblem } from '@/components/imports/ImportWizardPage';
 import { qrPath } from '@/components/security/SecurityParts';
 import { announcementWindow } from '@/components/FrameBanners';
@@ -91,12 +90,11 @@ describe('help', () => {
     expect(routeTemplate('/reports/sales-summary')).toBe('/reports/[key]');
   });
 
-  it('keeps only the shop market blocks', () => {
-    const body = ['Intro', ':::market GB', 'UK only', ':::', ':::market US', 'US only', ':::', ':::note', 'Careful', ':::'].join('\n');
-    const gb = marketMarkdown(body, 'GB');
-    expect(gb).toContain('UK only');
-    expect(gb).not.toContain('US only');
-    expect(gb).toContain('> **Note:**');
+  it('finds published articles for a route from the build route map', () => {
+    const art = (slug: string, status: 'draft' | 'published' = 'published') => ({ slug, title: slug, summary: '', area: 'imports', roles: [], markets: [], routes: [], status });
+    const index = { articles: [art('a'), art('b', 'draft')], routes: { '/tickets/[id]': ['a', 'b', 'missing'] } };
+    expect(articlesForRoute(index, '/tickets/tkt_1').map((a) => a.slug)).toEqual(['a']);
+    expect(articlesForRoute(index, '/sales')).toEqual([]);
     expect(helpHref('set-up-tax', 'GB')).toBe('/help/set-up-tax?market=GB');
   });
 
@@ -127,18 +125,10 @@ describe('help', () => {
     expect(t).toContain('03:30');
   });
 
-  it('parses frontmatter lists and nested keys', () => {
-    const { front, body } = parseFrontmatter(['---', 'title: "Hello"', 'roles:', '  - OWNER', '  - MANAGER', 'video:', '  provider: none', 'banner: true', '---', 'Body'].join('\n'));
-    expect(front.title).toBe('Hello');
-    expect(front.roles).toEqual(['OWNER', 'MANAGER']);
-    expect(front.video).toEqual({ provider: 'none' });
-    expect(front.banner).toBe(true);
-    expect(body).toBe('Body');
-  });
 
   it('describes a browser without the full user agent', () => {
-    expect(describeBrowser('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36')).toBe('Chrome 131 on Windows');
-    expect(describeBrowser('')).toBe('Unknown browser');
+    expect(browserLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36')).toBe('Chrome 131 on Windows');
+    expect(browserLabel('')).toBe('Unknown browser');
   });
 
   it('lists only the shortcuts my permissions allow', () => {

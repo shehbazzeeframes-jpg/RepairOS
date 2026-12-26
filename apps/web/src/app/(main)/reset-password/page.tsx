@@ -56,7 +56,7 @@ function ResetPassword() {
       <AuthLayout title="Password updated">
         <VStack gap={4}>
           <Text>Your password has been changed. Sign in with your new password.</Text>
-          <Button label="Sign in" variant="primary" width="100%" href="/sign-in" />
+          <Button label="Sign in" variant="primary" width="100%" href="/sign-in?passwordReset=1" />
         </VStack>
       </AuthLayout>
     );

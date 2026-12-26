@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ShopProfile } from '@repairos/contracts';
 import { SHOP_SETTINGS, meAs } from './support/fixtures';
 import { toast } from './support/mock-api';
-import { BACKUP_CODES, GOOD_CODE, batchFixture, mockSprint7 } from './support/sprint7';
+import { BACKUP_CODES, GOOD_CODE, batchFixture, mockSprint7 } from './support/sprint7-app';
 
 /** Sprint 7 in-app screens (spec sprint7 §3.4, §5–§11): happy paths, keyboard and an axe sweep at 1440 and 1024. */
 

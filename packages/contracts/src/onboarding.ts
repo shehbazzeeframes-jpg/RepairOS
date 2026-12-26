@@ -58,41 +58,6 @@ export const ONBOARDING_PATHS = {
 export const OnboardingSkipInput = z.object({ itemKey: z.string().min(1) });
 export type OnboardingSkipInput = z.infer<typeof OnboardingSkipInput>;
 
-// ---------- support (CS1, contract ask 20) ----------
-
-export const SUPPORT_TOPICS = ['QUESTION', 'BROKEN', 'IMPORT_HELP', 'BILLING', 'IDEA'] as const;
-export const SupportTopic = z.enum(SUPPORT_TOPICS);
-export type SupportTopic = z.infer<typeof SupportTopic>;
-export const SUPPORT_TOPIC_LABELS: Record<SupportTopic, string> = {
-  QUESTION: 'Question',
-  BROKEN: "Something's broken",
-  IMPORT_HELP: 'Import help',
-  BILLING: 'Billing',
-  IDEA: 'Feature idea',
-};
-export const SUPPORT_MESSAGE_MIN = 10;
-export const SUPPORT_MESSAGE_MAX = 5000;
-
-/** Shop, role, market and billing state are added on the server so they can't be forged. */
-export const SupportRequestInput = z.object({
-  topic: SupportTopic,
-  message: z
-    .string()
-    .trim()
-    .min(SUPPORT_MESSAGE_MIN, 'Write at least 10 characters.')
-    .max(SUPPORT_MESSAGE_MAX, 'Keep it under 5,000 characters.'),
-  context: z.object({
-    /** Path only, never the query string (CS1.2). */
-    path: z.string().max(300),
-    appVersion: z.string().max(64),
-    browser: z.string().max(120),
-    lastErrorRequestId: z.string().max(120).nullable(),
-  }),
-});
-export type SupportRequestInput = z.infer<typeof SupportRequestInput>;
-
-/** POST → 201; 429 RATE_LIMITED with Retry-After (5 per user per hour); allowed in read-only shops. */
-export const SUPPORT_PATHS = { requests: '/api/support/requests' } as const;
 
 // ---------- changelog and announcements (PB2, contract ask 11) ----------
 

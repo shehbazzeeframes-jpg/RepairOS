@@ -134,6 +134,7 @@ export async function addLines(
     discountReason: null as string | null,
     discountNote: null as string | null,
     discountPercentBp: null as number | null,
+    importBatchId: null as string | null,
   };
   const src = input.item;
   let main: { kind: 'SERVICE' | 'PART' | 'CUSTOM'; serviceId: string | null; productId: string | null; description: string; list: number | null; unit: number; taxClass: TaxClass; rateId: string | null; warrantyDays: number | null };

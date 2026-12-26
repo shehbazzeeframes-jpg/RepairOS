@@ -28,7 +28,16 @@ export const SHOP: Shop = Shop.parse({
 
 export const ME_WITH_SHOP: MeResponse = MeResponse.parse({
   user: USER,
-  memberships: [{ shopId: SHOP.id, shopName: SHOP.name, role: 'OWNER', status: 'ACTIVE', membershipId: `mem_${SHOP.id}`, lowStockDigest: true }],
+  memberships: [
+    {
+      shopId: SHOP.id,
+      shopName: SHOP.name,
+      role: 'OWNER',
+      status: 'ACTIVE',
+      membershipId: `mem_${SHOP.id}`,
+      lowStockDigest: true,
+    },
+  ],
   activeShop: SHOP,
   role: 'OWNER',
   permissions: permissionsFor('OWNER'),
@@ -90,7 +99,17 @@ export interface MockApiOptions {
    * ("POST /api/staff/:id/deactivate"); exact keys win over patterns.
    */
   handlers?: Record<string, Handler>;
+  /**
+   * Sprint 7 (U4): `/` shows the marketing home unless the browser has a session cookie. App tests get a stand-in
+   * cookie by default (with `me: null` the app still redirects to /sign-in, as with a stale cookie); site tests pass
+   * `false` to be a first-time visitor.
+   */
+  sessionCookie?: boolean;
 }
+
+export const E2E_BASE_URL =
+  process.env.E2E_BASE_URL ?? `http://localhost:${process.env.E2E_PORT ?? 3100}`;
+export const SESSION_COOKIE = 'repairos.session_token';
 
 export interface MockApiState {
   me: MeResponse | null;
@@ -110,6 +129,9 @@ export function toast(page: Page, text: string | RegExp) {
 /** Intercepts every /api/** request from the page. Unknown routes return a 404 ApiError. */
 export async function mockApi(page: Page, options: MockApiOptions): Promise<MockApiState> {
   const state: MockApiState = { me: options.me, calls: [] };
+  if (options.sessionCookie !== false) {
+    await page.context().addCookies([{ name: SESSION_COOKIE, value: 'e2e', url: E2E_BASE_URL }]);
+  }
   const patterns = Object.entries(options.handlers ?? {}).map(
     ([key, handler]) => [compile(key), handler] as const,
   );
@@ -139,7 +161,8 @@ export async function mockApi(page: Page, options: MockApiOptions): Promise<Mock
     // Sprint 2: the dashboard every signed-in page can land on (an empty shop unless a test mocks it).
     if (key === 'GET /api/dashboard') return route.fulfill({ status: 200, json: EMPTY_DASHBOARD });
     // Sprint 4: a shop that tracks no stock yet (the dashboard's Low stock tile stays hidden).
-    if (key === 'GET /api/inventory/summary') return route.fulfill({ status: 200, json: EMPTY_INVENTORY });
+    if (key === 'GET /api/inventory/summary')
+      return route.fulfill({ status: 200, json: EMPTY_INVENTORY });
     if (key === 'POST /api/auth/sign-out') {
       state.me = null;
       return route.fulfill({ status: 200, json: { success: true } });

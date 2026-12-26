@@ -105,7 +105,12 @@ export function PageEmpty({
   description?: string;
   icon?: ComponentType<SVGProps<SVGSVGElement>>;
   /** First use: the primary action (only when permitted and writable); no results: Clear filters / search. */
-  action?: { label: string; onClick?: () => void; href?: string; variant?: 'primary' | 'secondary' | 'ghost' } | null;
+  action?: {
+    label: string;
+    onClick?: () => void;
+    href?: string;
+    variant?: 'primary' | 'secondary' | 'ghost';
+  } | null;
   headingLevel?: 1 | 2 | 3;
 }) {
   const button = action ? (
@@ -120,7 +125,9 @@ export function PageEmpty({
     <EmptyState
       headingLevel={headingLevel}
       isCompact={kind === 'no-results'}
-      icon={icon && kind === 'first-use' ? <Icon icon={icon} size="lg" color="secondary" /> : undefined}
+      icon={
+        icon && kind === 'first-use' ? <Icon icon={icon} size="lg" color="secondary" /> : undefined
+      }
       title={title}
       description={description}
       actions={button}
@@ -202,7 +209,7 @@ export function PageLoadError({
           <HStack gap={2} hAlign="center" wrap="wrap">
             <Button label="Try again" variant="primary" onClick={onRetry} />
             {extraActions}
-            <ContactSupportButton requestId={id} />
+            <ContactSupportButton />
           </HStack>
         }
       />
@@ -211,15 +218,15 @@ export function PageLoadError({
   );
 }
 
-/** U27: "Contact support" beside Try again (topic Something's broken, request id in the message); hidden outside the app frame. */
-function ContactSupportButton({ requestId }: { requestId: string | null }) {
+/** U27: "Contact support" beside Try again (topic Something's broken; the dialog includes the last request id). */
+function ContactSupportButton() {
   const router = useRouter();
   return (
     <Button
       label="Contact support"
       variant="ghost"
       onClick={() => {
-        if (!openSupport({ topic: 'BROKEN', message: requestId ? `Request ID: ${requestId}\n\n` : undefined })) router.push('/?support=1');
+        if (!openSupport({ topic: 'BROKEN' })) router.push('/?support=1&topic=BROKEN');
       }}
     />
   );

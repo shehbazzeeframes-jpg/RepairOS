@@ -1,32 +1,20 @@
 'use client';
 
 /*
- * In-app help (spec sprint7 §0.2, §5): the build-time help JSON and the route → article map.
- *
- * The help markdown loaders belong to the help-center build (feat/s7-site). Until they merge, the app reads the
- * compiled JSON from the paths below, in the shapes of contract ask 18 (`help-index.json` entries and one JSON per
- * article). At merge, point `HELP_DATA_PATHS` at the site build's output (or import its route map directly).
+ * In-app help (spec sprint7 §0.2, §5): the build-time help JSON (app/help-data, built by lib/content/load.ts) and the
+ * route → article map it carries (published articles only, HC2.3).
  */
 
-import { ChangelogFile, type ChangelogEntry, type CountryCode, type Role } from '@repairos/contracts';
+import { ChangelogFile, HelpVideo, type ChangelogEntry, type CountryCode, type Role } from '@repairos/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { routeTemplate } from './support';
 
 export const HELP_DATA_PATHS = {
   index: '/help-data/index.json',
-  article: (slug: string) => `/help-data/articles/${encodeURIComponent(slug)}.json`,
+  article: (slug: string) => `/help-data/articles/${encodeURIComponent(slug)}`,
   changelog: '/help-data/changelog.json',
 } as const;
-
-export const HelpVideo = z.object({
-  provider: z.enum(['youtube', 'vimeo', 'none']),
-  id: z.string().optional(),
-  title: z.string(),
-  durationSec: z.number().int().optional(),
-  poster: z.string().optional(),
-});
-export type HelpVideo = z.infer<typeof HelpVideo>;
 
 export const HelpIndexEntry = z.object({
   slug: z.string(),
@@ -41,12 +29,17 @@ export const HelpIndexEntry = z.object({
   status: z.enum(['draft', 'published']).default('published'),
 });
 export type HelpIndexEntry = z.infer<typeof HelpIndexEntry>;
-export const HelpIndex = z.object({ articles: z.array(HelpIndexEntry) });
+export const HelpIndex = z.object({
+  articles: z.array(HelpIndexEntry),
+  /** Route template → published article slugs. */
+  routes: z.record(z.string(), z.array(z.string())).default({}),
+});
+export type HelpIndex = z.infer<typeof HelpIndex>;
 
 export const HelpArticle = HelpIndexEntry.extend({
   body: z.string(),
   video: HelpVideo.nullable().optional(),
-  related: z.array(z.object({ slug: z.string(), title: z.string() })).default([]),
+  related: z.array(z.object({ slug: z.string(), title: z.string(), summary: z.string().optional() })).default([]),
 });
 export type HelpArticle = z.infer<typeof HelpArticle>;
 
@@ -77,55 +70,22 @@ export function useHelpArticle(slug: string | null) {
   });
 }
 
-/** Published articles whose `routes` contain this page's template. */
-export function articlesForRoute(index: readonly HelpIndexEntry[], pathname: string): HelpIndexEntry[] {
-  const template = routeTemplate(pathname);
-  return index.filter((a) => a.status === 'published' && a.routes.includes(template));
+/** Published articles for this page's route template, from the build's route map (story 4.6: drafts get no "?"). */
+export function articlesForRoute(index: HelpIndex, pathname: string): HelpIndexEntry[] {
+  const slugs = index.routes[routeTemplate(pathname)] ?? [];
+  return slugs
+    .map((slug) => index.articles.find((a) => a.slug === slug && a.status === 'published'))
+    .filter((a): a is HelpIndexEntry => a !== undefined);
 }
 
 export function useRouteHelp(pathname: string): HelpIndexEntry[] {
   const index = useHelpIndex();
-  return index.data ? articlesForRoute(index.data.articles, pathname) : [];
+  return index.data ? articlesForRoute(index.data, pathname) : [];
 }
 
 /** `/help/{slug}?market=GB` (U11, U12: in-app links carry the shop's market and open in a new tab). */
 export function helpHref(slug: string, market: CountryCode | string, extra = ''): string {
   return `/help/${encodeURIComponent(slug)}?market=${encodeURIComponent(market)}${extra}`;
-}
-
-// ---------- market blocks ----------
-
-/**
- * Keeps only the shop's market in `:::market GB … :::` blocks (the panel shows one market, §5.2) and turns the other
- * callout fences (`:::note`, `:::warning`, `:::details Title`) into plain markdown the Markdown component renders.
- */
-export function marketMarkdown(body: string, market: string): string {
-  const lines = body.split('\n');
-  const out: string[] = [];
-  let skipping = false;
-  let inBlock = false;
-  for (const line of lines) {
-    const open = /^:::\s*market\s+([A-Z, ]+)\s*$/.exec(line);
-    if (open) {
-      inBlock = true;
-      skipping = !open[1]!.split(/[ ,]+/).includes(market);
-      continue;
-    }
-    const other = /^:::\s*(note|warning|details)\s*(.*)$/.exec(line);
-    if (other) {
-      inBlock = true;
-      skipping = false;
-      out.push(other[1] === 'details' ? `**${other[2] || 'Details'}**` : `> **${other[1] === 'note' ? 'Note' : 'Warning'}:**`);
-      continue;
-    }
-    if (/^:::\s*$/.test(line) && inBlock) {
-      inBlock = false;
-      skipping = false;
-      continue;
-    }
-    if (!skipping) out.push(line);
-  }
-  return out.join('\n');
 }
 
 // ---------- changelog and announcements (§5.4, §10.2) ----------

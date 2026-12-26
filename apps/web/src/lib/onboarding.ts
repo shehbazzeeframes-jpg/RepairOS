@@ -20,7 +20,7 @@ export const HELP_SLUGS = {
   printing: 'printing-receipts-and-labels',
   products: 'products-stock-and-stock-takes',
   register: 'opening-and-closing-the-register',
-  billing: 'trial-subscription-and-read-only-mode',
+  billing: 'trial-subscription-and-read-only',
   importCustomers: 'import-customers-and-devices',
   importTickets: 'import-open-repairs',
   twoFactor: 'two-step-verification-and-sessions',

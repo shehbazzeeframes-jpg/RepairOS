@@ -17,12 +17,12 @@ import type { MeResponse } from '@repairos/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { dismissTwoFactorPrompt, showTwoFactorPrompt } from '@/lib/account-security';
 import { flagOn, isOwner } from '@/lib/flags';
-import type { HelpVideo } from '@/lib/help';
+import type { HelpVideo } from '@repairos/contracts';
 import { meQueryKey } from '@/lib/me';
 import { markTourOpened, markWelcomeSeen } from '@/lib/onboarding';
 import { qk } from '@/lib/queries';
 import { useSession } from '@/lib/shop-context';
-import { VideoSlot } from '../help/HelpParts';
+import { VideoSlot } from '../help/VideoSlot';
 
 /** The tour video (P14): `provider: 'none'` until the product owner records it; a one-line change then. */
 export const TOUR_VIDEO: HelpVideo = { provider: 'none', title: 'A 3-minute tour of RepairOS', durationSec: 180 };

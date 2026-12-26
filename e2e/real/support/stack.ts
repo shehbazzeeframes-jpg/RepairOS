@@ -50,18 +50,44 @@ export async function apiAs(email: string, password = PASSWORD): Promise<APIRequ
   return ctx;
 }
 
-/** Signs up a new account and returns a signed-in API client. */
+let signupModeCache: Promise<'code' | 'open'> | null = null;
+/** The API's SIGNUP_MODE (G28), from GET /api/public/signup-config; an API without the route is treated as open. */
+export function signupMode(): Promise<'code' | 'open'> {
+  signupModeCache ??= (async () => {
+    const ctx = await pwRequest.newContext({ baseURL: BASE, extraHTTPHeaders: { origin: BASE } });
+    try {
+      const res = await ctx.get('/api/public/signup-config');
+      if (!res.ok()) return 'open';
+      return ((await res.json()) as { mode?: string }).mode === 'code' ? 'code' : 'open';
+    } finally {
+      await ctx.dispose();
+    }
+  })();
+  return signupModeCache;
+}
+
+/**
+ * Signs up a new account and returns a signed-in API client (BUG-S7QA-06). Since Sprint 7 sign-up never signs in
+ * (SEC-06) and, with SIGNUP_MODE=code, needs a pilot code (G28): this reuses the Sprint 7 QA helpers (`sprint7qa.ts`)
+ * for the pilot code, the per-client IP and the sign-up/sign-in calls. Imported lazily: sprint7qa.ts imports this file.
+ * - `inviteToken`: signs up through an invite instead of a pilot code (PB1.4); the API marks that email verified.
+ * - `verify`: follows the verification email (AS4: Invite and Subscribe need a verified email).
+ */
 export async function signUpApi(
   name: string,
   email: string,
   password = PASSWORD,
+  opts: { inviteToken?: string; verify?: boolean } = {},
 ): Promise<APIRequestContext> {
-  const ctx = await pwRequest.newContext({ baseURL: BASE, extraHTTPHeaders: { origin: BASE } });
-  const res = await ctx.post('/api/auth/sign-up/email', {
-    data: { name, email, password },
-    headers: jsonHeaders,
-  });
-  expect(res.status(), `sign up ${email}: ${await res.text()}`).toBe(200);
+  const qa = await import('./sprint7qa');
+  const ctx = await qa.newCtx();
+  const up = opts.inviteToken
+    ? await ctx.post('/api/auth/sign-up/email', { headers: jsonHeaders, data: { name, email, password, inviteToken: opts.inviteToken } })
+    : await qa.signUp(ctx, name, email, password, (await signupMode()) === 'code' ? qa.sharedCode() : null);
+  expect(up.status(), `sign up ${email}: ${await up.text()}`).toBe(200);
+  const inRes = await qa.signIn(ctx, email, password);
+  expect(inRes.status(), `sign in ${email}: ${await inRes.text()}`).toBe(200);
+  if (opts.verify) await qa.verifyEmail(ctx, email);
   return ctx;
 }
 
@@ -98,11 +124,14 @@ export async function payForShopApi(ctx: APIRequestContext, shopId: string) {
   return sessionId;
 }
 
-/** A brand-new owner with a brand-new shop (keeps tests independent of each other and of the seed). */
+/**
+ * A brand-new, verified owner with a brand-new shop (keeps tests independent of each other and of the seed). Verified
+ * because the older specs invite staff and subscribe, which Sprint 7 gates on a verified email (AS4).
+ */
 export async function newOwnerShop(country: 'US' | 'GB' | 'PK', label = 'Owner') {
   const email = uniqueEmail(label.toLowerCase().replace(/\W+/g, ''));
   const name = `${label} ${country}`;
-  const ctx = await signUpApi(name, email);
+  const ctx = await signUpApi(name, email, PASSWORD, { verify: true });
   const shop = await createShopApi(
     ctx,
     `QA ${country} ${Date.now().toString(36)}${counter}`,
@@ -175,7 +204,8 @@ export async function addMemberApi(
   expect(res.status(), `invite ${email}: ${await res.text()}`).toBe(201);
   const link = inviteLinkFrom(await waitForEmail(email, /invited you to join/));
   const token = link.split('/invite/')[1]!;
-  const ctx = await signUpApi(name, email);
+  // Through the invite (no pilot code needed in SIGNUP_MODE=code), as a new staff member does.
+  const ctx = await signUpApi(name, email, PASSWORD, { inviteToken: token });
   const acc = await ctx.post(`/api/invites/${token}/accept`, { headers: jsonHeaders, data: {} });
   expect(acc.status(), `accept: ${await acc.text()}`).toBeLessThan(300);
   return ctx;

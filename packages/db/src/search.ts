@@ -66,6 +66,11 @@ export interface TicketSearchOptions {
   /** contracts `parseTicketNumberQuery(q, prefix)`: exact ticket number (T-1042, t1042, 1042). */
   ticketNumber?: number | null;
   phoneE164?: string | null;
+  /**
+   * Sprint 7 (§3.2 IM4.5): the previous system's number of an imported ticket, matched exactly and case-insensitively
+   * (`normaliseExternalRef`: "#4512" → "4512"; score 9, just below a RepairOS number).
+   */
+  externalRef?: string | null;
 }
 
 /**
@@ -80,8 +85,14 @@ export function ticketSearchSql(o: TicketSearchOptions): Prisma.Sql {
                    WHERE t."shopId" = ${o.shopId} AND t."number" = ${o.ticketNumber}::integer
                    UNION ALL `
       : Prisma.empty;
+  const byRef = o.externalRef
+    ? Prisma.sql`SELECT t."id", 9::real AS "score" FROM "tickets" t
+                 WHERE t."shopId" = ${o.shopId} AND lower(t."externalRef") = lower(${o.externalRef}::text) AND t."externalRef" IS NOT NULL
+                 UNION ALL `
+    : Prisma.empty;
   return Prisma.sql`SELECT s."id", max(s."score")::real AS "score" FROM (
     ${byNumber}
+    ${byRef}
     SELECT t."id", h."score" FROM (${customerSearchSql({ q: o.q, phoneE164: o.phoneE164, includeArchived: true, matchDevices: false })}) h
       JOIN "tickets" t ON t."shopId" = ${o.shopId} AND t."customerId" = h."id"
     UNION ALL

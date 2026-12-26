@@ -492,6 +492,9 @@ enum TicketEventType {
   public_link_revoked
   // Sprint 5 (§10.7). Added by migration 20261226090000_sprint5_pos_money.
   invoice_emailed
+  // Sprint 7 (§3.2 IM4.10): "Imported from previous system (#4512)". Not in the notification outbox trigger's list, so
+  // an imported ticket never notifies. Added by migration 20270101090000_sprint7_imports.
+  imported
 }
 
 /// A shop's customer (person or business). Never hard-deleted: archived (`archivedAt`) or erased (`erasedAt`;
@@ -540,6 +543,11 @@ model Customer {
   createdByUserId       String?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
+  /// Sprint 7 (§3.6): the import batch that created this customer (undo, `?importBatchId=` filter); null otherwise.
+  importBatchId         String?
+  /// Sprint 7: "Customer ID from old system" (`external_id`); unique per shop case-insensitively when set (raw SQL
+  /// index customers_external_id_key).
+  externalId            String?
   /// GENERATED ALWAYS by Postgres: lower(f_unaccent(firstName lastName businessName businessContactName email)).
   /// Only the search SQL reads it, so it is hidden from the Prisma client (it cannot be written).
   searchText            String?         @ignore
@@ -561,6 +569,7 @@ model Customer {
   // "Created (newest)" sort and the created-date filter of the customer list.
   @@index([shopId, createdAt(sort: Desc), id])
   // Partial indexes (raw SQL in the migration): customers_active_name_idx, customers_active_last_visit_idx.
+  // Sprint 7: customers_import_batch_idx (shopId, importBatchId) WHERE importBatchId IS NOT NULL, customers_external_id_key.
   @@map("customers")
 }
 
@@ -644,6 +653,8 @@ model Device {
   createdAt                  DateTime   @default(now())
   updatedAt                  DateTime   @updatedAt
   archivedAt                 DateTime?
+  /// Sprint 7 (§3.6): the import batch that created this device.
+  importBatchId              String?
 
   tickets Ticket[]
 
@@ -787,6 +798,15 @@ model Ticket {
   balanceDueMinor          Int?
   /// The active (non-void) invoice; composite FK → invoices, cleared on void.
   invoiceId                String?
+  // Sprint 7 (§3.2, §3.6): open-ticket import. Imported tickets are left out of check-in counts and turnaround.
+  importBatchId            String?
+  /// The old system's ticket number ("Previous system: #4512"); unique per shop case-insensitively (raw SQL index
+  /// tickets_external_ref_key) and searchable (tickets_external_ref_trgm_idx).
+  externalRef              String?
+  /// `checked_in_at` from the file (the ticket's real check-in; `createdAt` is the import time).
+  originalCheckedInAt      DateTime?
+  /// `deposit_paid` from the file, in minor units of `currency`: NOT a payment (G15), only the badge and checkout hint.
+  importedDepositMinor     Int?
 
   issues            TicketIssue[]
   checklistItems    TicketChecklistItem[]
@@ -893,18 +913,20 @@ model TicketAccessory {
 /// Ticket notes (A20): internal by default; the author may edit for 10 minutes (`editedAt`); never deleted;
 /// visibility fixed after posting. Kept on customer erasure (A11).
 model TicketNote {
-  id           String         @id @default(cuid())
-  shopId       String
-  shop         Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  ticketId     String
-  ticket       Ticket         @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
-  authorUserId String
-  author       Membership     @relation(fields: [authorUserId, shopId], references: [userId, shopId], onDelete: Restrict)
-  visibility   NoteVisibility @default(INTERNAL)
-  body         String
-  editedAt     DateTime?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id            String         @id @default(cuid())
+  shopId        String
+  shop          Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  ticketId      String
+  ticket        Ticket         @relation(fields: [shopId, ticketId], references: [shopId, id], onDelete: Cascade)
+  authorUserId  String
+  author        Membership     @relation(fields: [authorUserId, shopId], references: [userId, shopId], onDelete: Restrict)
+  visibility    NoteVisibility @default(INTERNAL)
+  body          String
+  editedAt      DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  /// Sprint 7: notes written by an import (internal note, deposit note).
+  importBatchId String?
 
   events TicketEvent[]
 
@@ -1144,6 +1166,8 @@ model TicketItem {
   createdByUserId         String?
   createdAt               DateTime        @default(now())
   updatedAt               DateTime        @updatedAt
+  /// Sprint 7: the "Estimate from previous system" line of an imported ticket.
+  importBatchId           String?
 
   @@unique([shopId, id])
   @@index([shopId, ticketId, position])
@@ -2378,4 +2402,89 @@ model ShopSmsCredits {
   updatedAt DateTime @updatedAt
 
   @@map("shop_sms_credits")
+}
+
+// =====================================================================================================
+// Sprint 7: customer/device and open-ticket imports (docs/stories/sprint7-beta-and-launch.md §3, G13–G18).
+// Migration 20270101090000_sprint7_imports. Both tables are tenant tables (shopId + RLS, composite FKs in SQL only).
+// =====================================================================================================
+
+/// One import run (§3.6). CUSTOMERS | TICKETS. Never deleted by the app (no DELETE grant); undo marks it UNDONE.
+/// One active (QUEUED | RUNNING | UNDOING) batch per shop: partial unique index import_batches_one_active_key.
+model ImportBatch {
+  id                    String    @id @default(cuid())
+  shopId                String
+  /// CUSTOMERS | TICKETS (CHECK)
+  kind                  String
+  /// QUEUED | RUNNING | COMPLETED | COMPLETED_WITH_ERRORS | FAILED | UNDOING | UNDONE (CHECK)
+  status                String    @default("QUEUED")
+  /// Name of the uploaded file only (never its content).
+  fileName              String
+  /// The dry run this batch was committed from (one batch per preview).
+  previewId             String
+  idempotencyKey        String?
+  rowCount              Int
+  createdCount          Int       @default(0)
+  updatedCount          Int       @default(0)
+  skippedCount          Int       @default(0)
+  errorCount            Int       @default(0)
+  /// Customers: devices added (to new or existing customers). Tickets: customers created from rows.
+  devicesCreatedCount   Int       @default(0)
+  customersCreatedCount Int       @default(0)
+  mergedCount           Int       @default(0)
+  warningCount          Int       @default(0)
+  progressRows          Int       @default(0)
+  /// file column index → field (contracts `ImportMapping`), header names kept for "Columns used".
+  mapping               Json
+  /// SKIP | FILL_EMPTY (CHECK)
+  existingMode          String    @default("SKIP")
+  /// Tickets: status value → status id | "SKIP".
+  statusMapping         Json?
+  createdByUserId       String
+  startedAt             DateTime?
+  completedAt           DateTime?
+  undoneAt              DateTime?
+  undoneByUserId        String?
+  ticketNumberFrom      Int?
+  ticketNumberTo        Int?
+  /// Code of the last failure (no personal data), for support.
+  lastError             String?
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([shopId, id])
+  @@unique([shopId, previewId])
+  @@unique([shopId, idempotencyKey])
+  // History, newest first: WHERE "shopId" = $1 ORDER BY "createdAt" DESC, "id".
+  @@index([shopId, createdAt(sort: Desc), id])
+  @@map("import_batches")
+}
+
+/// One file row of a batch (§3.6). `payload` (the planned row) exists only until the row is applied, then it is
+/// cleared: no raw row data is kept after commit. Rows are purged 7 days after the batch finished (daily job).
+model ImportBatchRow {
+  id        String    @id @default(cuid())
+  shopId    String
+  batchId   String
+  /// Stable per batch ("L12" = file line 12): a retried chunk never applies a row twice.
+  rowKey    String
+  rowNumber Int
+  /// Processing order (file order).
+  position  Int
+  /// Planned outcome, then the applied one (contracts `CustomerImportOutcome` / `TicketImportOutcome`).
+  outcome   String
+  payload   Json?
+  /// { customerId?, deviceId?, ticketId?, customerCreated?, deviceCreated? }
+  entityIds Json?
+  /// Value-free messages: [{ field, level, code, text }].
+  messages  Json      @default("[]")
+  appliedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([shopId, id])
+  @@unique([batchId, rowKey])
+  // Next chunk: WHERE "batchId" = $1 AND "appliedAt" IS NULL ORDER BY "position".
+  @@index([shopId, batchId, position])
+  @@map("import_batch_rows")
 }

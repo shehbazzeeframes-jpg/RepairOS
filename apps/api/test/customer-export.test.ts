@@ -209,13 +209,16 @@ describe('review SEC-09: the export is streamed, capped and memory-bounded', () 
     for (const f of manifest.files) expect(files.get(f.path)!.length).toBe(1024 * 1024);
   });
 
-  it('an export planned over CUSTOMER_EXPORT_MAX_BYTES is refused before anything is sent (413), and not audited', async () => {
+  it('an export planned over CUSTOMER_EXPORT_MAX_BYTES is refused before anything is sent (413), audited as refused, not as exported', async () => {
     const t = await checkInNew(owner.agent, { firstName: 'Huge', lastName: 'Export' });
     // Recorded sizes only: the cap is checked from the rows before any file is read.
     await bigPhotos(t.id, 1, 16, 300 * 1024 * 1024);
     const res = await owner.agent.get(`/api/customers/${t.customer.id}/export`).expect(413);
-    expect(res.body).toMatchObject({ code: 'CUSTOMER_EXPORT_TOO_LARGE', details: { limitMb: 250 } });
+    expect(res.body).toMatchObject({ code: 'CUSTOMER_EXPORT_TOO_LARGE', details: { limitMb: 50 } });
     const audits = await adminDb.auditLog.count({ where: { shopId: owner.shopId, action: 'customer.exported', entityId: t.customer.id } });
     expect(audits).toBe(0);
+    const refused = await adminDb.auditLog.findMany({ where: { shopId: owner.shopId, action: 'customer.export_refused', entityId: t.customer.id } });
+    expect(refused).toHaveLength(1);
+    expect(refused[0]!.after).toMatchObject({ reason: 'TOO_LARGE', files: 1, limitBytes: 50 * 1024 * 1024 });
   });
 });

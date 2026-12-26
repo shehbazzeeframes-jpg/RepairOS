@@ -90,6 +90,8 @@ export class CustomersService {
       }
       if (q.hasOpen === true) where.push(Prisma.sql`c."openTicketCount" > 0`);
       if (q.hasOpen === false) where.push(Prisma.sql`c."openTicketCount" = 0`);
+      // Sprint 7 (§3.6): "View imported customers".
+      if (q.importBatchId) where.push(Prisma.sql`c."importBatchId" = ${q.importBatchId}`);
       for (const ch of q.consent ?? []) {
         if (ch === 'SMS') where.push(Prisma.sql`c."marketingSmsAt" IS NOT NULL`);
         if (ch === 'EMAIL') where.push(Prisma.sql`c."marketingEmailAt" IS NOT NULL`);
@@ -389,15 +391,12 @@ export class CustomersService {
    * streams the ZIP (one file in memory at a time) within `CUSTOMER_EXPORT_MAX_SECONDS`.
    */
   async exportZip(actor: Actor, id: string, now = new Date()): Promise<{ filename: string; plannedBytes: number; write: (sink: ZipSink) => Promise<void> }> {
-    const { shop, plan, tickets, devices } = await this.db(actor).tx(async (tx) => {
+    const result = await this.db(actor).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const { body } = await this.exportJson(tx, actor, shop, id, now);
       const plan = await this.files.plan(tx, shop, id, body);
       const planned = CustomerFilesService.plannedBytes(plan);
-      if (planned > CUSTOMER_EXPORT_MAX_BYTES) {
-        const limitMb = Math.floor(CUSTOMER_EXPORT_MAX_BYTES / 1024 / 1024);
-        throw apiError('CUSTOMER_EXPORT_TOO_LARGE', { limitMb: String(limitMb) }, undefined, { limitMb });
-      }
+      if (planned > CUSTOMER_EXPORT_MAX_BYTES) return { tooLarge: { plannedBytes: planned, files: plan.files.length } } as const;
       await writeAudit(tx, {
         shopId: actor.shopId,
         actorUserId: actor.userId,
@@ -415,6 +414,23 @@ export class CustomersService {
       });
       return { shop, plan, tickets: body.tickets.length, devices: body.devices.length };
     });
+    const tooLarge = 'tooLarge' in result ? result.tooLarge : undefined;
+    if (tooLarge) {
+      // Review SEC-09: the refusal is audited (its own transaction; the read above wrote nothing).
+      await this.db(actor).tx((tx) =>
+        writeAudit(tx, {
+          shopId: actor.shopId,
+          actorUserId: actor.userId,
+          action: 'customer.export_refused',
+          entityId: id,
+          after: { reason: 'TOO_LARGE', plannedBytes: tooLarge.plannedBytes, files: tooLarge.files, limitBytes: CUSTOMER_EXPORT_MAX_BYTES },
+        }),
+      );
+      const limitMb = Math.floor(CUSTOMER_EXPORT_MAX_BYTES / 1024 / 1024);
+      throw apiError('CUSTOMER_EXPORT_TOO_LARGE', { limitMb: String(limitMb) }, undefined, { limitMb });
+    }
+    if ('tooLarge' in result) throw new Error('unreachable');
+    const { shop, plan, tickets, devices } = result;
     const deadline = now.getTime() + CUSTOMER_EXPORT_MAX_SECONDS * 1000;
     return {
       filename: customerExportZipFilename(id, localDateOf(now, shop.timezone)),

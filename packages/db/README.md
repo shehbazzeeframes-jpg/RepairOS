@@ -528,6 +528,46 @@ from its `createdAt`), `grantSmsCredits`, `lockSmsCredits`, `consumeSmsCredits`,
 REPEATABLE READ, READ ONLY transaction with a local `statement_timeout` (10 s; CSV exports 30 s) and turns a
 timeout (57014) into `ReportTimeoutError` (API: 503 REPORT_TIMEOUT).
 
+### Sprint 7: imports (tables, lock order, grants)
+
+Tenant tables (RLS `*_tenant`, isolation tests in `apps/api/test/imports.test.ts`):
+
+- **`import_batches`**: one customer or ticket import (`kind` CUSTOMERS | TICKETS; `status` QUEUED → RUNNING →
+  COMPLETED | COMPLETED_WITH_ERRORS | FAILED, UNDOING → UNDONE; CHECKs), counts, `mapping` (column → field, no file
+  content), `existingMode` SKIP | FILL_EMPTY, `ticketNumberFrom/To`, `version`. Unique `(shopId, previewId)` and
+  `(shopId, idempotencyKey)` (a repeated commit returns the same batch). **`import_batches_one_active_key`**: partial
+  unique on `(shopId)` WHERE status IN (QUEUED, RUNNING, UNDOING): one running import or undo per shop (409
+  IMPORT_IN_PROGRESS). The app role has no DELETE (history).
+- **`import_batch_rows`**: one row per file row, `rowKey` = `r<line>` unique per batch, `outcome`, `entityIds`,
+  value-free `messages`; `payload` (what to write) only until the row is applied (`CHECK appliedAt IS NULL OR payload
+  IS NULL`). Composite FK `(shopId, batchId)` ON DELETE CASCADE. Purged 7 days after the batch finished by
+  `app_purge_import_batch_rows(days)` (SECURITY DEFINER, pinned search_path; worker `import-row-purge` and the API
+  daily cron).
+- Columns: `importBatchId` on customers, devices, tickets, ticket_items, ticket_notes (composite FKs to the batch,
+  partial indexes); `customers.externalId` (unique per shop, case-insensitive, when set); `tickets.externalRef`
+  (unique per shop, case-insensitive, + trigram index), `tickets.originalCheckedInAt`, `tickets.importedDepositMinor`
+  (a note, never money); `TicketEventType.imported` (not in the outbox trigger's list, so imports never notify).
+
+Lock order (extends the Sprint 2 order):
+
+| Step | What | How | Where |
+|---|---|---|---|
+| pre | `import_batches` row | `FOR UPDATE`, in its OWN short transaction (start, progress/completion, resume, undo request), never inside a chunk | runner, service |
+| chunk | per-batch advisory lock | `pg_try_advisory_xact_lock(hashtextextended('import-batch:<id>'))`, first statement; busy → the job re-queues | `ImportRunner.chunk` |
+| 2 | `ticket_statuses` | `FOR SHARE` (mapped statuses) | ticket chunks |
+| 3 | `customers` | `FOR UPDATE`, sorted: every existing customer the chunk matches (new ones are inserted) | both kinds |
+| 5 | `devices` | `FOR UPDATE`, sorted: existing devices reused by ticket rows | ticket chunks |
+| 6 | `shop_ticket_settings` | ONE `UPDATE … SET nextNumber = nextNumber + n RETURNING`, LAST lock of the chunk | ticket chunks |
+| 6c | `shop_sales_settings` | `lockSalesSettings`, own short transaction before the first chunk ("Paid before RepairOS") | ticket batches with deposits |
+
+A chunk is at most 500 rows in one transaction (front desk's check-in waits at most one chunk for the counter).
+`refreshCustomerCounters` at the end of a ticket chunk re-locks only customers the chunk already holds. **Undo** is
+one transaction: batch `FOR UPDATE` → blockers recomputed → batch customers + customers of batch tickets (3) →
+batch tickets (4) → batch devices (5) → counter `FOR NO KEY UPDATE` (6) → deletes (tickets cascade to their notes,
+lines, events; then devices; then customers) → counter reset to `ticketNumberFrom` only when `nextNumber` is still
+`ticketNumberTo + 1` → UNDONE + audit. (The story lists the counter before the deletes; taking the row locks first
+keeps the global order, and the deletes take no new locks.)
+
 ### Rules built into the schema
 
 - **Same-shop references.** Child rows reference parents through composite FKs `(shopId, parentId)` →

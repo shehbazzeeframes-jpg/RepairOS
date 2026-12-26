@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BillingProviderName, MeBilling, ShopCreation } from './billing';
 import { IsoDateTime } from './common';
+import { MeRunningImport } from './imports';
 import { CountryCode, CurrencyCode } from './markets';
 import { Permission } from './permissions';
 import { Role } from './roles';
@@ -285,6 +286,11 @@ export const MeResponse = z.object({
   billing: MeBilling.optional(),
   /** Sprint 6 (B8, contract ask 2): whether "Create a new shop" will succeed, and why not. */
   shopCreation: ShopCreation.optional(),
+  /**
+   * Sprint 7 (contract ask 17): the active shop's running import (QUEUED / RUNNING / UNDOING), for users with
+   * `data.import`; absent otherwise.
+   */
+  runningImport: MeRunningImport.optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

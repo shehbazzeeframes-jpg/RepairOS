@@ -5,6 +5,7 @@ import {
   GlobalSearchQuery,
   type GlobalSearchResponse,
   hasPermission,
+  normaliseExternalRef,
   normalizePhone,
   parseTicketNumberQuery,
   type SearchInvoiceResult,
@@ -34,9 +35,10 @@ export class SearchService {
       const shop = await loadShopInfo(tx);
       const ticketNumber = parseTicketNumberQuery(q.q, shop.prefix);
       const phoneE164 = normalizePhone(q.q, shop.country);
+      const externalRef = normaliseExternalRef(q.q) || null;
 
       const [ticketHits, customerHits, deviceHits, products] = await Promise.all([
-        canTickets ? searchTickets(tx, { shopId: actor.shopId, q: q.q, ticketNumber, phoneE164, limit: q.limit }) : [],
+        canTickets ? searchTickets(tx, { shopId: actor.shopId, q: q.q, ticketNumber, phoneE164, externalRef, limit: q.limit }) : [],
         canCustomers ? searchCustomers(tx, { q: q.q, phoneE164, includeArchived: q.includeArchived, limit: q.limit, matchDevices: false }) : [],
         canCustomers ? searchDevices(tx, q.q, q.limit) : [],
         canProducts ? searchProducts(tx, q.q, q.limit, q.includeArchived) : null,
@@ -73,10 +75,11 @@ export class SearchService {
       const tickets = ticketHits.length
         ? await tx.ticket.findMany({
             where: { id: { in: ticketHits.map((h) => h.id) } },
-            select: { id: true, number: true, statusId: true, customer: { select: { displayName: true } }, device: { select: { brand: true, model: true } } },
+            select: { id: true, number: true, statusId: true, externalRef: true, customer: { select: { displayName: true } }, device: { select: { brand: true, model: true } } },
           })
         : [];
       const statuses = await statusMap(tx);
+      const refMatches = (ref: string | null) => !!ref && !!externalRef && ref.toLowerCase() === externalRef.toLowerCase();
       const ticketBy = new Map(tickets.map((t) => [t.id, t]));
 
       // Customers
@@ -120,6 +123,8 @@ export class SearchService {
             customerDisplayName: t.customer.displayName,
             deviceLabel: deviceLabel(t.device),
             status: statusRefOf(statuses, t.statusId),
+            // Sprint 7: "Previous system #4512" when the query is that number.
+            externalRef: refMatches(t.externalRef) ? t.externalRef : null,
           })),
         customers: customerHits
           .map((h) => customerBy.get(h.id))
@@ -153,7 +158,10 @@ export class SearchService {
       };
 
       // Enter jumps straight there for an exact ticket number, full IMEI or full serial (barcode scanners).
-      const exactTicket = ticketNumber !== null ? tickets.find((t) => t.number === ticketNumber) : undefined;
+      // Sprint 7 (contract ask 14): an imported ticket's old number, with or without "#"; "#4512" prefers the old number.
+      const byRef = tickets.find((t) => refMatches(t.externalRef));
+      const byNumber = ticketNumber !== null ? tickets.find((t) => t.number === ticketNumber) : undefined;
+      const exactTicket = q.q.trim().startsWith('#') ? (byRef ?? byNumber) : (byNumber ?? byRef);
       const normalized = q.q.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
       const exactDevice = devices.find((d) => d.imei === normalized || d.serial === normalized);
       // E38: a scanned "INV-00042" / "CN-00007" opens the document; the ticket wins only with the ticket prefix.

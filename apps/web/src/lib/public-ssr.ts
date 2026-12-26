@@ -64,12 +64,33 @@ export function normalizeIp(raw: string | null | undefined): string | null {
 }
 
 /**
- * The browser's IP as the front proxy reported it: the first hop of `x-forwarded-for`, else `x-real-ip`.
- * (The web server must sit behind a proxy that sets these; see TRUST_PROXY in the decision log.)
+ * How many proxies in front of the web server append to `X-Forwarded-For` (review SEC-13, same meaning as the API's
+ * numeric TRUST_PROXY): the client is the entry that many places from the right. Default 1 (one platform edge, or
+ * Next's own server adding the socket address). Non-numeric values (`loopback`…) also mean 1.
  */
-export function clientIpFrom(h: HeaderReader): string | null {
-  const first = h.get('x-forwarded-for')?.split(',')[0];
-  return normalizeIp(first) ?? normalizeIp(h.get('x-real-ip'));
+export function trustedHops(raw: string | undefined): number {
+  const n = Number(raw?.trim());
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1;
+}
+
+/**
+ * The browser's IP as the platform saw it (review SEC-13: never the left-most `X-Forwarded-For` entry, which the
+ * client writes itself):
+ *  1. on Vercel (`VERCEL=1`), `x-vercel-forwarded-for` / `x-real-ip`, which Vercel's edge sets and overwrites;
+ *  2. else the `X-Forwarded-For` entry `TRUST_PROXY` hops from the right (default the right-most);
+ *  3. else `x-real-ip`.
+ */
+export function clientIpFrom(h: HeaderReader, env: Record<string, string | undefined> = process.env): string | null {
+  if (env.VERCEL === '1') {
+    const v = normalizeIp(h.get('x-vercel-forwarded-for')?.split(',')[0]) ?? normalizeIp(h.get('x-real-ip'));
+    if (v) return v;
+  }
+  const hops = (h.get('x-forwarded-for') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (hops.length) return normalizeIp(hops[Math.max(0, hops.length - trustedHops(env.TRUST_PROXY))]);
+  return normalizeIp(h.get('x-real-ip'));
 }
 
 /**

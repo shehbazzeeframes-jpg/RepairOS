@@ -49,3 +49,5 @@ export * from './report-helpers';
 export * from './report-csv';
 export * from './reports';
 export * from './billing';
+// Sprint 7: product analytics allow-list (PB4.3)
+export * from './analytics';

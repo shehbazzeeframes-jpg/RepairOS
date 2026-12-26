@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 import { proxy } from '../proxy';
-import { newNonce, publicCsp, storageImgSources } from './csp';
+import { appCsp, cspMode, newNonce, pageKind, pageSecurity, publicCsp, staticCsp, storageImgSources } from './csp';
 
 describe('public pages CSP (M6)', () => {
   it('nonce scripts, strict-dynamic, no framing, no base, same-origin forms', () => {
@@ -46,5 +46,76 @@ describe('public pages CSP (M6)', () => {
       expect(res.headers.get('x-middleware-request-content-security-policy')).toBe(csp);
     }
     expect(proxy(new NextRequest('http://localhost/api/tickets')).headers.get('content-security-policy')).toBeNull();
+  });
+});
+
+describe('Sprint 7 S8: CSP on every page (SEC-05)', () => {
+  const DSN = 'https://pub123@o9.ingest.de.sentry.io/77';
+
+  it('classifies pages: public tokens, prebuilt site/help/legal, everything else is the app', () => {
+    expect(pageKind('/s/AbCdEfGhIjKlMnOpQrStUv')).toBe('public');
+    expect(pageKind('/u/x')).toBe('public');
+    for (const p of ['/help', '/help/import-customers', '/legal/terms', '/pricing']) expect(pageKind(p)).toBe('static');
+    for (const p of ['/', '/tickets/abc', '/print/invoices/1', '/sign-in', '/helpdesk', '/settings/general']) expect(pageKind(p)).toBe('app');
+  });
+
+  it('app policy: nonce + strict-dynamic, blob/data images, Sentry + PostHog connect, video frames (U10), lock-down', () => {
+    const csp = appCsp('n1', { imgSources: [], connectSources: ['https://o9.ingest.de.sentry.io', 'https://eu.i.posthog.com'], reportUri: 'https://r.example/x' });
+    expect(csp.split('; ')).toEqual([
+      "default-src 'self'",
+      "script-src 'self' 'nonce-n1' 'strict-dynamic'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' blob: data:",
+      "font-src 'self' data:",
+      "connect-src 'self' https://o9.ingest.de.sentry.io https://eu.i.posthog.com",
+      'frame-src https://www.youtube-nocookie.com https://player.vimeo.com',
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "base-uri 'none'",
+      "form-action 'self'",
+      'report-uri https://r.example/x',
+    ]);
+    expect(csp).not.toContain('unsafe-eval');
+  });
+
+  it('static policy: no nonce, no third-party connect, frames only on /help', () => {
+    expect(staticCsp({})).toContain("script-src 'self' 'unsafe-inline'");
+    expect(staticCsp({})).toContain("connect-src 'self';");
+    expect(staticCsp({})).toContain("frame-src 'none'");
+    expect(staticCsp({ videos: true })).toContain('frame-src https://www.youtube-nocookie.com https://player.vimeo.com');
+  });
+
+  it('report-only by default, enforced with CSP_MODE=enforce; public pages always enforced', () => {
+    expect(cspMode({})).toBe('report-only');
+    expect(cspMode({ CSP_MODE: 'enforce' })).toBe('enforce');
+    expect(pageSecurity('/tickets', {}).header).toBe('Content-Security-Policy-Report-Only');
+    expect(pageSecurity('/tickets', { CSP_MODE: 'enforce' }).header).toBe('Content-Security-Policy');
+    expect(pageSecurity('/s/AbCdEfGhIjKlMnOpQrStUv', {}).header).toBe('Content-Security-Policy');
+  });
+
+  it('reports go to Sentry for the sampled share only; Sentry/PostHog hosts only on app pages', () => {
+    const env = { NEXT_PUBLIC_SENTRY_DSN: DSN, NEXT_PUBLIC_POSTHOG_KEY: 'phc_x', CSP_REPORT_SAMPLE_RATE: '0.1' };
+    expect(pageSecurity('/tickets', env, () => 0.05).policy).toContain('report-uri https://o9.ingest.de.sentry.io/api/77/security/?sentry_key=pub123');
+    expect(pageSecurity('/tickets', env, () => 0.5).policy).not.toContain('report-uri');
+    expect(pageSecurity('/tickets', env).policy).toContain('connect-src \'self\' https://o9.ingest.de.sentry.io https://eu.i.posthog.com');
+    const site = pageSecurity('/pricing', env, () => 0).policy;
+    expect(site).not.toContain('posthog');
+    expect(site).toContain('report-uri');
+    expect(pageSecurity('/tickets', {}).policy).toContain("connect-src 'self';");
+  });
+
+  it('proxy: app pages get a nonce policy passed to the render; prebuilt pages none; /api untouched', () => {
+    const app = proxy(new NextRequest('http://localhost/tickets'));
+    const policy = app.headers.get('content-security-policy-report-only');
+    expect(policy).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+    expect(app.headers.get('x-middleware-request-content-security-policy')).toBe(policy);
+    const help = proxy(new NextRequest('http://localhost/help/getting-started'));
+    expect(help.headers.get('content-security-policy-report-only')).toContain("'unsafe-inline'");
+    expect(help.headers.get('x-middleware-request-content-security-policy')).toBeNull();
+    const api = proxy(new NextRequest('http://localhost/api/tickets', { headers: { 'x-repairos-internal': 'forged' } }));
+    expect(api.headers.get('content-security-policy')).toBeNull();
+    expect(api.headers.get('content-security-policy-report-only')).toBeNull();
+    expect(api.headers.get('x-middleware-request-x-repairos-internal')).toBeNull();
   });
 });

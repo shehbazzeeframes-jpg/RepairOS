@@ -256,6 +256,16 @@ export const PLATFORM_AUDIT_ACTIONS = [
 export const PlatformAuditAction = z.enum(PLATFORM_AUDIT_ACTIONS);
 export type PlatformAuditAction = z.infer<typeof PlatformAuditAction>;
 
+/**
+ * Sprint 7 §3 imports (entity Shop as `products.imported`, the batch id in `after`; counts and ids only, never personal
+ * data, G18):
+ * - `customers.imported` after `{ batchId, rowCount, created, devices, filled, skipped, merged, errors }`;
+ * - `tickets.imported` after `{ batchId, rowCount, created, customersCreated, skipped, errors, numberFrom, numberTo }`;
+ * - `import.undone` after `{ batchId, kind, customers, devices, tickets, counterResetTo }`.
+ * Review SEC-09: `customer.export_refused` (entity Customer) after `{ reason: 'TOO_LARGE', plannedBytes, files, limitBytes }`.
+ */
+export const SPRINT7_AUDIT_ACTIONS = ['customers.imported', 'tickets.imported', 'import.undone', 'customer.export_refused'] as const;
+
 /** Every audit action (Sprint 1, 2, 3, 4, 5, 6, then 7). */
 export const AUDIT_ACTIONS = [
   ...SPRINT1_AUDIT_ACTIONS,
@@ -266,6 +276,7 @@ export const AUDIT_ACTIONS = [
   ...SPRINT5_AUDIT_ACTIONS,
   ...SPRINT6_AUDIT_ACTIONS,
   ...SPRINT7_ACCOUNT_AUDIT_ACTIONS,
+  ...SPRINT7_AUDIT_ACTIONS,
 ] as const;
 
 export const AuditAction = z.enum(AUDIT_ACTIONS);
@@ -322,6 +333,8 @@ export const AuditActionGroup = z.enum([
   // Sprint 6
   'billing',
   'reports',
+  // Sprint 7
+  'imports',
 ]);
 export type AuditActionGroup = z.infer<typeof AuditActionGroup>;
 
@@ -340,6 +353,7 @@ export const AUDIT_ACTION_GROUP_LABELS: Record<AuditActionGroup, string> = {
   sales: 'Sales & payments',
   billing: 'Billing',
   reports: 'Reports',
+  imports: 'Imports',
 };
 
 export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: AuditActionGroup; entityType: AuditEntityType }> = {
@@ -368,6 +382,7 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'customer.archived': { label: 'Archived customer', group: 'customers', entityType: 'Customer' },
   'customer.restored': { label: 'Restored customer', group: 'customers', entityType: 'Customer' },
   'customer.exported': { label: 'Exported customer data', group: 'customers', entityType: 'Customer' },
+  'customer.export_refused': { label: 'Customer export refused (too large)', group: 'customers', entityType: 'Customer' },
   'customer.erased': { label: 'Erased customer', group: 'customers', entityType: 'Customer' },
   'device.passcode_viewed': { label: 'Viewed device passcode', group: 'customers', entityType: 'Device' },
   'device.passcode_changed': { label: 'Changed device passcode', group: 'customers', entityType: 'Device' },
@@ -399,6 +414,9 @@ export const AUDIT_ACTION_META: Record<AuditAction, { label: string; group: Audi
   'public_link.revoked': { label: 'Reset status link', group: 'customers', entityType: 'Ticket' },
   'product.cost_changed': { label: 'Changed average cost', group: 'inventory', entityType: 'Product' },
   'products.imported': { label: 'Imported products', group: 'inventory', entityType: 'Shop' },
+  'customers.imported': { label: 'Imported customers', group: 'imports', entityType: 'Shop' },
+  'tickets.imported': { label: 'Imported open repairs', group: 'imports', entityType: 'Shop' },
+  'import.undone': { label: 'Undid an import', group: 'imports', entityType: 'Shop' },
   'product_category.created': { label: 'Added category', group: 'inventory', entityType: 'ProductCategory' },
   'product_category.updated': { label: 'Renamed category', group: 'inventory', entityType: 'ProductCategory' },
   'product_category.deleted': { label: 'Deleted category', group: 'inventory', entityType: 'ProductCategory' },

@@ -27,10 +27,12 @@ export type UpdateSalesSettingsData = ReturnType<typeof UpdateSalesSettingsInput
 const STALE = 'Someone else changed these settings. Reload to see their changes.';
 const WHOLE_RUPEES = 'Use whole rupees';
 
-interface StoredMethod {
+export interface StoredMethod {
   id: string;
   label: string;
   active: boolean;
+  /** Sprint 7: system methods (`PAID_BEFORE_REPAIROS`) keep their label and can't be removed. */
+  systemKey?: 'PAID_BEFORE_REPAIROS';
 }
 
 /** Number and flag fields: their values go into the audit payload (story ST1.2: no free text). */
@@ -80,6 +82,7 @@ async function toDto(tx: ScopedTx, row: ShopSalesSettings): Promise<SalesSetting
     label: m.label,
     active: m.active,
     usedCount: used.get(m.id) ?? 0,
+    ...(m.systemKey ? { systemKey: m.systemKey } : {}),
   }));
   return {
     invoicePrefix: row.invoicePrefix,
@@ -201,11 +204,20 @@ export class SalesSettingsService {
             return;
           }
           seen.add(m.id);
+          const prior = byId.get(m.id)!;
+          // Sprint 7 (IM4.8): a system method ("Paid before RepairOS") can be switched off, not renamed.
+          if (prior.systemKey) {
+            if (m.label !== prior.label) issues.push({ path: ['otherPaymentMethods', i, 'label'], message: "This method's name can't be changed" });
+            methods!.push({ id: m.id, label: prior.label, active: m.active, systemKey: prior.systemKey });
+            return;
+          }
           methods!.push({ id: m.id, label: m.label, active: m.active });
         } else {
           methods!.push({ id: randomUUID(), label: m.label, active: m.active });
         }
       });
+      const removedSystem = current.find((m) => m.systemKey && !seen.has(m.id));
+      if (removedSystem) issues.push({ path: ['otherPaymentMethods'], message: `${removedSystem.label} can't be removed. Switch it off instead.` });
       const removedUsed = current.find((m) => !seen.has(m.id) && (used.get(m.id) ?? 0) > 0);
       if (issues.length === 0 && removedUsed)
         throw apiError('PAYMENT_METHOD_IN_USE', { label: removedUsed.label }, undefined, {

@@ -145,5 +145,7 @@ export interface TicketEventDataByType {
   signature_captured: { attachmentId: string; context: 'INTAKE' | 'PICKUP' | 'QUOTE'; signerName: string | null; termsVersionNumber: number | null };
   /** "Printed intake receipt" / "Reprinted intake receipt (copy 2)". */
   printed: { document: 'intake_receipt' | 'device_label'; format: string; copy: number; copies: number };
+  /** Sprint 7: an imported open repair's first event (no `created`, so the outbox never plans a message). */
+  imported: { externalRef: string; originalCheckedInAt: string | null; importBatchId: string };
 }
 export type TicketEventKind = keyof TicketEventDataByType;

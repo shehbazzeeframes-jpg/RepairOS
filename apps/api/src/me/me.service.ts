@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { bannerFor, hasPermission, type MeResponse, permissionsFor, shouldPromptTwoFactor } from '@repairos/contracts';
 import { AccountService } from '../account/account.service';
 import { backupCodesLeft } from '../auth/auth-front';
 import { FeatureFlagsService } from '../beta/feature-flags.service';
+import { ACTIVE_IMPORT_STATUSES, bannerFor, hasPermission, type ImportBatchStatus, importKindParamOf, type MeResponse, permissionsFor, shouldPromptTwoFactor } from '@repairos/contracts';
 import type { AuthContext } from '../auth/auth-context';
 import { forbidden } from '../common/errors';
 import { BillingAccessService } from '../billing/billing-access.service';
@@ -79,6 +79,17 @@ export class MeService {
       }),
       lastSeenChangelogAt: userRow?.lastSeenChangelogAt?.toISOString() ?? null,
     };
+    // Sprint 7 (contract ask 17): the shop's running import, for users who can import.
+    let runningImport: MeResponse['runningImport'];
+    if (activeShop && role && hasPermission(role, 'data.import')) {
+      const b = await this.prisma.forShop({ shopId: activeShop.id, userId }).client.importBatch.findFirst({
+        where: { status: { in: [...ACTIVE_IMPORT_STATUSES] } },
+        select: { id: true, kind: true, status: true, createdByUserId: true },
+      });
+      if (b) {
+        runningImport = { batchId: b.id, kind: importKindParamOf(b.kind as 'CUSTOMERS' | 'TICKETS'), status: b.status as ImportBatchStatus, startedByMe: b.createdByUserId === userId };
+      }
+    }
 
     return {
       user,
@@ -102,6 +113,7 @@ export class MeService {
       shopCreation: await this.shops.creationState(userId).then(({ owned: _owned, ...c }) => c),
       flags,
       dismissedAnnouncementIds: await this.account.dismissedAnnouncementIds(userId, now),
+      ...(runningImport ? { runningImport } : {}),
     };
   }
 

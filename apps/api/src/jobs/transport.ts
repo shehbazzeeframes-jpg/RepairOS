@@ -18,6 +18,8 @@ export const TOPICS = {
   email: 'repairos-email',
   messages: 'repairos-messages',
   notify: 'repairos-notify',
+  /** Sprint 7 §3.3: customer / ticket import batches (run, resume, undo). */
+  import: 'repairos-import',
 } as const;
 export type Topic = (typeof TOPICS)[keyof typeof TOPICS];
 
@@ -25,6 +27,17 @@ export type Topic = (typeof TOPICS)[keyof typeof TOPICS];
 export interface NotifyTickJob {
   reason: 'kick' | 'rearm' | 'cron';
 }
+
+/** One step of an import batch (the runner processes chunks until done or its time budget, then re-queues itself). */
+export interface ImportJob {
+  shopId: string;
+  batchId: string;
+  op: 'run' | 'undo';
+}
+
+/** BullMQ queue of import jobs (processed by the API process itself, ImportWorker). */
+export const IMPORT_QUEUE = 'import';
+export const IMPORT_JOB = 'import-batch';
 
 export interface SendOpts {
   delaySeconds?: number;
@@ -39,6 +52,8 @@ export interface JobTransport {
   sendMessage(job: SendMessageJob, opts?: SendOpts): Promise<void>;
   /** Asks for a notification tick (outbox → planned messages, due messages → `messages`). */
   kickNotifications(job: NotifyTickJob, opts?: SendOpts): Promise<void>;
+  /** Sprint 7: one import step. `idempotencyKey` dedupes a repeated enqueue of the same step. */
+  sendImport(job: ImportJob, opts?: SendOpts): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -78,6 +93,10 @@ export class VercelQueueTransport implements JobTransport {
     return this.publish(TOPICS.notify, job, opts);
   }
 
+  sendImport(job: ImportJob, opts?: SendOpts): Promise<void> {
+    return this.publish(TOPICS.import, job, opts);
+  }
+
   async close(): Promise<void> {}
 }
 
@@ -98,6 +117,7 @@ export class BullmqTransport implements JobTransport {
   readonly kind = 'bullmq' as const;
   private email: Queue<SendEmailJobData> | null = null;
   private messages: Queue<SendMessageJob> | null = null;
+  private imports: Queue<ImportJob> | null = null;
 
   constructor(
     private readonly redisUrl: string,
@@ -122,9 +142,22 @@ export class BullmqTransport implements JobTransport {
   /** apps/worker ticks every 15 s on its own. */
   async kickNotifications(): Promise<void> {}
 
+  async sendImport(job: ImportJob, opts?: SendOpts): Promise<void> {
+    this.imports ??= new Queue<ImportJob>(IMPORT_QUEUE, { connection: redisConnection(this.redisUrl) });
+    await this.imports.add(IMPORT_JOB, job, {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: 100,
+      removeOnFail: 500,
+      ...(opts?.delaySeconds ? { delay: Math.ceil(opts.delaySeconds * 1000) } : {}),
+      ...(opts?.idempotencyKey ? { jobId: opts.idempotencyKey } : {}),
+    });
+  }
+
   async close(): Promise<void> {
     await this.email?.close();
     await this.messages?.close();
+    await this.imports?.close();
   }
 }
 
@@ -155,6 +188,10 @@ export class InlineTransport implements JobTransport {
 
   async kickNotifications(job: NotifyTickJob, opts?: SendOpts): Promise<void> {
     this.record(TOPICS.notify, job, opts);
+  }
+
+  async sendImport(job: ImportJob, opts?: SendOpts): Promise<void> {
+    this.record(TOPICS.import, job, opts);
   }
 
   /** Removes and returns everything recorded so far. */

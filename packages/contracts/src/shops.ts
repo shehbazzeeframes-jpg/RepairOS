@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { BillingProviderName, MeBilling, ShopCreation } from './billing';
 import { MeUserSecurity } from './account';
-import { FeatureFlagsSchema, SignupMode } from './beta';
+import { FeatureFlagsSchema } from './beta';
 import { IsoDateTime } from './common';
+import { MeRunningImport } from './imports';
 import { CountryCode, CurrencyCode } from './markets';
 import { Permission } from './permissions';
+import { SignupMode } from './site';
 import { Role } from './roles';
 import {
   checkCountryFields,
@@ -302,6 +304,11 @@ export const MeResponse = z.object({
   flags: FeatureFlagsSchema.optional(),
   /** Sprint 7 (PB2.2): announcements this user dismissed in the last 90 days. */
   dismissedAnnouncementIds: z.array(z.string()).optional(),
+  /**
+   * Sprint 7 (contract ask 17): the active shop's running import (QUEUED / RUNNING / UNDOING), for users with
+   * `data.import`; absent otherwise.
+   */
+  runningImport: MeRunningImport.optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

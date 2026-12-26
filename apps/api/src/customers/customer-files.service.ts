@@ -17,7 +17,7 @@ import {
 } from '@repairos/contracts';
 import type { ScopedTx } from '@repairos/db';
 import type { Actor } from '../auth/auth-context';
-import { ZipWriter } from '../common/zip';
+import { ZipStream, type ZipSink } from '../common/zip';
 import { FileStorageService } from '../files/storage.service';
 import type { ShopInfo } from '../repair/read';
 
@@ -46,6 +46,8 @@ interface PlannedFile {
   kind: 'PHOTO' | 'SIGNATURE';
   contentType: 'image/jpeg' | 'image/png';
   storageKey: string;
+  /** Stored size (the export's size cap is checked from these before anything is read). */
+  byteSize: number;
   createdAt: Date;
 }
 
@@ -53,6 +55,11 @@ export interface ExportPlan {
   json: CustomerExportJson;
   files: PlannedFile[];
   counts: { photos: number; signatures: number; messages: number; quoteDecisions: number; invoices: number; payments: number; creditNotes: number };
+}
+
+/** The customer export ran past its time budget after the response started (review SEC-09). */
+export class ExportDeadlineError extends Error {
+  override name = 'ExportDeadlineError';
 }
 
 /** Customer export ZIP and erase of files/decision data (story PH6, B17). */
@@ -83,7 +90,7 @@ export class CustomerFilesService {
     const files: PlannedFile[] = atts.map((a) => {
       const ticketNumber = numberBy.get(a.ticketId!)!;
       const contentType = a.contentType as 'image/jpeg' | 'image/png';
-      return { path: customerExportFilePath(ticketNumber, a.id, contentType), attachmentId: a.id, ticketNumber, kind: a.kind as 'PHOTO' | 'SIGNATURE', contentType, storageKey: a.storageKey, createdAt: a.createdAt };
+      return { path: customerExportFilePath(ticketNumber, a.id, contentType), attachmentId: a.id, ticketNumber, kind: a.kind as 'PHOTO' | 'SIGNATURE', contentType, storageKey: a.storageKey, byteSize: a.byteSize, createdAt: a.createdAt };
     });
     const messages = await this.messaging.exportMessages(tx, customerId, numberBy);
     const sales = await this.exportSales(tx, customerId, numberBy);
@@ -209,12 +216,34 @@ export class CustomerFilesService {
     };
   }
 
-  /** Reads the files (after the read transaction) and builds the ZIP: manifest.json, customer.json, files/. */
-  async zip(actor: Actor, shop: ShopInfo, customerId: string, plan: ExportPlan, ticketCount: number, deviceCount: number, now = new Date()): Promise<Buffer> {
-    const zip = new ZipWriter(now);
+  /** Upper bound of the archive size (files as stored + JSON + headers), checked before anything is streamed. */
+  static plannedBytes(plan: ExportPlan): number {
+    const json = Buffer.byteLength(JSON.stringify(plan.json));
+    return plan.files.reduce((n, f) => n + f.byteSize + 200, json * 2 + 64 * 1024);
+  }
+
+  /**
+   * Streams the ZIP to `sink` (after the read transaction; review SEC-09): customer.json, then files/ one at a time
+   * (only one file body in memory), then manifest.json (it carries each file's size and sha256, so it comes last).
+   * Stops with `ExportDeadlineError` once `deadline` passes (the caller aborts the response).
+   */
+  async streamZip(
+    actor: Actor,
+    shop: ShopInfo,
+    customerId: string,
+    plan: ExportPlan,
+    ticketCount: number,
+    deviceCount: number,
+    sink: ZipSink,
+    opts: { now?: Date; deadline?: number } = {},
+  ): Promise<void> {
+    const now = opts.now ?? new Date();
+    const zip = new ZipStream(sink, now);
+    const overdue = () => opts.deadline !== undefined && Date.now() > opts.deadline;
+    await zip.add(CUSTOMER_EXPORT_ZIP_LAYOUT.customer, Buffer.from(JSON.stringify(plan.json, null, 2)));
     const entries: CustomerExportFile[] = [];
-    const bodies: { path: string; data: Buffer }[] = [];
     for (const f of plan.files) {
+      if (overdue()) throw new ExportDeadlineError();
       const data = await this.storage.get(actor.shopId, f.storageKey);
       if (!data) continue; // a file deleted meanwhile is left out of the manifest too
       entries.push({
@@ -227,7 +256,7 @@ export class CustomerFilesService {
         sha256: createHash('sha256').update(data).digest('hex'),
         createdAt: f.createdAt.toISOString(),
       });
-      bodies.push({ path: f.path, data });
+      await zip.add(f.path, data, { compress: false });
     }
     const manifest: CustomerExportManifest = {
       formatVersion: CUSTOMER_EXPORT_FORMAT_VERSION,
@@ -247,10 +276,8 @@ export class CustomerFilesService {
       },
       files: entries,
     };
-    zip.add(CUSTOMER_EXPORT_ZIP_LAYOUT.manifest, Buffer.from(JSON.stringify(manifest, null, 2)));
-    zip.add(CUSTOMER_EXPORT_ZIP_LAYOUT.customer, Buffer.from(JSON.stringify(plan.json, null, 2)));
-    for (const b of bodies) zip.add(b.path, b.data, { compress: false });
-    return zip.toBuffer();
+    await zip.add(CUSTOMER_EXPORT_ZIP_LAYOUT.manifest, Buffer.from(JSON.stringify(manifest, null, 2)));
+    await zip.finish();
   }
 
   /** Erase dialog counts (the messaging counts come from phase B). */

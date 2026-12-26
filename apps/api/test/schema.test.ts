@@ -102,6 +102,7 @@ const SECURITY_DEFINER_FUNCTIONS: Record<string, string> = {
   app_pilot_shop_ids: 'flags:set --all-pilots support CLI: ids only; refuses a tenant transaction',
   app_public_link_by_token_hash: 'public status page: link id + shopId for a token hash',
   app_purge_billing_webhook_events: 'retention purge',
+  app_purge_import_batch_rows: 'retention purge of applied import rows (imports engineer)',
   app_purge_messaging: 'retention purge',
   app_purge_ticket_idempotency_keys: 'retention purge',
   app_record_billing_webhook_event: 'Stripe webhook dedupe',

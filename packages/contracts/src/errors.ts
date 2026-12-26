@@ -181,6 +181,14 @@ export const ApiErrorCode = z.enum([
   'PILOT_CODE_INVALID',
   'SUBSCRIPTION_NOT_NEEDED',
   'ITEM_NOT_SKIPPABLE',
+  // Sprint 7
+  'CUSTOMER_EXPORT_TOO_LARGE',
+  // Sprint 7 §3.6 imports
+  'IMPORT_TOO_LARGE',
+  'IMPORT_IN_PROGRESS',
+  'IMPORT_UNDO_BLOCKED',
+  'IMPORT_UNDO_EXPIRED',
+  'IMPORT_RESUME_NOT_ALLOWED',
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
@@ -341,6 +349,12 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   PILOT_CODE_INVALID: 400,
   SUBSCRIPTION_NOT_NEEDED: 409,
   ITEM_NOT_SKIPPABLE: 400,
+  CUSTOMER_EXPORT_TOO_LARGE: 413,
+  IMPORT_TOO_LARGE: 413,
+  IMPORT_IN_PROGRESS: 409,
+  IMPORT_UNDO_BLOCKED: 409,
+  IMPORT_UNDO_EXPIRED: 409,
+  IMPORT_RESUME_NOT_ALLOWED: 409,
 };
 
 /** Default user-facing messages (the API may substitute {placeholders} with real values). */
@@ -504,6 +518,12 @@ export const API_ERROR_MESSAGES: Partial<Record<ApiErrorCode, string>> = {
   PILOT_CODE_INVALID: "This code isn't valid. Check the link or contact us.",
   SUBSCRIPTION_NOT_NEEDED: "This shop is complimentary, so there's nothing to pay yet.",
   ITEM_NOT_SKIPPABLE: "This step can't be skipped.",
+  CUSTOMER_EXPORT_TOO_LARGE: "This customer's export is larger than {limitMb} MB. Contact support to get it.",
+  IMPORT_TOO_LARGE: 'This file has {rowCount} rows. Split it into files of up to {maxRows}.',
+  IMPORT_IN_PROGRESS: 'An import is running. You can start another one when it finishes.',
+  IMPORT_UNDO_BLOCKED: "This import can't be undone: some of what it created has been used since.",
+  IMPORT_UNDO_EXPIRED: 'Undo was available until {until}.',
+  IMPORT_RESUME_NOT_ALLOWED: "This import can't be resumed. Import the file again: rows already imported are skipped.",
 };
 
 /** Message for 409 TRANSITION_NOT_ALLOWED when trying to collect an open/waiting ticket (§5.4). */

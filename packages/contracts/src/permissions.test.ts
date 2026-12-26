@@ -9,6 +9,7 @@ import {
   SPRINT4_ENFORCED_PERMISSIONS,
   SPRINT5_ENFORCED_PERMISSIONS,
   SPRINT6_ENFORCED_PERMISSIONS,
+  SPRINT7_ENFORCED_PERMISSIONS,
   canEditTimeEntry,
   canManageRole,
   hasPermission,
@@ -133,7 +134,7 @@ describe('Sprint 4 permissions (story §0, R1)', () => {
       expect(hasPermission('TECHNICIAN', p), p).toBe(false);
     }
   });
-  it('data.import stays unused (reserved for onboarding import); product CSV uses inventory.manage', () => {
+  it('data.import is Owner/Manager only (Sprint 7 customer and ticket imports); product CSV uses inventory.manage', () => {
     expect(hasPermission('FRONT_DESK', 'data.import')).toBe(false);
     expect(hasPermission('MANAGER', 'data.import')).toBe(true);
   });
@@ -199,5 +200,15 @@ describe('Sprint 6 enforced permissions', () => {
     for (const r of ['FRONT_DESK', 'TECHNICIAN'] as const) {
       for (const p of SPRINT6_ENFORCED_PERMISSIONS) expect(hasPermission(r, p), `${r} ${p}`).toBe(false);
     }
+  });
+});
+
+describe('Sprint 7 permissions (story §0, G1)', () => {
+  it('enforces data.import for Owner and Manager only', () => {
+    expect([...SPRINT7_ENFORCED_PERMISSIONS]).toEqual(['data.import']);
+    expect(hasPermission('OWNER', 'data.import')).toBe(true);
+    expect(hasPermission('MANAGER', 'data.import')).toBe(true);
+    expect(hasPermission('FRONT_DESK', 'data.import')).toBe(false);
+    expect(hasPermission('TECHNICIAN', 'data.import')).toBe(false);
   });
 });

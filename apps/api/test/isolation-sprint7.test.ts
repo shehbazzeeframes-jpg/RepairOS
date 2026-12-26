@@ -15,7 +15,7 @@ let appDb: PrismaClient;
 let a: OwnerWithShop;
 let b: OwnerWithShop;
 
-const support = { topic: 'QUESTION', message: 'How do I print labels?', context: { path: '/settings/printing' } };
+const support = { topic: 'QUESTION', message: 'How do I print labels?', context: { path: '/settings/printing', appVersion: 'web-1', browser: 'Chrome' } };
 
 beforeAll(async () => {
   app = await createTestApp();

@@ -19,6 +19,8 @@ interface Row {
   tour: boolean;
   printed: boolean;
   twoFactor: boolean;
+  importedCustomers: boolean;
+  importedTickets: boolean;
   skips: string[] | null;
   flagOverrides: Record<string, boolean> | null;
 }
@@ -31,9 +33,9 @@ export interface GettingStartedState {
 
 /**
  * Sprint 7 (OB1, G21): + watch_tour (tour opened), print_test (any print logged: ticket `printed` event or a sales
- * document print), two_factor (the viewing owner has 2FA on), import_customers / import_tickets (done only by
- * skipping until the import batches land; import_tickets is listed only with the `import.openTickets` flag, two_factor
- * only with `security.2faPrompt`). A
+ * document print), two_factor (the viewing owner has 2FA on), import_customers / import_tickets (a COMPLETED or
+ * COMPLETED_WITH_ERRORS import batch of that kind; an undone batch no longer counts; import_tickets is listed only with
+ * the `import.openTickets` flag, two_factor only with `security.2faPrompt`). A
  * skipped item counts as done (`skipped: true`); skips are stored per shop (shop_onboarding_skips).
  */
 export async function gettingStartedState(
@@ -63,14 +65,16 @@ export async function gettingStartedState(
            (s."tourOpenedAt" IS NOT NULL) AS "tour",
            (EXISTS (SELECT 1 FROM "ticket_events" te WHERE te."shopId" = s."id" AND te."type" = 'printed')
              OR EXISTS (SELECT 1 FROM "sales_document_prints" sp WHERE sp."shopId" = s."id")) AS "printed",
+           EXISTS (SELECT 1 FROM "import_batches" ib WHERE ib."shopId" = s."id" AND ib."kind" = 'CUSTOMERS' AND ib."status" IN ('COMPLETED', 'COMPLETED_WITH_ERRORS')) AS "importedCustomers",
+           EXISTS (SELECT 1 FROM "import_batches" ib WHERE ib."shopId" = s."id" AND ib."kind" = 'TICKETS' AND ib."status" IN ('COMPLETED', 'COMPLETED_WITH_ERRORS')) AS "importedTickets",
            COALESCE((SELECT u."twoFactorEnabled" FROM "users" u WHERE u."id" = ${userId}), false) AS "twoFactor",
            (SELECT array_agg(k."itemKey") FROM "shop_onboarding_skips" k WHERE k."shopId" = s."id") AS "skips",
            (SELECT json_object_agg(f."flagKey", f."enabled") FROM "shop_feature_flags" f WHERE f."shopId" = s."id") AS "flagOverrides"
       FROM "shops" s WHERE s."id" = ${shopId}`;
   const done: Record<GettingStartedItemKey, boolean> = {
     watch_tour: !!r?.tour,
-    import_customers: false,
-    import_tickets: false,
+    import_customers: !!r?.importedCustomers,
+    import_tickets: !!r?.importedTickets,
     print_test: !!r?.printed,
     two_factor: !!r?.twoFactor,
     shop_details: !!r?.shopDetails,

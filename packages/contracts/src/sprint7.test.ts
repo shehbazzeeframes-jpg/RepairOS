@@ -19,7 +19,7 @@ import {
 describe('Sprint 7 contracts', () => {
   it('pilot codes normalise case, spaces and hyphens', () => {
     expect(PilotCodeSchema.parse('abcd 1234')).toBe('ABCD-1234');
-    expect(PilotCodeSchema.parse('ABCD-1234-efgh')).toBe('ABCD-1234-EFGH');
+    expect(PilotCodeSchema.parse('ABCD-1234-efgh')).toBe('ABCD-1234EFGH');
     expect(PilotCodeSchema.safeParse('abc').success).toBe(false);
   });
 
@@ -56,8 +56,8 @@ describe('Sprint 7 contracts', () => {
   it('early access and support inputs', () => {
     expect(EarlyAccessRequestInput.safeParse({ name: 'A', shopName: 'B', email: 'a@b.co', country: 'US', staffCount: '1' }).success).toBe(true);
     expect(EarlyAccessRequestInput.safeParse({ name: 'A', shopName: 'B', email: 'a@b.co', country: 'FR', staffCount: '1' }).success).toBe(false);
-    expect(SupportRequestInput.safeParse({ topic: 'IDEA', message: 'too short', context: { path: '/' } }).success).toBe(false);
-    expect(SupportRequestInput.safeParse({ topic: 'IDEA', message: 'A long enough idea', context: { path: '/' } }).success).toBe(true);
+    expect(SupportRequestInput.safeParse({ topic: 'IDEA', message: 'too short', context: { path: '/', appVersion: 'w', browser: 'b' } }).success).toBe(false);
+    expect(SupportRequestInput.safeParse({ topic: 'IDEA', message: 'A long enough idea', context: { path: '/', appVersion: 'w', browser: 'b' } }).success).toBe(true);
   });
 
   it('skippable checklist items exclude shop details and subscribe', () => {

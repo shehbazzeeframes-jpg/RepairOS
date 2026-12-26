@@ -55,7 +55,7 @@ describe('PB1: sign-up config and pilot codes', () => {
     const check = (code: string) => request(coded.getHttpServer()).post('/api/pilot-codes/check').set('Origin', APP_URL).send({ code });
     const ok = await check(created.code.toLowerCase().replace('-', ' '));
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ valid: true, market: 'GB', complimentaryDays: 30 });
+    expect(ok.body).toEqual({ market: 'GB', complimentaryDays: 30 });
     for (const bad of ['ZZZZ-ZZZZ', 'x']) {
       const res = await check(bad);
       expect(res.status).toBe(400);
@@ -77,7 +77,7 @@ describe('PB1: sign-up config and pilot codes', () => {
     const { userId } = await signUp(agent, 'Pia Pilot', uniqueEmail('pilot'), { pilotCode: code });
     expect((await adminDb.pilotCode.findUniqueOrThrow({ where: { id } })).usedCount).toBe(1);
     expect((await adminDb.user.findUniqueOrThrow({ where: { id: userId } })).pendingPilotCodeId).toBe(id);
-    expect((await agent.get('/api/onboarding/defaults').expect(200)).body).toEqual({ lockedCountry: 'GB', pilot: { complimentaryDays: 30 } });
+    expect((await agent.get('/api/onboarding/defaults').expect(200)).body).toEqual({ lockedCountry: 'GB' });
 
     const wrongCountry = await agent.post('/api/shops').send({ name: 'Pilot Shop', country: 'US' });
     expect(wrongCountry.status).toBe(400);
@@ -142,7 +142,7 @@ describe('PB1.6: early access', () => {
 });
 
 describe('CS1: contact support', () => {
-  const input = { topic: 'BROKEN', message: 'The printer prints blank receipts.', context: { path: '/tickets/abc?token=secret#x', appVersion: 'web-1', browser: 'Chrome' } };
+  const input = { topic: 'BROKEN', message: 'The printer prints blank receipts.', context: { path: '/tickets/abc', appVersion: 'web-1', browser: 'Chrome' } };
 
   it('stores with server-side context, emails support (reply-to the user) and a copy; 5 per hour', async () => {
     const owner = await ownerWithShop(app);
@@ -153,10 +153,11 @@ describe('CS1: contact support', () => {
     expect(row.emailedAt).not.toBeNull();
     const toSupport = (await emailsTo(SUPPORT)).find((m) => m.text.includes(res.body.id));
     expect(toSupport?.subject).toMatch(/^\[Support\] Something's broken/);
-    expect(toSupport?.text).not.toContain('token=secret');
     expect((await lastEmailTo(owner.email))?.subject).toBe('We got your message');
 
     expect((await owner.agent.post('/api/support/requests').send({ ...input, message: 'short' })).status).toBe(400);
+    // The path is a path only (site.ts SupportRequestContext): a query string (could hold a token) → 400.
+    expect((await owner.agent.post('/api/support/requests').send({ ...input, context: { ...input.context, path: '/x?token=secret' } })).status).toBe(400);
     for (let i = 0; i < 4; i++) await owner.agent.post('/api/support/requests').send(input).expect(201);
     const limited = await owner.agent.post('/api/support/requests').send(input);
     expect(limited.status).toBe(429);
@@ -194,6 +195,17 @@ describe('OB1: getting started additions and skips', () => {
     // import_tickets only with the pilot flag.
     await setFlag(appDb, { shop: owner.shopId, flag: 'import.openTickets', on: true, note: 'pilot' });
     expect((await items()).map((i) => i.key)).toContain('import_tickets');
+
+    // A completed import batch marks the import item done; an undone one does not.
+    const batch = (status: string) => ({
+      shopId: owner.shopId, kind: 'CUSTOMERS', status, fileName: 'c.csv', previewId: randomUUID(), rowCount: 1, mapping: {}, createdByUserId: owner.userId,
+      ...(status === 'UNDONE' ? { undoneAt: new Date() } : {}),
+    });
+    await adminDb.importBatch.create({ data: batch('UNDONE') });
+    expect((await items()).find((i) => i.key === 'import_customers')?.done).toBe(false);
+    await adminDb.importBatch.create({ data: batch('COMPLETED_WITH_ERRORS') });
+    expect((await items()).find((i) => i.key === 'import_customers')?.done).toBe(true);
+    expect((await items()).find((i) => i.key === 'import_tickets')?.done).toBe(false);
   });
 });
 

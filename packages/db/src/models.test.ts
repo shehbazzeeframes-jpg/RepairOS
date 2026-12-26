@@ -47,7 +47,8 @@ describe('model classification', () => {
     const SPRINT6 = ['BillingWebhookEvent', 'ShopBilling', 'ShopSmsCredits', 'SmsCreditGrant'];
     expect(SPRINT6.every((m) => TENANT_MODELS.includes(m))).toBe(true);
     // Sprint 7: per-shop feature flags, support requests and onboarding skips (RLS + isolation tests).
-    const SPRINT7 = ['ShopFeatureFlag', 'ShopOnboardingSkip', 'SupportRequest'];
+    // Sprint 7 §3.6: import batches and their rows (RLS + isolation tests in apps/api/test/imports.test.ts).
+    const SPRINT7 = ['ImportBatch', 'ImportBatchRow', 'ShopFeatureFlag', 'ShopOnboardingSkip', 'SupportRequest'];
     expect(SPRINT7.every((m) => TENANT_MODELS.includes(m))).toBe(true);
     const listed = [...SPRINT3A, ...SPRINT4, ...SPRINT5, ...SPRINT6, ...SPRINT7];
     expect([...TENANT_MODELS].filter((m) => !listed.includes(m)).sort()).toEqual([

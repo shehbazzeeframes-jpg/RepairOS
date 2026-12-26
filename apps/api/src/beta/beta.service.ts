@@ -9,7 +9,7 @@ import {
   type SignupConfigResponse,
   SUPPORT_TOPIC_LABELS,
   supportSafePath,
-  type SupportRequestContext,
+  type SupportRequestStoredContext,
   type SupportRequestCreated,
   type SupportRequestInput,
 } from '@repairos/contracts';
@@ -51,7 +51,6 @@ export class BetaService {
     const terms = await findUsablePilotCode(this.prisma.base, code);
     if (!terms) throw apiError('PILOT_CODE_INVALID');
     return {
-      valid: true,
       ...(terms.market ? { market: terms.market } : {}),
       ...(terms.complimentaryDays ? { complimentaryDays: terms.complimentaryDays } : {}),
     };
@@ -60,7 +59,7 @@ export class BetaService {
   async onboardingDefaults(userId: string): Promise<OnboardingDefaultsResponse> {
     const pilot = await this.shops.pendingPilot(userId);
     if (!pilot) return {};
-    return { ...(pilot.market ? { lockedCountry: pilot.market } : {}), pilot: { complimentaryDays: pilot.complimentaryDays } };
+    return pilot.market ? { lockedCountry: pilot.market } : {};
   }
 
   /** PB1.6: stored, then emailed to the support inbox (when SUPPORT_EMAIL is set). The honeypot is handled by the caller. */
@@ -90,7 +89,7 @@ export class BetaService {
     const db = this.prisma.forShop({ shopId: actor.shopId, userId: actor.userId });
     const { row, context } = await db.tx(async (tx) => {
       const shop = await tx.shop.findFirstOrThrow({ select: { name: true, country: true } });
-      const context: SupportRequestContext = {
+      const context: SupportRequestStoredContext = {
         shopId: actor.shopId,
         shopName: shop.name,
         role: actor.role,

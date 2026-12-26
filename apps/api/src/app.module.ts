@@ -72,6 +72,7 @@ import { SALES_CONTROLLERS, SALES_PROVIDERS } from './sales/sales.module';
 import { SALES_PRINT_CONTROLLERS, SALES_PRINT_PROVIDERS } from './sales-print/sales-print.module';
 import { REPORTS_CONTROLLERS, REPORTS_PROVIDERS } from './reports/reports.module';
 import { BILLING_CONTROLLERS, billingProviders } from './billing/billing.module';
+import { IMPORTS_CONTROLLERS, IMPORTS_PROVIDERS } from './imports/imports.module';
 import type { StripeClient } from './billing/stripe.provider';
 
 /** Every controller; a test checks each route declares @Public(), @SignedIn() or @RequirePermission(). */
@@ -125,6 +126,8 @@ export const CONTROLLERS = [
   ...REPORTS_CONTROLLERS,
   // Sprint 6: billing (Stripe / fake / none) and the Stripe webhook
   ...BILLING_CONTROLLERS,
+  // Sprint 7: customer and open-ticket imports
+  ...IMPORTS_CONTROLLERS,
 ];
 
 /** Test/merge seams of the Sprint 3 B module (phase A binds its quote/photo implementation here). */
@@ -208,6 +211,8 @@ export class AppModule {
         // Sprint 6: billing access state (F20).
         BillingAccessService,
         ...billingProviders({ stripeClient: overrides.billingStripeClient }),
+        // Sprint 7: imports (dry run, background runner, in-process BullMQ worker when QUEUE_TRANSPORT=bullmq)
+        ...IMPORTS_PROVIDERS,
         // Order matters: AuthGuard populates req.auth, PermissionGuard reads it, ReadOnlyGuard needs the active shop.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: PermissionGuard },

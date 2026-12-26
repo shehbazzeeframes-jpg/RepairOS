@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Res } from '@nestjs/common';
+import { once } from 'node:events';
+import { Body, Controller, Get, HttpCode, Inject, Logger, Param, Patch, Post, Res } from '@nestjs/common';
 import {
   AppendConsentsInput,
   type ConsentHistoryResponse,
@@ -22,6 +23,8 @@ import { AllowedWhenReadOnly } from '../billing/read-only.guard';
 /** Customers (story §1). Bodies of create/update are parsed with the country-aware schemas in the service. */
 @Controller('customers')
 export class CustomersController {
+  private readonly logger = new Logger('CustomersController');
+
   constructor(@Inject(CustomersService) private readonly customers: CustomersService) {}
 
   @RequirePermission('customers.view')
@@ -96,12 +99,25 @@ export class CustomersController {
   @RequirePermission('customers.export_delete')
   @Get(':id/export')
   async export(@CurrentActor() actor: Actor, @Param('id') id: string, @Res() res: Response): Promise<void> {
-    const { filename, zip } = await this.customers.exportZip(actor, id);
+    // Errors up to here (404, 413 CUSTOMER_EXPORT_TOO_LARGE) are normal JSON errors: nothing has been sent yet.
+    const { filename, write } = await this.customers.exportZip(actor, id);
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.status(200).end(zip);
+    res.status(200);
+    // Review SEC-09: streamed (chunked), one stored file in memory at a time, honouring backpressure.
+    try {
+      await write(async (chunk) => {
+        if (res.destroyed) throw new Error('client went away');
+        if (!res.write(chunk)) await once(res, 'drain');
+      });
+      res.end();
+    } catch (err) {
+      // Headers are gone: the only signal left is an aborted (truncated, unreadable) download.
+      this.logger.warn(`customer export aborted: ${err instanceof Error ? err.name : 'error'}`);
+      res.destroy();
+    }
   }
 
   @RequirePermission('customers.export_delete')

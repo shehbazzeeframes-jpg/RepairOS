@@ -181,3 +181,41 @@ describe('erase deletes signatures and flagged photos (PH6.2, B17)', () => {
     expect(res.counts).toMatchObject({ photosDeleted: 1, photosKept: 0, signaturesDeleted: 0 });
   });
 });
+
+describe('review SEC-09: the export is streamed, capped and memory-bounded', () => {
+  /** Stores `n` files of `size` bytes as photos of the ticket (rows written as the owner role, like the seed). */
+  async function bigPhotos(ticketId: string, n: number, size: number, byteSize = size) {
+    const storage = app.get(FileStorageService);
+    const { randomBytes } = await import('node:crypto');
+    for (let i = 0; i < n; i++) {
+      const key = `shops/${owner.shopId}/tickets/${ticketId}/big-${i}-${Date.now()}.jpg`;
+      const body = randomBytes(size);
+      await storage.put(owner.shopId, key, body, 'image/jpeg');
+      await adminDb.attachment.create({
+        data: { shopId: owner.shopId, ticketId, kind: 'PHOTO', storageKey: key, contentType: 'image/jpeg', width: 1, height: 1, byteSize, sha256: 'x'.repeat(64) },
+      });
+    }
+  }
+
+  it('a 12 MB export (over the 4.5 MB platform body limit) streams chunked without Content-Length and reads back whole', async () => {
+    const t = await checkInNew(owner.agent, { firstName: 'Big', lastName: 'Export' });
+    await bigPhotos(t.id, 12, 1024 * 1024);
+    const { res, files } = await exportZip(t.customer.id);
+    expect(res.headers['transfer-encoding']).toBe('chunked');
+    expect(res.headers['content-length']).toBeUndefined();
+    expect((res.body as Buffer).length).toBeGreaterThan(12 * 1024 * 1024);
+    const manifest = CustomerExportManifest.parse(JSON.parse(files.get('manifest.json')!.toString('utf8')));
+    expect(manifest.counts.photos).toBe(12);
+    for (const f of manifest.files) expect(files.get(f.path)!.length).toBe(1024 * 1024);
+  });
+
+  it('an export planned over CUSTOMER_EXPORT_MAX_BYTES is refused before anything is sent (413), and not audited', async () => {
+    const t = await checkInNew(owner.agent, { firstName: 'Huge', lastName: 'Export' });
+    // Recorded sizes only: the cap is checked from the rows before any file is read.
+    await bigPhotos(t.id, 1, 16, 300 * 1024 * 1024);
+    const res = await owner.agent.get(`/api/customers/${t.customer.id}/export`).expect(413);
+    expect(res.body).toMatchObject({ code: 'CUSTOMER_EXPORT_TOO_LARGE', details: { limitMb: 250 } });
+    const audits = await adminDb.auditLog.count({ where: { shopId: owner.shopId, action: 'customer.exported', entityId: t.customer.id } });
+    expect(audits).toBe(0);
+  });
+});

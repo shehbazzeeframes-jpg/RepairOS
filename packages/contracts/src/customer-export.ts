@@ -25,6 +25,15 @@ import { QuoteDecisionChannel, QuoteDecisionValue, QuoteDecisionVia, QuoteLineSn
 
 export const CUSTOMER_EXPORT_FORMAT_VERSION = 2;
 
+/**
+ * Review SEC-09: GET /api/customers/:id/export streams the ZIP (chunked; customer.json, files/, then manifest.json)
+ * with one stored file in memory at a time. An export whose planned size (stored files + JSON) is over this cap is
+ * refused before anything is sent: 413 CUSTOMER_EXPORT_TOO_LARGE `{ limitMb }`. A stream still running after
+ * `CUSTOMER_EXPORT_MAX_SECONDS` is aborted (the download fails; the user retries or contacts support).
+ */
+export const CUSTOMER_EXPORT_MAX_BYTES = 250 * 1024 * 1024;
+export const CUSTOMER_EXPORT_MAX_SECONDS = 50;
+
 export const CUSTOMER_EXPORT_ZIP_LAYOUT = {
   manifest: 'manifest.json',
   customer: 'customer.json',

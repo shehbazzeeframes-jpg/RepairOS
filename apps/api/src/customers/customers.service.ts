@@ -28,6 +28,8 @@ import {
   updateCustomerSchema,
   customerDisplayName,
   type CustomerKind,
+  CUSTOMER_EXPORT_MAX_BYTES,
+  CUSTOMER_EXPORT_MAX_SECONDS,
 } from '@repairos/contracts';
 import { eraseCustomer, EraseCustomerError, Prisma, type ScopedTx, customerSearchSql } from '@repairos/db';
 import { eraseCustomerMessaging } from '@repairos/notifications';
@@ -40,6 +42,7 @@ import { ZodValidationPipe } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { customerDetail, loadShopInfo, nameRef, primaryPhones, type ShopInfo, userRefs } from '../repair/read';
 import { CustomerFilesService } from './customer-files.service';
+import type { ZipSink } from '../common/zip';
 import { appendConsentEvents, appendServiceOptOutEvents, consentColumns, insertCustomer, insertPhones } from './customer-write';
 import { hasAnyRows } from '../common/has-any';
 
@@ -380,11 +383,21 @@ export class CustomersService {
    * export plus attachments, quotes with decisions and messages) and every non-deleted photo and signature. The JSON
    * is built (and the export audited) in one read transaction; the files are read from storage afterwards.
    */
-  async exportZip(actor: Actor, id: string, now = new Date()): Promise<{ filename: string; zip: Buffer }> {
+  /**
+   * Review SEC-09: plans the export in one read transaction (audited), refuses an archive over
+   * `CUSTOMER_EXPORT_MAX_BYTES` (413 CUSTOMER_EXPORT_TOO_LARGE, before anything is sent), and returns a writer that
+   * streams the ZIP (one file in memory at a time) within `CUSTOMER_EXPORT_MAX_SECONDS`.
+   */
+  async exportZip(actor: Actor, id: string, now = new Date()): Promise<{ filename: string; plannedBytes: number; write: (sink: ZipSink) => Promise<void> }> {
     const { shop, plan, tickets, devices } = await this.db(actor).tx(async (tx) => {
       const shop = await loadShopInfo(tx);
       const { body } = await this.exportJson(tx, actor, shop, id, now);
       const plan = await this.files.plan(tx, shop, id, body);
+      const planned = CustomerFilesService.plannedBytes(plan);
+      if (planned > CUSTOMER_EXPORT_MAX_BYTES) {
+        const limitMb = Math.floor(CUSTOMER_EXPORT_MAX_BYTES / 1024 / 1024);
+        throw apiError('CUSTOMER_EXPORT_TOO_LARGE', { limitMb: String(limitMb) }, undefined, { limitMb });
+      }
       await writeAudit(tx, {
         shopId: actor.shopId,
         actorUserId: actor.userId,
@@ -402,8 +415,12 @@ export class CustomersService {
       });
       return { shop, plan, tickets: body.tickets.length, devices: body.devices.length };
     });
-    const zip = await this.files.zip(actor, shop, id, plan, tickets, devices, now);
-    return { filename: customerExportZipFilename(id, localDateOf(now, shop.timezone)), zip };
+    const deadline = now.getTime() + CUSTOMER_EXPORT_MAX_SECONDS * 1000;
+    return {
+      filename: customerExportZipFilename(id, localDateOf(now, shop.timezone)),
+      plannedBytes: CustomerFilesService.plannedBytes(plan),
+      write: (sink) => this.files.streamZip(actor, shop, id, plan, tickets, devices, sink, { now, deadline }),
+    };
   }
 
   /** GET /api/customers/:id/erase-preview (Sprint 3): counts for the erase dialog. */

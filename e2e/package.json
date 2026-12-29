@@ -10,10 +10,10 @@
     "test:real": "playwright test -c playwright.real.config.ts"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.11.0",
-    "@playwright/test": "1.63.0",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
     "@repairos/contracts": "workspace:*",
-    "@types/node": "^22.20.6",
+    "@types/node": "^22.20.8",
     "typescript": "^5.9.3"
   }
 }
